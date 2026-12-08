@@ -172,6 +172,7 @@ class FigureCanvasGTK (gtk.DrawingArea, FigureCanvasBase):
         self.set_flags(gtk.CAN_FOCUS)
         self._renderer_init()
 
+        gobject.idle_add(self.idle_event)
 
     def scroll_event(self, widget, event):
         if _debug: print 'FigureCanvasGTK.%s' % fn_name()
@@ -393,6 +394,7 @@ class FigureCanvasGTK (gtk.DrawingArea, FigureCanvasBase):
             gtk.main_iteration(True)
         gtk.gdk.flush()
         gtk.gdk.threads_leave()
+
 
 class FigureManagerGTK(FigureManagerBase):
     """

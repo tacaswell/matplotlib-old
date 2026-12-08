@@ -651,6 +651,12 @@ class Event:
         self.canvas = canvas
         self.guiEvent = guiEvent
 
+class IdleEvent(Event):
+    """
+    An event triggered by the GUI backend when it is idel -- useful
+    for passive animation
+    """
+    pass
 
 class DrawEvent(Event):
     """
@@ -869,7 +875,7 @@ class FigureCanvasBase:
             A :class:`matplotlib.figure.Figure` instance
 
       """
-    events = (
+    events = [
         'resize_event',
         'draw_event',
         'key_press_event',
@@ -879,7 +885,8 @@ class FigureCanvasBase:
         'scroll_event',
         'motion_notify_event',
         'pick_event',
-        )
+        'idle_event',
+        ]
 
 
     def __init__(self, figure):
@@ -1121,6 +1128,13 @@ class FigureCanvasBase:
         event = MouseEvent(s, self, x, y, self._button, self._key,
                            guiEvent=guiEvent)
         self.callbacks.process(s, event)
+
+    def idle_event(self, guiEvent=None):
+        'call when GUI is idle'
+        s = 'idle_event'
+        event = IdleEvent(s, self, guiEvent=guiEvent)
+        self.callbacks.process(s, event)
+
 
     def draw(self, *args, **kwargs):
         """

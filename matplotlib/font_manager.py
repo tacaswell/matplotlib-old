@@ -212,21 +212,20 @@ the font dictionary.
 
 
 def ttfFontProperty(font):
-
     """A function for populating the FontKey by extracting information
-from the TrueType font file.
-"""
-    
+    from the TrueType font file.
+    """
     name = font.family_name
 
     #  Styles are: italic, oblique, and normal (default)
 
-    sfnt2 = font.get_sfnt_name(2)
+    sfnt = font.get_sfnt()
+    sfnt2 = sfnt.get((1,0,0,2))
+    sfnt4 = sfnt.get((1,0,0,4))
     if sfnt2:
         sfnt2 = sfnt2.lower()
     else:
         sfnt2 = ''
-    sfnt4 = font.get_sfnt_name(4)
     if sfnt4:
         sfnt4 = sfnt4.lower()
     else:
@@ -241,6 +240,7 @@ from the TrueType font file.
         style = 'italic'
     else:
         style = 'normal'
+
     
     #  Variants are: small-caps and normal (default)
 

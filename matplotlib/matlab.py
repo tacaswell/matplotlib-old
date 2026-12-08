@@ -809,9 +809,11 @@ def get(o, s):
     return eval(func, {}, {'o': o})
     
 
-def grid(b):
+def grid(b=None):
     """
     Set the figure grid to be on or off (b is a boolean)
+
+    if b is None, toggle the grid state
     """
     gca().grid(b)
     draw_if_interactive()

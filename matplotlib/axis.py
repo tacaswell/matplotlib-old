@@ -599,11 +599,13 @@ class Axis(Artist):
         'major' | 'minor' to set the grid for major or minor ticks
         """
         if which.lower().find('minor')>=0:
-            self._gridOnMinor = b
+            if b is None: self._gridOnMinor = self._gridOnMinor
+            else: self._gridOnMinor = b
             for tick in self._minorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMinor
         else:
-            self._gridOnMajor = b
+            if b is None: self._gridOnMajor = self._gridOnMajor
+            else: self._gridOnMajor = b
             for tick in self._majorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMajor
                 

@@ -96,7 +96,7 @@ class RendererSVG(RendererBase):
             self._groupd[s] = 0    # a unique name.
         if group is not None:
             self._groupd[s] += 1
-        svg = '<g id= \"' + s + repr(self._groupd[s]) + '\">\n'
+        svg = '<g id= "' + s + repr(self._groupd[s]) + '\">\n'
         self._draw_rawsvg(svg)
 
     def close_group(self, s):
@@ -108,7 +108,7 @@ class RendererSVG(RendererBase):
         Draw a circle at x,y of diameter 'width'
         """
         type = '<circle '
-        details = ' cx=\"%f\" \n cy=\"%f\" \n r=\"%f\"\n' % (x,self.height-y,width/2)
+        details = ' cx="%f" \n cy="%f" \n r="%f"\n' % (x,self.height-y,width/2)
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_line(self, gc, x1, y1, x2, y2):
@@ -116,7 +116,7 @@ class RendererSVG(RendererBase):
         Draw a single line from x1,y1 to x2,y2
         """
         type = '<path '
-        details = ' d=\"M %f,%f L %f,%f\" ' % (x1,self.height-y1,x2,self.height-y2)
+        details = ' d="M %f,%f L %f,%f" ' % (x1,self.height-y1,x2,self.height-y2)
         self._draw_svg(type, details, gc, None)
 
     def draw_lines(self, gc, x, y):
@@ -124,13 +124,17 @@ class RendererSVG(RendererBase):
         x and y are equal length arrays, draw lines connecting each
         point in x, y
         """
+
         if len(x)==0: return
         if len(x)!=len(y): error_msg_svg('x and y must be the same length')
         type = '<path '
-        details =' d=\"M %f,%f ' % (x[0], self.height-y[0])
-        for tup in zip(x[1:], self.height-y[1:]):
-            details += 'L %f,%f ' % tup
-        details += '\" '
+
+        y = self.height - y
+        details = [' d="M %f,%f' % (x[0], y[0]) ]
+        xys = zip(x[1:], y[1:])
+        details.extend(['L %f,%f' % tup for tup in xys])
+        details.append('" ')
+        details = ' '.join(details)
         self._draw_svg(type, details, gc, None)
 
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
@@ -142,18 +146,18 @@ class RendererSVG(RendererBase):
             rbghex='fill:none'
         type = '<rect '
         details = """
-        width=\"%f\"
-        height=\"%f\"
-        x=\"%f\"
-        y=\"%f\" """ % (width, height, x, self.height-y-height)
+        width="%f"
+        height="%f"
+        x="%f"
+        y="%f" """ % (width, height, x, self.height-y-height)
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_polygon(self, gc, rgbFace, points):
         type = '<polygon '
-        details = '   points = \"'
+        details = '   points = "'
         for point in points:
             details += '%f,%f ' % (point[0],self.height-point[1])
-        details += '\"'
+        details += '"'
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_point(self, gc, x, y):
@@ -184,11 +188,11 @@ class RendererSVG(RendererBase):
         fontname = font.get_fontname()
         fontsize = prop.get_size_in_points()
         if angle is not 0:
-            transform = '   transform = \"translate(%f,%f) rotate(%1.1f) translate(%f,%f)\"' % (x,y,-angle,-x,-y) # Inkscape doesn't support rotate(angle x y)
+            transform = '   transform = "translate(%f,%f) rotate(%1.1f) translate(%f,%f)"' % (x,y,-angle,-x,-y) # Inkscape doesn't support rotate(angle x y)
         else: transform = ''
         svg = '<text '
 
-        svg += """style=\"font-size:%f;stroke-width:1.0000000pt;font-family:%s;\"\n   x=\"%f\" \n   y=\"%f\"\n""" % (fontsize,fontname,x,y)
+        svg += """style="font-size:%f;stroke-width:1.0000000pt;font-family:%s;"\n   x="%f" \n   y="%f"\n""" % (fontsize,fontname,x,y)
         svg += transform
         svg += '>'+thetext+'</text>\n'
         self._draw_rawsvg(svg)
@@ -211,11 +215,11 @@ class RendererSVG(RendererBase):
         style = self._get_gc_props_svg(gc)
         cliprect,id = self._get_gc_clip_svg(gc)
         if id is not None:
-            clippath = ' clip-path=\"url(#%s)\"' % id
+            clippath = ' clip-path="url(#%s)"' % id
             if cliprect is not '':
                 svg = cliprect + svg
         else: clippath = ''
-        svg+=style+rgbhex+ ' \"\n'
+        svg+=style+rgbhex+ ' "\n'
         svg += details + clippath
         svg += ' />\n'
         self._svgwriter.write(svg)
@@ -234,7 +238,7 @@ class RendererSVG(RendererBase):
             dashes += 'stroke-dashoffset:%f;' % offset
         else:
             dashes = ''
-        style = 'style=\"'+color+linewidth+join+cap+dashes
+        style = 'style="'+color+linewidth+join+cap+dashes
         return style
 
     def _get_gc_clip_svg(self, gc):
@@ -249,7 +253,7 @@ class RendererSVG(RendererBase):
                 y=self.height-cliprect[1]
                 w=cliprect[2]
                 h=-cliprect[3]
-                box = '<clipPath id="%s"><path d=\"M %f,%f L %f,%f L %f,%f L %f,%f L %f,%f\" /> </clipPath>'% (id,x,y,x+w,y,x+w,y+h,x,y+h,x,y)
+                box = '<clipPath id="%s"><path d="M %f,%f L %f,%f L %f,%f L %f,%f L %f,%f" /> </clipPath>'% (id,x,y,x+w,y,x+w,y+h,x,y+h,x,y)
                 addref = True
                 return box, id
             else: return '',id   # If we're using a previously defined clipPath, reference its id
@@ -307,17 +311,17 @@ class FigureManagerSVG(FigureManagerBase):
 FigureManager = FigureManagerSVG
 error_msg = error_msg_svg
 
-_svgProlog = """<?xml version=\"1.0\" standalone=\"no\"?>
-<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.0//EN\"
-\"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd\">
+_svgProlog = """<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"
+"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
 <!-- Created with matplotlib (http://matplotlib.sourceforge.net/) -->
 <svg
-   xmlns=\"http://www.w3.org/2000/svg\"
-   xmlns:xlink=\"http://www.w3.org/1999/xlink\"
-   version=\"1.0\"
-   x=\"0.0000000\"
-   y=\"0.0000000\"
-   id=\"svg1\">
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   version="1.0"
+   x="0.0000000"
+   y="0.0000000"
+   id="svg1">
 """
 
 #encoding=\"UTF-8\"

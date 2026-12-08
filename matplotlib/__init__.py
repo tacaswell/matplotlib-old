@@ -113,9 +113,9 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.60.1'
-__revision__ = '$Revision: 1.62 $'
-__date__     = '$Date: 2004/07/08 16:57:38 $'
+__version__  = '0.60.2'
+__revision__ = '$Revision: 1.64 $'
+__date__     = '$Date: 2004/07/09 16:26:39 $'
 
 import sys, os
 import distutils.sysconfig

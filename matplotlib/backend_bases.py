@@ -66,9 +66,15 @@ class RendererBase:
         """
         pass  # derived must override
 
-    def draw_image(self, x, y, im):
+    def draw_image(self, x, y, im, origin):
         """
-        Draw the Image instance into the current axes
+        Draw the Image instance into the current axes; x is the
+        distance in pixels from the left hand side of the canvas. y is
+        the distance from the origin.  That is, if origin is upper, y
+        is the distance from top.  If oriing is lower, y is the
+        distance from bottom
+
+        origin is 'upper' or 'lower'
         """
         print >>sys.stderr, 'This backend does not yet support images'
 

@@ -30,18 +30,19 @@ class Text(Artist):
     cached = {}
     def __init__(self, 
                  x=0, y=0, text='',
-                 color=rcParams['text.color'],
+                 color=None,          # defaults to rc params
                  verticalalignment='bottom',
                  horizontalalignment='left',
                  multialignment=None,
-                 fontproperties=FontProperties(),
-
+                 fontproperties=None, # defaults to FontProperties()
                  rotation=None,
                  ):
         # small leak here due to self._transform
         Artist.__init__(self)
         self._x, self._y = x, y
-        
+
+        if color is None: color = rcParams['text.color']
+        if fontproperties is None: fontproperties=FontProperties()
         self._color = color
         self._text = text
         self._verticalalignment = verticalalignment
@@ -84,7 +85,7 @@ class Text(Artist):
 
         # layout the xylocs in display coords as if angle = zero and
         # then rotate them around self._x, self._y
-
+        
         key = self.get_prop_tup()
         if self.cached.has_key(key): return self.cached[key]
         
@@ -212,6 +213,7 @@ class Text(Artist):
             if renderer.flipy():
                 canvasw, canvash = renderer.get_canvas_width_height()
                 y = canvash-y
+            
             renderer.draw_text(gc, x, y, line,
                                self._fontproperties, angle,
                                ismath=self.is_math_text())
@@ -341,21 +343,51 @@ class Text(Artist):
 
     def set_family(self, fontname):
         """
-        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
+        Set the font family, eg, 'sans-serif', 'cursive', 'fantasy'
         """
         self._fontproperties.set_family(fontname)
+
+    def set_variant(self, variant):
+        """
+        Set the font variant, eg, 'normal', 'small-caps'
+        """
+        self._fontproperties.set_variant(variant)
+
+    def set_name(self, fontname):
+        """
+        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
+        """
+        self._fontproperties.set_name(fontname)
 
     def set_fontname(self, fontname):
         """
         Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
         """
         self._fontproperties.set_name(fontname)
-        
+
+    def set_style(self, fontstyle):
+        """
+        Set the font style, one of 'normal', 'italic', 'oblique'
+        """
+        self._fontproperties.set_style(fontstyle)
+
     def set_fontstyle(self, fontstyle):
         """
         Set the font style, one of 'normal', 'italic', 'oblique'
         """
         self._fontproperties.set_style(fontstyle)
+
+    def size(self, size):
+        """
+        Set the font size, eg, 8, 10, 12, 14...
+        """
+        self._fontproperties.set_size(size)
+
+    def set_size(self, fontsize):
+        """
+        Set the font size, eg, 8, 10, 12, 14...
+        """
+        self._fontproperties.set_size(fontsize)
 
     def set_fontsize(self, fontsize):
         """
@@ -364,6 +396,13 @@ class Text(Artist):
         self._fontproperties.set_size(fontsize)
         
     def set_fontweight(self, weight):
+        """
+        Set the font weight, one of:
+        'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
+        """
+        self._fontproperties.set_weight(weight)
+
+    def set_weight(self, weight):
         """
         Set the font weight, one of:
         'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
@@ -419,7 +458,8 @@ class Text(Artist):
         legal = ('fontproperties', 'family', 'color',
                  'verticalalignment', 'horizontalalignment', 'multialignment',
                  'fontname', 'fontstyle', 'fontangle', 'fontvariant',
-                 'fontweight', 'fontsize', 'rotation', 'transform',)
+                 'fontweight', 'fontsize', 'rotation', 'transform',
+                 'size', 'weight', 'style', 'name', 'variant', 'x', 'y')
 
         for k in d.keys():
             if k not in legal: raise KeyError(

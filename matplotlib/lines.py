@@ -12,7 +12,7 @@ from numerix import Float, alltrue, arange, array, logical_and,\
      nonzero, searchsorted, take, asarray, ones, where, less, ravel
 
 from artist import Artist
-from cbook import True, False
+from cbook import True, False, iterable
 from collections import RegularPolyCollection, PolyCollection
 from colors import colorConverter
 from patches import bbox_artist
@@ -20,7 +20,7 @@ from transforms import lbwh_to_bbox
 from matplotlib import rcParams
 
 TICKLEFT, TICKRIGHT, TICKUP, TICKDOWN = range(4)
-lineStyles  = {'-':1, '--':1, '-.':1, ':':1}
+lineStyles  = {'-':1, '--':1, '-.':1, ':':1, 'None':1}
 lineMarkers =    {'.':1, ',':1, 'o':1, '^':1, 'v':1, '<':1, '>':1, 's':1,
                   '+':1, 'x':1, 'd':1, 'D':1, '|':1, '_':1, 'h':1, 'H':1,
                   'p':1, '1':1, '2':1, '3':1, '4':1,
@@ -28,15 +28,16 @@ lineMarkers =    {'.':1, ',':1, 'o':1, '^':1, 'v':1, '<':1, '>':1, 's':1,
                   TICKRIGHT:1,
                   TICKUP:1,
                   TICKDOWN:1,
+                  'None':1
                   }
 
 class Line2D(Artist):
     _lineStyles =  {
-        '-'  : '_draw_solid',
-        '--' : '_draw_dashed', 
-        '-.' : '_draw_dash_dot', 
-        ':'  : '_draw_dotted',
-        None : '_draw_nothing'}
+        '-'    : '_draw_solid',
+        '--'   : '_draw_dashed', 
+        '-.'   : '_draw_dash_dot', 
+        ':'    : '_draw_dotted',
+        'None' : '_draw_nothing'}
     
     _markers =  {
         '.'  : '_draw_point',
@@ -64,18 +65,19 @@ class Line2D(Artist):
         TICKRIGHT   : '_draw_tickright',
         TICKUP      : '_draw_tickup',
         TICKDOWN    : '_draw_tickdown',
-        None : '_draw_nothing'
+        'None' : '_draw_nothing'
         }
 
     def __init__(self, xdata, ydata,
-                 linewidth=rcParams['lines.linewidth'],
-                 linestyle=rcParams['lines.linestyle'],
-                 color=rcParams['lines.color'], 
-                 marker=None,
-                 markersize=rcParams['lines.markersize'],
-                 markeredgewidth=None,
-                 markeredgecolor=None, markerfacecolor=None,
-                 antialiased=rcParams['lines.antialiased'],
+                 linewidth       = None, # default to rc
+                 linestyle       = None, # default to rc
+                 color           = None, # default to rc
+                 marker          = None, # default to rc
+                 markersize      = None, # default to rc
+                 markeredgewidth = None, # default to rc
+                 markeredgecolor = None, # default to rc
+                 markerfacecolor = None, # default to rc
+                 antialiased     = None, # default to rc
                  ):
         """
         xdata is a sequence of x data
@@ -91,6 +93,26 @@ class Line2D(Artist):
         Artist.__init__(self)
         #convert sequences to numeric arrays
 
+        if not iterable(xdata):
+            raise RuntimeError('xdata must be a sequence')
+        if not iterable(ydata):
+            raise RuntimeError('ydata must be a sequence')
+
+        if linewidth is None   : linewidth=rcParams['lines.linewidth']
+        if linestyle is None   : linestyle=rcParams['lines.linestyle']
+        if marker is None      : marker=rcParams['lines.marker']
+        if color is None       : color=rcParams['lines.color']
+        if markeredgecolor is None :
+            markeredgecolor=rcParams['lines.markeredgecolor']
+        if markerfacecolor is None :
+            markerfacecolor=rcParams['lines.markerfacecolor']
+        if markeredgewidth is None :
+            markeredgewidth=rcParams['lines.markeredgewidth']
+        
+        if markersize is None  : markersize=rcParams['lines.markersize']
+        if antialiased is None : antialiased=rcParams['lines.antialiased']
+
+
         self._linestyle = linestyle
         self._linewidth = linewidth
         self._color = color
@@ -99,8 +121,6 @@ class Line2D(Artist):
         self._label = ''
         self._dashSeq = None
 
-        if markeredgecolor is None: markeredgecolor=color
-        if markeredgewidth is None: markeredgewidth=linewidth
 
         self._markerfacecolor = markerfacecolor
         self._markeredgecolor = markeredgecolor
@@ -111,9 +131,9 @@ class Line2D(Artist):
         self.set_data(xdata, ydata)
 
         if not self._lineStyles.has_key(linestyle):
-            print >>sys.stderr, 'Unrecognized line style', linestyle
+            print >>sys.stderr, 'Unrecognized line style', linestyle, type(linestyle)
         if not self._markers.has_key(marker):
-            print >>sys.stderr, 'Unrecognized marker style', marker
+            print >>sys.stderr, 'Unrecognized marker style', marker, type(marker)
 
         self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
@@ -151,11 +171,15 @@ class Line2D(Artist):
         if len(self._x.shape)>1: self._x = ravel(self._x)
         if len(self._y.shape)>1: self._y = ravel(self._y)
 
+
         if len(self._y)==1 and len(self._x)>1:
             self._y = self._y*ones(self._x.shape, Float)
 
-        if self._useDataClipping: self._xsorted = self._is_sorted(self._x)
+        if len(self._x) != len(self._y):
+            raise RuntimeError('xdata and ydata must be the same length')
 
+        if self._useDataClipping: self._xsorted = self._is_sorted(self._x)
+        
     def set_data_clipping(self, b):
         'b is a boolean that sets whether data clipping is on'
         self._useDataClipping = b
@@ -188,9 +212,9 @@ class Line2D(Artist):
         x, y = self._get_numeric_clipped_data_in_range()
         if len(x)==0: return 
 
+        #xys = self._transform.seq_xy_tups(zip(x,y))
+        #xy, yt = zip(*xys)
         xt, yt = self._transform.numerix_x_y(x, y)
-        #xt, yt = self._transform.seq_x_y(x, y)
-
 
         gc = renderer.new_gc()
         gc.set_foreground(self._color)
@@ -237,6 +261,8 @@ class Line2D(Artist):
         try: self._xmin, self._xmax
         except AttributeError: indx = arange(len(self._x))
         else:
+            if not hasattr(self, '_xsorted'):
+                self._xsorted = self._is_sorted(self._x)
             if len(self._x)==1:
                 indx = [0]
             elif self._xsorted:
@@ -312,6 +338,9 @@ class Line2D(Artist):
         self._markersize = sz
 
     def set_xdata(self, x):
+        try: del self._xsorted
+        except AttributeError: pass
+            
         self.set_data(x, self._y)
 
     def set_ydata(self, y):
@@ -319,6 +348,7 @@ class Line2D(Artist):
         self.set_data(self._x, y)
         
     def set_xclip(self, xmin, xmax):
+        
         if xmax<xmin: xmax, xmin = xmin, xmax
         self._xmin, self._xmax = xmin, xmax
         self._set_clip()

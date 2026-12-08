@@ -351,3 +351,23 @@ def exception_to_str(s = None):
 def warn(s):
     'issue a warning'
     print >> sys.stderr, s
+
+def allequal(seq):
+    """
+    return true if all elements of seq compare equal.  If seq is 0 or
+    1 length, return True
+    """
+    if len(seq)<2: return True
+    val = seq[0]
+    for i in xrange(1, len(seq)):
+        thisval = seq[i]
+        if thisval != val: return False
+    return True
+
+
+if __name__=='__main__':
+    assert( allequal([1,1,1]) )
+    assert(not  allequal([1,1,0]) )
+    assert( allequal([]) )
+    assert( allequal(('a', 'a')))
+    assert( not allequal(('a', 'b')))    

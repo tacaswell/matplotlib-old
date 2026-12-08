@@ -46,6 +46,7 @@ fontd = {}
 class RendererPS(RendererBase):
 
     def __init__(self, width, height, pswriter):
+
         self.width = width
         self.height = height
         self._pswriter = pswriter
@@ -120,18 +121,18 @@ class RendererPS(RendererBase):
         # todo: is there a better way to draw points in postscript?
         self.draw_line(gc, x, y, x+1, y+1)
 
-    def _rgba(self, im):
-        return im.as_str()
+    def _rgba(self, im, flipud):
+        return im.as_str(fliud)
     
-    def _rgb(self, im):
-        rgbat = im.as_str()
-        rgba = fromstring(rgbat[2], typecode=UInt8)
+    def _rgb(self, im, flipud):
+        rgbat = im.as_str(flipud)
+        rgba = fromstring(rgbat[2], UInt8)
         rgba.shape = (rgbat[0], rgbat[1], 4)
         rgb = rgba[:,:,:3]
         return rgbat[0], rgbat[1], rgb.tostring()
 
-    def _gray(self, im, rc=0.3, gc=0.59, bc=0.11):
-        rgbat = im.as_str()
+    def _gray(self, im, flipud, rc=0.3, gc=0.59, bc=0.11):
+        rgbat = im.as_str(flipud)
         rgba = fromstring(rgbat[2], UInt8)
         rgba.shape = (rgbat[0], rgbat[1], 4)
         r = rgba[:,:,0].astype(Float32)
@@ -149,16 +150,21 @@ class RendererPS(RendererBase):
             lines.append(s[i:limit])
         return lines
 
-    def draw_image(self, x, y, im):
+    def draw_image(self, x, y, im, origin):
+        flipud = origin=='lower'        
         if im.is_grayscale:
-            h, w, bits = self._gray(im)
+            h, w, bits = self._gray(im, flipud)
             imagecmd = "image"
         else:
-            h, w, bits = self._rgb(im)
+            h, w, bits = self._rgb(im, flipud)
             imagecmd = "false 3 colorimage"
         hexlines = '\n'.join(self._hex_lines(bits))
-        y -= h
+
         xscale, yscale = w, h
+
+        figh = self.height*72
+        #print 'values', origin, flipud, figh, h, y
+        if not flipud: y = figh-(y+h)
         if 0:
             print "RendererPS.draw_image:"
             print "x, y: ", x, y
@@ -343,7 +349,7 @@ class FigureCanvasPS(FigureCanvasBase):
             ury = lly + h 
             bboxstr = '%%BoundingBox:    %d %d %d %d' % (llx, lly, urx, ury)
 
-            pstype = 'PS-Adobe-3.0 EPSF-3.0'
+            pstype = 'PS-Adobe-2.0 EPSF-2.0'
         else:
             pstype = 'PS'
             bboxstr = ''
@@ -374,7 +380,8 @@ class FigureCanvasPS(FigureCanvasBase):
             print "translation xo, yo:", xo, yo
             print "rotation:", rotation
 
-        renderer = RendererPS(defaultWidth, defaultHeight, self._pswriter)
+        renderer = RendererPS(width, height, self._pswriter)
+        #renderer = RendererPS(defaultWidth, defaultHeight, self._pswriter)
         self.figure.draw(renderer)
         renderer.finish()
 

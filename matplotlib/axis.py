@@ -43,7 +43,7 @@ class Tick(Artist):
     """
     def __init__(self, axes, loc, label,
                  size   = None,  # points
-                 gridOn = rcParams['axes.grid'],
+                 gridOn = None, # defaults to axes.grid
                  tick1On = True,
                  tick2On = True,
                  label1On = True,
@@ -56,6 +56,9 @@ class Tick(Artist):
         size is the tick size in relative, axes coords
         """
         Artist.__init__(self)
+
+        if gridOn is None: gridOn = rcParams['axes.grid']
+
         self.set_figure(axes.figure)
         self.axes = axes
 
@@ -249,10 +252,12 @@ class XTick(Tick):
         l = Line2D( xdata=(loc, loc), ydata=(0, 1),
                     color=rcParams['grid.color'],
                     linestyle=rcParams['grid.linestyle'],
+                    linewidth=rcParams['grid.linewidth'],                    
                     antialiased=False, 
                     )
         l.set_transform( blend_xy_sep_transform( self.axes.transData,
                                                  self.axes.transAxes) )
+        l.set_clip_box(self.axes.bbox)
         self._set_artist_props(l)
 
         return l
@@ -362,11 +367,14 @@ class YTick(Tick):
         l = Line2D( xdata=(0,1), ydata=(loc,loc), 
                     color=rcParams['grid.color'],
                     linestyle=rcParams['grid.linestyle'],
+                    linewidth=rcParams['grid.linewidth'],
                     antialiased=False, 
                     )
 
         l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
                                                  self.axes.transData) )
+        l.set_clip_box(self.axes.bbox)
+        
         self._set_artist_props(l)
         return l
 

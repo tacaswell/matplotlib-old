@@ -715,6 +715,21 @@ class Handler:
         self.symbols.append(sym)
         
         return loc, [sym]
+
+    def composite(self, s, loc, toks):
+
+        assert(len(toks)==1)
+        where, sym0, sym1 = toks[0]
+        #keys = ('above', 'below', 'subscript', 'superscript', 'right')
+        if where==r'\over':
+            sym0.neighbors['above'] = sym1
+        elif where==r'\under':
+            sym0.neighbors['below'] = sym1
+            
+        self.symbols.append(sym0)
+        self.symbols.append(sym1)        
+        
+        return loc, [sym0]    
     
     def group(self, s, loc, toks):
         assert(len(toks)==1)
@@ -802,8 +817,13 @@ punctuation = colon | comma | period | semicolon
 at =  Literal('@')
 percent =  Literal('%')
 ampersand =  Literal('&')
-
 misc = exclamation | at | percent | ampersand
+
+over = Literal('over')
+under = Literal('under')
+composite = over | under
+
+
 
 number = Combine(Word(nums) + Optional(Literal('.')) + Optional( Word(nums) ))
 
@@ -835,6 +855,9 @@ subsuperscript = Forward().setParseAction(handler.subsuperscript).setName("subsu
 
 group = Group( lbrace + OneOrMore(symbol^subscript^superscript^subsuperscript^space) + rbrace).setParseAction(handler.group).setName("group")
 
+#composite = Group( Combine(bslash + composite) + lbrace + symbol + rbrace + lbrace + symbol + rbrace).setParseAction(handler.composite).setName("composite")
+composite = Group( Combine(bslash + composite) + group + group).setParseAction(handler.composite).setName("composite")
+
 
 
 symgroup = symbol ^ group
@@ -847,7 +870,7 @@ subsuperscript << Group( symgroup + Literal('_') + symgroup + Literal('^') + sym
 font = Group( Combine(bslash + fontname) + group).setParseAction(handler.font).setName("font")
 
 expression = OneOrMore(
-    space ^ font ^ symbol ^ subscript ^ superscript ^ subsuperscript ^ group ).setParseAction(handler.expression).setName("expression")
+    space ^ font ^ symbol ^ subscript ^ superscript ^ subsuperscript ^ group ^ composite ).setParseAction(handler.expression).setName("expression")
 
 ####
 

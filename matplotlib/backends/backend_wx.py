@@ -20,6 +20,12 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.66  2004/06/23 15:44:58  jdh2358
+# image changes
+#
+# Revision 1.65  2004/06/22 14:02:23  jdh2358
+# added image support for raw image
+#
 # Revision 1.64  2004/06/07 12:34:41  jdh2358
 # fixed imaging size problems
 #
@@ -269,7 +275,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.64 2004/06/07 12:34:41 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.66 2004/06/23 15:44:58 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -851,7 +857,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         """
         Initialise a FigureWx instance.
         
-        - Initialise the FigureBase and wxPanel parents.
+        - Initialise the FigureCanvasBase and wxPanel parents.
         - Set event handlers for:
           EVT_SIZE  (Resize event)
           EVT_PAINT (Paint event)
@@ -881,14 +887,6 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         EVT_LEFT_DOWN(self, self._onLeftButtonDown)
         EVT_LEFT_UP(self, self._onLeftButtonUp)
         
-    def add_axis(self, a):
-        """
-        Add an instance of Axis to the figure. 
-        """
-        FigureBase.add_axis(self, a)
-        DEBUG_MSG("add_axis()", 1, self)
-        #a.set_fig_bgcolor(self._gray)
-
     def connect(self, eventname, handler):
         class Event: pass
         

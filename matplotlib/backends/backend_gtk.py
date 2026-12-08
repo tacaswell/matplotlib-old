@@ -19,7 +19,7 @@ import matplotlib
 from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, max, ones, nx
 
-from matplotlib.cbook import is_string_like,  enumerate, True, False
+from matplotlib.cbook import is_string_like, enumerate, True, False
 from matplotlib.font_manager import fontManager
 
 from matplotlib.backend_bases import \
@@ -149,8 +149,6 @@ class RendererGTK(RendererBase):
         return self.width, self.height
 
     
-
-    
     def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height
@@ -167,27 +165,41 @@ class RendererGTK(RendererBase):
             gc.gdkGC.foreground = edgecolor
         self.gdkDrawable.draw_arc(gc.gdkGC, False, x, y, w, h, a1, a2)
 
-    def draw_image(self, x, y, im):
+    def draw_image(self, x, y, im, origin):
         """
-        Draw the Image instance into the current axes; x, y is the
-        upper left hand corner of the image
+        Draw the Image instance into the current axes; x is the
+        distance in pixels from the left hand side of the canvas. y is
+        the distance from the origin.  That is, if origin is upper, y
+        is the distance from top.  If oriing is lower, y is the
+        distance from bottom
         """
         #print 'draw_image'
 
-        rows, cols, s = im.as_str()
+        flipud = origin=='lower'
+        rows, cols, s = im.as_str(flipud)
+
         X = fromstring(s, UInt8)
         X.shape = rows, cols, 4
+
         pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
                           has_alpha=1, bits_per_sample=8,
                           width=cols, height=rows)
-        try: pa = pb.get_pixels_array()
-        except AttributeError: pa = pb.pixel_array
+        try:
+            pa = pb.get_pixels_array()
+        except AttributeError:
+            pa = pb.pixel_array
+        except RuntimeError, exc: #  pygtk was not compiled with Numeric Python support
+            print 'Error:', exc
+            return
 
         pa[:,:,:] = X
 
         gc = self.new_gc()
+
+        if flipud:  y = self.height-y-rows
+
         pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
-                              int(x), int(self.height-y), cols, rows,
+                              int(x), int(y), cols, rows,
                               gdk.RGB_DITHER_NONE, 0, 0)
 
             
@@ -254,7 +266,7 @@ class RendererGTK(RendererBase):
         self.gdkDrawable.draw_rectangle(gc.gdkGC, False, x, y, w, h)
 
 
-    def _draw_rotated_text(self, gc, x, y, s, prop, angle, ismath):
+    def _draw_rotated_text(self, gc, x, y, s, prop, angle, ismath): # ismath is not used
         """
         Draw the text rotated 90 degrees
         """
@@ -316,7 +328,7 @@ class RendererGTK(RendererBase):
         return True
 
 
-    def draw_mathtext(self, gc, x, y, s, prop, angle):
+    def draw_mathtext(self, gc, x, y, s, prop, angle): # 'angle' is not used
 
         size = prop.get_size_in_points()
         width, height, fonts = math_parse_s_ft2font(
@@ -326,7 +338,7 @@ class RendererGTK(RendererBase):
         y = int(y)
         
         rgb = gc.get_rgb()
-        rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha())        
+        rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha()) # 'rgba' is not used        
 
         imw, imh, s = fonts[0].image_as_str()
         N = imw*imh
@@ -344,21 +356,24 @@ class RendererGTK(RendererBase):
         # convert it to it's proper shape
         Xs.shape = imh, imw
                 
-
         imw = min([imw, self.width-x])
         imh = min([imh, y])
 
         pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
                           has_alpha=1, bits_per_sample=8, width=imw, height=imh)
 
-        try: pbpix = pb.get_pixels_array()
-        except AttributeError: pbpix = pb.pixel_array
+        try:
+            pa = pb.get_pixels_array()
+        except AttributeError:
+            pa = pb.pixel_array
+        except RuntimeError, exc: #  pygtk was not compiled with Numeric Python support
+            print 'Error:', exc
+            return        
 
-
-        pbpix[:,:,0]=int(rgb[0]*255)
-        pbpix[:,:,1]=int(rgb[1]*255)
-        pbpix[:,:,2]=int(rgb[2]*255)
-        pbpix[:,:,3]=Xs
+        pa[:,:,0]=int(rgb[0]*255)
+        pa[:,:,1]=int(rgb[1]*255)
+        pa[:,:,2]=int(rgb[2]*255)
+        pa[:,:,3]=Xs
         
         pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
                               x, int(y-height), imw, imh,
@@ -366,10 +381,10 @@ class RendererGTK(RendererBase):
 
         
     def draw_text(self, gc, x, y, s, prop, angle, ismath):
-
         
         if ismath:
-            return self.draw_mathtext(gc, x, y, s, prop, angle)
+            self.draw_mathtext(gc, x, y, s, prop, angle)
+            return
 
         w, h = self.get_text_width_height(s, prop, ismath)
         x = int(x)
@@ -378,15 +393,14 @@ class RendererGTK(RendererBase):
         if angle==90:
             self._draw_rotated_text(gc, x, y, s, prop, angle, ismath)
             return
+
         layout = self.get_pango_layout(s, prop)
         inkRect, logicalRect = layout.get_pixel_extents()
         rect = inkRect
         l, b, w, h = rect
 
-        self.gdkDrawable.draw_layout(
-            gc.gdkGC, x=x, y=y-h-b,
-            layout=layout)
-
+        self.gdkDrawable.draw_layout(gc.gdkGC, x=x, y=y-h-b,
+                                     layout=layout)
 
         
     def get_pango_layout(self, s, prop):
@@ -397,7 +411,8 @@ class RendererGTK(RendererBase):
 
         key = self.dpi.get(), s, hash(prop)
         layout = self.layoutd.get(key)
-        if layout is not None: return layout
+        if layout is not None:
+            return layout
 
         fontname = prop.get_name()
         #if fontname.lower()=='times': fontname = "serif"
@@ -410,7 +425,7 @@ class RendererGTK(RendererBase):
         scale = self.get_text_scale()
         size  = prop.get_size_in_points()
         font.set_size(int(scale*size*1024))
-        context = self.gtkDA.create_pango_context()
+        context = self.gtkDA.create_pango_context() # 'context' not used
         layout  = self.gtkDA.create_pango_layout(s)
         layout.set_font_description(font)    
 
@@ -533,14 +548,12 @@ class GraphicsContextGTK(GraphicsContextBase):
         return colorManager.get_color(self.get_rgb())
 
 
-    def _update_gc_line_attributes(self):
+    def _update_gc_line_attributes(self):  # never used ?
         lw = self._linewidth
         js = self._joind[self._joinstyle]
         cs = self._capd[self._capstyle]
 
-
         
-
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
     if not is_string_like(msg):
@@ -580,14 +593,23 @@ def show(mainloop=True):
     for manager in Gcf.get_all_fig_managers():
         manager.window.show()
         
-    if mainloop: gtk.mainloop()
+    if mainloop:
+        if gtk.pygtk_version > (2,3,90):
+            gtk.main()
+        else:
+            gtk.mainloop()
 
 
 def _quit_after_print_xvfb(*args):
 
     for manager in Gcf.get_all_fig_managers():
         if len(manager.canvas._printQued): break
-    else: gtk.mainquit()
+    else:
+        if gtk.pygtk_version > (2,3,90):
+            gtk.main_quit()
+        else:
+            gtk.mainquit()
+    
 
 def show_xvfb():
     """
@@ -598,7 +620,10 @@ def show_xvfb():
         manager.window.show()
         
     gtk.idle_add(_quit_after_print_xvfb)
-    gtk.mainloop()                
+    if gtk.pygtk_version > (2,3,90):
+        gtk.main()
+    else:
+        gtk.mainloop()
 
 
 def new_figure_manager(num, *args, **kwargs):
@@ -610,12 +635,13 @@ def new_figure_manager(num, *args, **kwargs):
     canvas = FigureCanvasGTK(figure)
     return FigureManagerGTK(canvas, num)
 
+
 class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
     def __init__(self, figure):
-        self.pixmap_width, self.pixmap_height = -1, -1 
         FigureCanvasBase.__init__(self, figure)
         gtk.DrawingArea.__init__(self)
 
+#        self.pixmap_width, self.pixmap_height = -1, -1 
         self._inExpose = False
         self._isConfigured = False
         self._isRealized = False
@@ -627,7 +653,8 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         w = figure.bbox.width()
         h = figure.bbox.height()
         self.set_size_request(int(w), int(h))
-        self.set_double_buffered(gtk.FALSE)
+        self.set_double_buffered(False)
+        
         self.connect('key_press_event', self.key_press_event)
         self.connect('key_release_event', self.key_release_event)
         self.connect('expose_event', self.expose_event)
@@ -654,8 +681,23 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
     def key_press_event(self, widget, event): pass
     def key_release_event(self, widget, event): pass
                 
-    def configure_event(self, widget, event=None):
+    def realize(self, widget):
+        if widget is None: return 
+        self._ggc = self.window.new_gc()
+        colorManager.set_drawing_area(widget)
 
+        self._isRealized = True
+        for fname, dpi, facecolor, edgecolor in self._printQued:
+            self.print_figure(fname, dpi, facecolor, edgecolor)
+        self._printQued = []
+        return True
+
+
+    def is_realized(self):
+        return self._isRealized
+
+
+    def configure_event(self, widget, event=None):
         if widget.window is None: return 
 
         w,h = widget.window.get_size()
@@ -671,42 +713,28 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             self.draw()
 
         self._isConfigured = True
-        return gtk.TRUE
+        return True
         
+#    def _draw_new(self):
+#        if width > self.pixmap_width or height > self.pixmap_height:
+#            self._gpixmap = gtk.gdk.Pixmap(drawable, width, height)
+#            self.pixmap_width  = width
+#            self.pixmap_height = height
+
+
     def draw(self):
         if not self._doplot: return
         drawable = self.window        
         if drawable is None: return
         
-        width = int(self.figure.bbox.width())
+        width  = int(self.figure.bbox.width())
         height = int(self.figure.bbox.height())
 
-        if width > self.pixmap_width or height > self.pixmap_height:
-            self._gpixmap = gtk.gdk.Pixmap(drawable, width, height)
-            self.pixmap_width  = width
-            self.pixmap_height = height
-
+        self._gpixmap = gtk.gdk.Pixmap(drawable, width, height)
         self.figure.draw( RendererGTK(self, self._gpixmap, self.figure.dpi) )
-        drawable.draw_drawable(self._ggc, self._gpixmap, 0, 0, 0, 0, width, height)
+        drawable.draw_drawable(self._ggc, self._gpixmap,
+                               0, 0, 0, 0, width, height)
 
-    def _olddraw(self):
-        if not self._doplot: return
-        drawable = self.window        
-        if drawable is None: return
-        
-        width = int(self.figure.bbox.width())
-        height = int(self.figure.bbox.height())
-
-        gpixmap = gtk.gdk.Pixmap( drawable, width, height)
-        pixmap = RendererGTK(self, gpixmap, self.figure.dpi)
-
-        self.figure.draw(pixmap)
-
-        ggc = drawable.new_gc()
-        drawable.draw_drawable(
-            ggc, gpixmap, 0, 0, 0, 0, width, height)
-        self._gpixmap = gpixmap
-        self._ggc = ggc
 
     def expose_event(self, widget, event):
 
@@ -720,7 +748,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
                 r.x, r.y, r.x, r.y, r.width, r.height)
         else: self.draw()
 
-        return gtk.TRUE
+        return True
 
 
     def print_figure(self, filename, dpi=150,
@@ -776,7 +804,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         width = int(width)
         height = int(height)
         gdrawable = self.window
-        ggc = gdrawable.new_gc()
+        ggc = gdrawable.new_gc()  # 'ggc' never used
 
         gpixmap = gtk.gdk.Pixmap(gdrawable, width, height)
         pixmap = RendererGTK(
@@ -806,22 +834,6 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             else:
                 error_msg_gtk('Could not save figure\n%s' % msg)
                 
-    def realize(self, widget):
-        if widget is None: return 
-        self._ggc = self.window.new_gc()
-        colorManager.set_drawing_area(widget)
-
-        self._isRealized = True
-        for fname, dpi, facecolor, edgecolor in self._printQued:
-            self.print_figure(fname, dpi, facecolor, edgecolor)
-        self._printQued = []
-        return gtk.TRUE
-
-
-    def is_realized(self):
-        return self._isRealized
-
-
     def set_do_plot(self, b):
         'True if you want to render to screen, False is hardcopy only'
         self._doplot = b
@@ -850,13 +862,13 @@ class FigureManagerGTK(FigureManagerBase):
         vbox.show()
 
         self.canvas.show()
-        vbox.pack_start(self.canvas, gtk.TRUE, gtk.TRUE)
+        vbox.pack_start(self.canvas, True, True)
 
         # must be inited after the window, drawingArea and figure
         # attrs are set
         self.toolbar = NavigationToolbar( canvas, self.window )
         self.toolbar.show()
-        vbox.pack_end(self.toolbar, gtk.FALSE, gtk.FALSE )
+        vbox.pack_end(self.toolbar, False, False)
 
         def destroy(*args): Gcf.destroy(num)
         self.window.connect("destroy", destroy)
@@ -878,10 +890,10 @@ class FigureManagerGTK(FigureManagerBase):
     def destroy(self, *args):
         self.window.destroy()
         if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
-            gtk.mainquit()
-
-
-        
+            if gtk.pygtk_version > (2,3,90):
+                gtk.main_quit()
+            else:
+                gtk.mainquit()
 
         
 class Dialog_MeasureTool(gtk.Dialog):
@@ -919,10 +931,10 @@ class Dialog_MeasureTool(gtk.Dialog):
 
 class NavigationToolbar(gtk.Toolbar):
     """
-    Public attriubutes
+    Public attributes
 
-      canvas   - the FigureCanvas  (gtk.DrawingArea)
-      win   - the gtk.Window
+      canvas - the FigureCanvas  (gtk.DrawingArea)
+      win    - the gtk.Window
 
     """
     def __init__(self, canvas, window=None):
@@ -933,14 +945,144 @@ class NavigationToolbar(gtk.Toolbar):
         """
         gtk.Toolbar.__init__(self)
 
-
         self.canvas = canvas
-        self.win = window
+        self.win    = window
         
-        iconSize = gtk.ICON_SIZE_SMALL_TOOLBAR
         self.set_border_width(5)
         self.set_style(gtk.TOOLBAR_ICONS)
 
+        if gtk.pygtk_version > (2,3,90):
+            self._create_toolitems_2_4()
+            self.update = self._update_2_4
+        else:
+            self._create_toolitems_2_2()
+            self.update = self._update_2_2
+          
+        self.show_all()            
+        self.update()
+
+
+    def _create_toolitems_2_4(self):
+        # use the GTK+ 2.4 GtkToolbar API
+        iconSize = gtk.ICON_SIZE_SMALL_TOOLBAR
+        self.tooltips = gtk.Tooltips()
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_GO_BACK, iconSize),
+                                 label='Left')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.panx, -1)
+        tbutton.connect('scroll_event', self.panx)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Pan left with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_GO_FORWARD, iconSize),
+                                 label='Right')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.panx, 1)
+        tbutton.connect('scroll_event', self.panx)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Pan right with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_ZOOM_IN, iconSize),
+                                 label='Zoom In X')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.zoomx, 1)
+        tbutton.connect('scroll_event', self.zoomx)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Zoom In X (shrink the x axis limits) with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_ZOOM_OUT, iconSize),
+                                 label='Zoom Out X')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.zoomx, -1)
+        tbutton.connect('scroll_event', self.zoomx)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Zoom Out X (shrink the x axis limits) with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        self.insert( gtk.SeparatorToolItem(), -1 )
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_GO_UP, iconSize),
+                                 label='Up')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.pany, 1)
+        tbutton.connect('scroll_event', self.pany)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Pan up with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_GO_DOWN, iconSize),
+                                 label='Down')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.pany, -1)
+        tbutton.connect('scroll_event', self.pany)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Pan down with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_ZOOM_IN, iconSize),
+                                 label='Zoom In Y')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.zoomy, 1)
+        tbutton.connect('scroll_event', self.zoomy)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Zoom in Y (shrink the y axis limits) with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_ZOOM_OUT, iconSize),
+                                 label='Zoom Out Y')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked',      self.zoomy, -1)
+        tbutton.connect('scroll_event', self.zoomy)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Zoom Out Y (expand the y axis limits) with click or wheel mouse (bidirectional)',
+                            tip_private = 'Private')
+
+        self.insert( gtk.SeparatorToolItem(), -1 )
+
+        tbutton = gtk.ToolButton(icon_widget=gtk.image_new_from_stock(gtk.STOCK_SAVE, iconSize),
+                                 label='Save')
+        self.insert(tbutton, -1)
+        tbutton.connect('clicked', self.save_figure)
+        tbutton.set_tooltip(self.tooltips,
+                            tip_text='Save the figure',
+                            tip_private = 'Private')
+
+        self.insert( gtk.SeparatorToolItem(), -1 )
+
+        # Axes toolitem, is empty at start, update() adds a menu if >=2 axes
+        self.axes_toolitem = gtk.ToolItem()
+        self.insert(self.axes_toolitem, 0)
+        self.axes_toolitem.set_tooltip(self.tooltips,
+                                       tip_text='Select axes that controls affect',
+                                       tip_private = 'Private')
+        # todo - change optionmenu to combobox, replace _make_axis_menu()
+        self.omenu = gtk.OptionMenu()
+        self.axes_toolitem.add(self.omenu)
+        self.omenu.set_border_width(3)
+
+        
+    def _update_2_4(self):
+        # for GTK+ 2.4+
+        # called by __init__() and FigureManagerGTK
+        
+        self._axes = self.canvas.figure.axes
+
+        if len(self._axes) >= 2:
+            self.omenu.set_menu( self._make_axis_menu() )
+            self.omenu.show()
+        else:
+            self.omenu.hide()
+            
+        self.set_active(range(len(self._axes)))
+
+
+    def _create_toolitems_2_2(self):
+        # use the GTK+ 2.2 (and lower) GtkToolbar API
+        iconSize = gtk.ICON_SIZE_SMALL_TOOLBAR
 
         iconw = gtk.Image()
         iconw.set_from_stock(gtk.STOCK_GO_BACK, iconSize)
@@ -999,7 +1141,6 @@ class NavigationToolbar(gtk.Toolbar):
             1)
         self.bUp.connect("scroll_event", self.pany)
 
-
         iconw = gtk.Image()
         iconw.set_from_stock(gtk.STOCK_GO_DOWN, iconSize)
         self.bDown = self.append_item(
@@ -1035,7 +1176,6 @@ class NavigationToolbar(gtk.Toolbar):
 
         self.append_space()
 
-
         iconw = gtk.Image()
         iconw.set_from_stock(gtk.STOCK_SAVE, iconSize)
         self.bSave = self.append_item(
@@ -1053,52 +1193,59 @@ class NavigationToolbar(gtk.Toolbar):
             self.omenu,
             'Select axes that controls affect',
             'Private', 0)
+
+
+    def _update_2_2(self):
+        # for GTK+ 2.2 and lower
+        # called by __init__() and FigureManagerGTK
         
-        self.update()
+        self._axes = self.canvas.figure.axes
+        self.set_active(range(len(self._axes))) # duplicates line below?
+        
+        if len(self._axes) >=2:                
+            # set up the axis menu
+            self.omenu.show()
+            self.omenu.set_menu( self._make_axis_menu() )
+        else:
+            self.omenu.hide()
+            
+        self.set_active(range(len(self._axes))) 
 
-    def make_axis_menu(self):
 
+    def _make_axis_menu(self):
+        # called by self.update()
         menu = gtk.Menu()
 
-        label = "All"
-        self.itemAll = gtk.MenuItem(label)
-        menu.append(self.itemAll)
-
-        label = "Invert"
-        self.itemInvert = gtk.MenuItem(label)
-        menu.append(self.itemInvert)
-
-        def toggled(item, label):
-            if item==self.itemAll:
-                for item in items: item.set_active(1)
-            elif item==self.itemInvert:
+        def toggled(item, data=None):
+            if item == self.itemAll:
+                for item in items: item.set_active(True)
+            elif item == self.itemInvert:
                 for item in items:
                     item.set_active(not item.get_active())
 
             ind = [i for i,item in enumerate(items) if item.get_active()]
             self.set_active(ind)
-
-
-                        
             
-        self.itemAll.connect("activate", toggled, label)
-        self.itemAll.show()
+        self.itemAll = gtk.MenuItem("All")
+        menu.append(self.itemAll)
+        self.itemAll.connect("activate", toggled)
+        self.itemAll.show()      # not needed
 
-        self.itemInvert.connect("activate", toggled, label)
-        self.itemInvert.show()
+        self.itemInvert = gtk.MenuItem("Invert")
+        menu.append(self.itemInvert)
+        self.itemInvert.connect("activate", toggled)
+        self.itemInvert.show()   # not needed
 
         items = []
         for i in range(len(self._axes)):
-            
-            label = "Axis %d" % (i+1)
-            item = gtk.CheckMenuItem(label)
+            item = gtk.CheckMenuItem("Axis %d" % (i+1))
             menu.append(item)
-            item.connect("toggled", toggled, label)
-            item.show()
-            item.set_active(1)
+            item.connect("toggled", toggled)
+            item.show()         # not needed
+            item.set_active(True)
             items.append(item)
 
-        self.omenuItems = items
+        self.omenuItems = items   # never used? ('items' is used in toggled() )
         return menu
 
     def set_active(self, ind):
@@ -1117,7 +1264,7 @@ class NavigationToolbar(gtk.Toolbar):
             a.panx(direction)
         self.canvas.draw()
 
-        return gtk.TRUE
+        return True
     
     def pany(self, button, arg):
         try: arg.direction
@@ -1128,7 +1275,7 @@ class NavigationToolbar(gtk.Toolbar):
         for a in self._active:
             a.pany(direction)
         self.canvas.draw()
-        return gtk.TRUE
+        return True
     
     def zoomx(self, button, arg):
         try: arg.direction
@@ -1140,7 +1287,7 @@ class NavigationToolbar(gtk.Toolbar):
         for a in self._active:
             a.zoomx(direction)
         self.canvas.draw()
-        return gtk.TRUE
+        return True
 
     def zoomy(self, button, arg):
         try: arg.direction
@@ -1152,15 +1299,14 @@ class NavigationToolbar(gtk.Toolbar):
         for a in self._active:
             a.zoomy(direction)
         self.canvas.draw()
-        return gtk.TRUE
+        return True
 
-    def menu_clicked(self, button):
-        if event.button==3:
-            self._axisMenu.popup(None, None, None, 0, 0)
+#    def menu_clicked(self, button):                      # is never called/used?
+#        if event.button==3:                              # No global (event) found
+#            self._axisMenu.popup(None, None, None, 0, 0) # No class attribute (_axisMenu) found
 
 
     def save_figure(self, button):
-                
         def print_ok(button):
             fname = fs.get_filename()
             self.lastDir = os.path.dirname(fname)
@@ -1172,11 +1318,12 @@ class NavigationToolbar(gtk.Toolbar):
                     fname, err)
                 error_msg_gtk(msg)
             
+        # todo - new filechooser
         fs = gtk.FileSelection(title='Save the figure')
         win = self.win
         if win is not None:
             fs.set_transient_for(win)
-        try: self.lastDir
+        try: self.lastDir       # can combine 'try' and 'else'
         except AttributeError: pass
         else: fs.set_filename(self.lastDir + os.sep)
 
@@ -1184,16 +1331,6 @@ class NavigationToolbar(gtk.Toolbar):
         fs.cancel_button.connect("clicked", lambda b: fs.destroy())
         fs.show()
 
-
-    def update(self):
-        self._axes = self.canvas.figure.axes
-        self.set_active(range(len(self._axes)))
-        if len(self._axes)>1:                
-            # set up the axis menu
-            self.omenu.show()
-            menu = self.make_axis_menu()
-            self.omenu.set_menu(menu)
-        self.set_active(range(len(self._axes)))
 
 FigureManager = FigureManagerGTK
 error_msg = error_msg_gtk

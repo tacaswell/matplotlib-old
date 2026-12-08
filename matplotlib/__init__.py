@@ -113,9 +113,9 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.54.2'
-__revision__ = '$Revision: 1.53 $'
-__date__     = '$Date: 2004/06/08 21:54:42 $'
+__version__  = '0.60'
+__revision__ = '$Revision: 1.60 $'
+__date__     = '$Date: 2004/07/01 13:38:19 $'
 
 import sys, os
 import distutils.sysconfig
@@ -151,6 +151,7 @@ else:
 
 
 def get_data_path():
+
     path = os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')
     if os.path.isdir(path): return path
 
@@ -165,6 +166,15 @@ def get_data_path():
     if os.environ.has_key('MATPLOTLIBDATA'):
         path = os.environ['MATPLOTLIBDATA']
         if os.path.isdir(path): return path
+
+	
+    # CODE ADDED TO SUPPORT PY2EXE - you will need to copy
+    # C:\Python23\share\matplotlib into your dist dir.  See
+    # http://starship.python.net/crew/theller/moin.cgi/MatPlotLib
+    # for more info
+    if sys.frozen:
+        path = os.path.join(os.path.split(sys.path[0])[0], 'matplotlibdata')
+        return path
     raise RuntimeError('Could not find the matplotlib data files')
 
 
@@ -187,6 +197,12 @@ def validate_float(s):
     try: return float(s)
     except ValueError:
         raise ValueError('Could not convert "%s" to float' % s)
+
+def validate_int(s):
+    'convert s to float or raise'
+    try: return int(s)
+    except ValueError:
+        raise ValueError('Could not convert "%s" to int' % s)
         
 def validate_numerix(s):
     'return "Numeric" or "Numarray" or raise'
@@ -267,9 +283,20 @@ defaultParams = {
     'lines.linewidth'   : [0.5, validate_float],     # line width in points
     'lines.linestyle'   : ['-', str],                # solid line
     'lines.color'       : ['b', validate_color],     # blue
+    'lines.marker'       : ['None', str],     # black
+    'lines.markeredgecolor'       : ['k', validate_color],     # black
+    'lines.markerfacecolor'       : ['b', validate_color],     # blue
+    'lines.markeredgewidth'       : [0.5, validate_float],     
     'lines.markersize'  : [6, validate_float],       # markersize, in points
     'lines.antialiased' : [True, validate_bool],     # antialised (no jaggies)
     'lines.data_clipping' : [False, validate_bool],  # clip data
+
+    # patch props    
+    'patch.linewidth'   : [0.5, validate_float], # line width in points
+    'patch.edgecolor'   : ['k', validate_color], # black
+    'patch.facecolor'   : ['b', validate_color], # blue
+    'patch.antialiased' : [True, validate_bool], # antialised (no jaggies)
+
 
     # font props
     'font.family'       : ['serif', str],            # used by text object
@@ -291,6 +318,13 @@ defaultParams = {
     'text.fontvariant'  : ['normal', str],
     'text.fontweight'   : ['normal', str],
     'text.fontsize'     : ['medium', validate_fontsize],
+
+
+    'image.aspect' : ['free', str],  # free| preserve
+    'image.interpolation'  : ['bilinear', str], 
+    'image.cmap'   : ['gray', str],        # one of gray, jet
+    'image.lut'    : [256, validate_int],  # lookup table
+    'image.origin'    : ['upper', str],  # lookup table    
 
     # axes props
     'axes.hold'         : [True, validate_bool],    # background color; white    
@@ -314,6 +348,7 @@ defaultParams = {
     'grid.linestyle'   :   [':', str],       # dotted
     'grid.linewidth'   :   ['0.5', validate_float],     # in points            
 
+
     # figure props
     # figure size in inches: width by height
     'figure.figsize'    : [ (8,6), validate_nseq_float(2)], 
@@ -331,7 +366,21 @@ defaultParams = {
 
 
 def matplotlib_fname():
-    'Return the path to the rc file'
+    """
+    Return the path to the rc file
+
+    Search order:
+
+     * current working dir
+     * environ var MATPLOTLIBRC
+     * HOME/.matplotlibrc
+     * MATPLOTLIBDATA/.matplotlibrc
+     
+    """
+
+    fname = os.path.join( os.getcwd(), '.matplotlibrc')
+    if os.path.exists(fname): return fname
+
     if os.environ.has_key('MATPLOTLIBRC'):
         path =  os.environ['MATPLOTLIBRC']
         if os.path.exists(path):
@@ -411,6 +460,8 @@ def rc_params():
 # this is the instance used by the matplotlib classes
 rcParams = rc_params() 
 
+rcParamsDefault = dict(rcParams.items()) # a copy
+
 
 # Now allow command line to override
 
@@ -423,7 +474,7 @@ if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
             rcParams['backend'] = s[2:].strip()
             break
 
-_knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1,
+_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1,
                   'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
                   'TkAgg':1, 'WXAgg':1,}
 

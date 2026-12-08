@@ -1,8 +1,8 @@
 #### MATPLOTLIBRC FORMAT 
 #
-# This is a sample matplotlib configuration file It should be placed
+# This is a sample matplotlib configuration file.   It should be placed
 # in your home dir (Linux and friends) or in the matplotlib data path,
-# is, where matplotlib installs it's data files (fonts, etc).  On
+# ie, where matplotlib installs its data files (fonts, etc).  On
 # windows, this would be, for example, C:\Python23\share\matplotlib
 #
 # By default, the installer will overwrite the existing file in the
@@ -36,11 +36,25 @@ interactive  : False     # see http://matplotlib.sourceforge.net/interactive.htm
 lines.linewidth   : 0.5     # line width in points
 lines.linestyle   : -       # solid line
 lines.color       : b       # blue; color format or hex string
-lines.markersize  : 6       # markersize, in points
-lines.antialiased : True    # render lines in antialised (no jaggies)
+lines.marker      : None    # the default marker
+lines.markerfacecolor  : b       
+lines.markeredgecolor  : k
+lines.markeredgewidth  : 0.5
+lines.markersize  : 6        # markersize, in points
+lines.antialiased : True     # render lines in antialised (no jaggies)
 lines.data_clipping : False  # Use data clipping in addition to viewport
-                            # clipping.  Useful if you plot long data
-                            # sets with only a fraction in the viewport
+                             # clipping.  Useful if you plot long data
+                             # sets with only a fraction in the viewport
+
+### Patches 
+# Patches are graphical objects that fill 2D space, like polygons or
+# circles.  See
+# http://matplotlib.sourceforge.net/matplotlib.patches.html for more
+# information on patch properties
+patch.linewidth   	: 1.0     # edge width in points
+patch.facecolor  	: b       
+patch.edgecolor  	: k
+patch.antialiased 	: True    # render patches in antialised (no jaggies)
 
 ### FONT
 #
@@ -129,6 +143,14 @@ figure.dpi       : 80      # figure dots per inch
 figure.facecolor : 0.75    # figure facecolor; 0.75 is scalar gray
 figure.edgecolor : w       # figure edgecolor; w is white
 
+
+### images
+image.aspect : free          # free | preserve
+image.interpolation  : bilinear  # see help(imshow) for options
+image.cmap   : jet           # gray | jet
+image.lut    : 256           # the size of the colormap lookup table
+image.origin : lower         # lower | upper
+ 
 ### SAVING FIGURES
 # the default savefig params can be different for the GUI backends.
 # Eg, you may want a higher resolution, or to make the figure

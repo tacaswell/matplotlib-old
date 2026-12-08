@@ -47,7 +47,12 @@ def quotes_historical_yahoo(ticker, date1, date2,
     ticker = ticker.upper()
 
     results = []
-    lines = urlopen(url).readlines()
+    try:
+        lines = urlopen(url).readlines()
+    except IOError, exc:
+        print 'urlopen() failure\n' + url + '\n' + exc.strerror[1]
+        return None
+        
     for line in lines[1:]:
 
         vals = line.split(',')

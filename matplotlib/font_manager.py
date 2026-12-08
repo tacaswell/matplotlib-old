@@ -484,29 +484,6 @@ algorithm always matches on the weight property.
                 font[j] = temp[700]
 
 
-_font = None
-def get_default_font():
-    "Return the current default font properties"
-    global _font
-    if _font is None: 
-         # init default font from rcParams
-         _font = FontProperties(
-                     family = rcParams['font.'+rcParams['font.family']],
-                     style  = rcParams['font.style'],
-                     variant= rcParams['font.variant'],
-                     weight = rcParams['font.weight'],
-                     stretch= rcParams['font.stretch'],
-                     size   = rcParams['font.size'],
-                 )
-
-    
-    return _font    
-
-def set_default_font(font):
-    "Set the current default font properties"
-    global _font
-    _font = font
-
 class FontProperties:
     """A class for storing and manipulating font properties.
 
@@ -571,16 +548,13 @@ Examples:
                  size   = None,
                  ):
 
-        if (family is None or style  is None or variant is None or
-            weight is None or stretch is None or size is None):
-            font = get_default_font()
-            if family is None: family = font.get_family()
-            if style  is None: style =  font.get_style()
-            if variant  is None: variant =  font.get_variant()
-            if weight is None: weight = font.get_weight()
-            if stretch is None: stretch =  font.get_stretch()
-            if size is None: size =  font.get_size()
-        
+
+        if family is None: family = rcParams['font.'+rcParams['font.family']]
+        if style is None: style  = rcParams['font.style']
+        if variant is None: variant= rcParams['font.variant']
+        if weight is None: weight = rcParams['font.weight']
+        if stretch is None: stretch= rcParams['font.stretch']
+        if size is None: size   = rcParams['font.size']
 
         if isinstance(family, str):
             family = [family]

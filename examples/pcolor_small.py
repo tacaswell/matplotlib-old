@@ -1,3 +1,5 @@
+#!/usr/bin/env python
+
 from matplotlib.matlab import *
 
 #Z = arange(60)
@@ -6,7 +8,9 @@ from matplotlib.matlab import *
 #print Z
 Z = rand(10,6)
 
+#c = pcolor(Z, shading='flat') # default 'faceted'
 c = pcolor(Z)
 c.set_linewidth(4)
-savefig('pcolor_small')
+
+#savefig('pcolor_small')
 show()

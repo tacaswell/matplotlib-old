@@ -17,6 +17,7 @@ from __future__ import division
 import sys, os, os.path, math, StringIO
 from backend_agg import FigureCanvasAgg
 
+from backend_wx import FigureManager
 from backend_wx import FigureManagerWx, FigureCanvasWx, FigureFrameWx, DEBUG_MSG
 from backend_wx import error_msg, draw_if_interactive, show, Toolbar
 from matplotlib.figure import Figure

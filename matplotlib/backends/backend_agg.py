@@ -107,6 +107,7 @@ class RendererAgg(RendererBase):
         self.draw_polygon = self._renderer.draw_polygon
         self.draw_rectangle = self._renderer.draw_rectangle
         self.draw_lines = self._renderer.draw_lines
+        self.draw_image = self._renderer.draw_image
         self.draw_line_collection = self._renderer.draw_line_collection
         self.draw_poly_collection = self._renderer.draw_poly_collection
         self.draw_regpoly_collection = self._renderer.draw_regpoly_collection
@@ -127,13 +128,14 @@ class RendererAgg(RendererBase):
             gcEdge, rgbFace, x, y, width/2, height/2)  # ellipse takes radius
         
 
-    def draw_image(self, x, y, im):
+    def _draw_image(self, x, y, im):
         """
         Draw the Image instance into the current axes; x, y is the
         upper left hand corner of the image
         """
         if DEBUG: print 'RendererAgg.draw_image'                
-        self._renderer.draw_image(int(x), int(self.height-y), im)
+        #self._renderer.draw_image(int(x), int(self.height-y), im)
+        self._renderer.draw_image(int(x), int(y), im)        
 
     def draw_line(self, gc, x1, y1, x2, y2):
         """
@@ -189,16 +191,10 @@ class RendererAgg(RendererBase):
 
         font = self._get_agg_font(prop)
         if font is None: return None
-        #rgb = gc.get_rgb()
-        #rgba = [rgb[0], rgb[1], rgb[2], gc.get_alpha()]
-
         font.set_text(s, angle)
         font.draw_glyphs_to_bitmap()
-        
-        
-        
-        self._renderer.draw_text(
-            font, int(x), int(y), gc)
+                
+        self._renderer.draw_text(font, int(x), int(y), gc)
 
         
     def get_text_width_height(self, s, prop, ismath):

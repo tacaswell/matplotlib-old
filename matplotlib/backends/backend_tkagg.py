@@ -56,8 +56,8 @@ def show():
         manager.show()
     import matplotlib
     matplotlib.interactive(True)
-    os.environ['PYTHONINSPECT'] = '1'
-    # Tk.mainloop()
+    #os.environ['PYTHONINSPECT'] = '1'
+    Tk.mainloop()
 
 
 def new_figure_manager(num, *args, **kwargs):

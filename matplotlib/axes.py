@@ -8,16 +8,20 @@ from numerix import MLab, absolute, arange, array, asarray, ones, transpose, \
 import mlab
 from artist import Artist
 from axis import XTick, YTick, XAxis, YAxis
-from cbook import iterable, is_string_like, flatten, enumerate, True, False
+from cbook import iterable, is_string_like, flatten, enumerate, True, False,\
+     allequal
 from collections import RegularPolyCollection, PolyCollection
-from colors import ColormapJet, Grayscale, colorConverter
-from dates import SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
+from colors import colorConverter, normalize, Colormap
+import cm
+from cm import ColormapJet, Grayscale
+from dates import SEC_PER_MIN, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
+import _image
 from ticker import YearLocator, MonthLocator, WeekdayLocator, \
      DayLocator, HourLocator, MinuteLocator, DateFormatter
 from ticker import AutoLocator, LogLocator
 from ticker import ScalarFormatter, LogFormatter
 
-from image import Image
+from image import AxesImage
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
 
@@ -60,8 +64,8 @@ def _process_plot_format(fmt):
         }
 
     
-    linestyle = None
-    marker = None
+    linestyle = 'None'
+    marker = 'None'
     color = rcParams['lines.color']
 
     # handle the multi char special cases and strip them from the
@@ -77,12 +81,12 @@ def _process_plot_format(fmt):
 
     for c in chars:        
         if lineStyles.has_key(c):
-            if linestyle is not None:
+            if linestyle != 'None':
                 raise ValueError, 'Illegal format string "%s"; two linestyle symbols' % fmt
             
             linestyle = c
         elif lineMarkers.has_key(c):
-            if marker is not None:
+            if marker != 'None':
                 raise ValueError, 'Illegal format string "%s"; two marker symbols' % fmt
             marker = c
         elif colors.has_key(c):
@@ -90,8 +94,10 @@ def _process_plot_format(fmt):
         else:
             err = 'Unrecognized character %c in format string' % c
             raise ValueError, err
-    if linestyle is None and marker is None:
+
+    if linestyle == 'None' and marker == 'None':
         linestyle = rcParams['lines.linestyle']
+        
     return linestyle, marker, color
 
 class _process_plot_var_args:    
@@ -108,23 +114,27 @@ class _process_plot_var_args:
     an arbitrary number of x, y, fmt are allowed
     """
 
-    colors = ['b','g','r','c','m','y','k']
-
-    # if the default line color is a color format string, move it up
-    # in the que
-    try: ind = colors.index(rcParams['lines.color'])
-    except ValueError:
-        firstColor = rcParams['lines.color']
-    else:
-        colors[0], colors[ind] = colors[ind], colors[0]
-        firstColor = colors[0]
-
-    Ncolors = len(colors)
     def __init__(self, command='plot'):
-        self.count = 0
         self.command = command
+
+    def _clear_color_cycle(self):
+        self.colors = ['b','g','r','c','m','y','k']
+
+        # if the default line color is a color format string, move it up
+        # in the que
+        try: ind = self.colors.index(rcParams['lines.color'])
+        except ValueError:
+            self.firstColor = rcParams['lines.color']
+        else:
+            self.colors[0], self.colors[ind] = self.colors[ind], self.colors[0]
+            self.firstColor = self.colors[0]
+
+        self.Ncolors = len(self.colors)
+
+        self.count = 0
         
     def __call__(self, *args, **kwargs):
+        self._clear_color_cycle()
         ret =  self._grab_next_args(*args, **kwargs)
         return ret
 
@@ -149,10 +159,12 @@ class _process_plot_var_args:
         else:
             color = self.colors[int(self.count % self.Ncolors)]
 
+        assert(iterable(y))
         try: N=max(y.shape)
         except AttributeError: N = len(y)
         ret =  Line2D(arange(N), y,
                       color = color,
+                      markerfacecolor=color,
                       )
         self.set_lineprops(ret, **kwargs)
         self.count += 1
@@ -163,22 +175,29 @@ class _process_plot_var_args:
 
             assert self.command == 'plot', 'fill needs at least 2 non-string arguments'
             y, fmt = tup2
+            assert(iterable(y))
             linestyle, marker, color = _process_plot_format(fmt)
+
             try: N=max(y.shape)
             except AttributeError: N = len(y)
 
             ret =  Line2D(xdata=arange(N), ydata=y,
                           color=color, linestyle=linestyle, marker=marker,
+                          markerfacecolor=color,
                           )
             self.set_lineprops(ret, **kwargs)
             return ret
         else:
-
+            
             x,y = tup2
             #print self.count, self.Ncolors, self.count % self.Ncolors
+            assert(iterable(x))
+            assert(iterable(y))            
             if self.command == 'plot':
+                c = self.colors[self.count % self.Ncolors]
                 ret =  Line2D(x, y,
-                              color = self.colors[self.count % self.Ncolors],
+                              color = c,
+                              markerfacecolor = c,
                               )
                 self.set_lineprops(ret, **kwargs)
                 self.count += 1
@@ -191,9 +210,13 @@ class _process_plot_var_args:
     def _plot_3_args(self, tup3, **kwargs):
         if self.command == 'plot':
             x, y, fmt = tup3
+            assert(iterable(x))
+            assert(iterable(y))            
+
             linestyle, marker, color = _process_plot_format(fmt)
             ret = Line2D(x, y, color=color,
                          linestyle=linestyle, marker=marker,
+                         markerfacecolor=color,
                          )
             self.set_lineprops(ret, **kwargs)
         if self.command == 'fill':
@@ -206,6 +229,7 @@ class _process_plot_var_args:
         return ret
 
     def _grab_next_args(self, *args, **kwargs):
+        
         remaining = args
         while 1:
             if len(remaining)==0: return
@@ -250,13 +274,16 @@ class Axes(Artist):
     """
 
     def __init__(self, fig, rect,
-                 axisbg = rcParams['axes.facecolor'],
+                 axisbg = None, # defaults to rc axes.facecolor
                  frameon = True):
         Artist.__init__(self)
+
+        if axisbg is None: axisbg = rcParams['axes.facecolor']
         self.set_figure(fig)
         self._position = [Value(val) for val in rect]
         self._axisbg = axisbg
         self._frameon = frameon
+
     
         l, b, w, h = self._position
 
@@ -288,14 +315,16 @@ class Axes(Artist):
 
 
     def has_data(self):
-        return (self._image is not None or
-                (len(self._lines) + len(self._patches) > 0)
-                )
+        return (len(self._images) +
+                len(self._lines) +
+                len(self._patches))>0
+                
 
     def _set_artist_props(self, a):
         a.set_figure(self.figure)
         if not a.is_transform_set():
             a.set_transform(self.transData)
+
 
     def cla(self):
         """
@@ -318,10 +347,11 @@ class Axes(Artist):
         self._text = []     # text in axis coords
         self._tables = []
         self._artists = []
+        self._images = []
         self._legend = None
         self._collections = []  # collection.Collection instances
 
-        self._image = None
+        self._images = []
         self._imExtent = None
 
         self.grid(self._gridOn)
@@ -344,8 +374,7 @@ class Axes(Artist):
         self._axesPatch.set_transform(self.transAxes)
         self._axesPatch.set_linewidth(rcParams['axes.linewidth'])
         self.axison = True
-        self.cmap = None
-
+        
     def add_artist(self, a):
         "Add any artist to the axes"
         self._artists.append(a)
@@ -355,7 +384,10 @@ class Axes(Artist):
         self._collections.append(collection)
         self._set_artist_props(collection)
         collection.set_clip_box(self.bbox)
-        
+
+    def get_images(self):
+        return self._images
+    
     def update_datalim(self, xys):
         """
         Update the data lim bbox with seq of xy tups
@@ -368,41 +400,19 @@ class Axes(Artist):
 
     def add_line(self, l):
         "Add a line to the list of plot lines"
-        self._set_artist_props(l)
-
-        
+        self._set_artist_props(l)        
+        l.set_clip_box(self.bbox)
         xdata = l.get_xdata()
         ydata = l.get_ydata()
         if l.get_transform() != self.transData:
             xys = self._get_verts_in_data_coords(
                 l.get_transform(), zip(xdata, ydata))
-            self.update_datalim(xys)
-        else:
-            # the data are already using the data coord system - no
-            # transforms necessary            
-        
-            minx, maxx = min(xdata), max(xdata)
-            miny, maxy = min(ydata), max(ydata)
-            if minx==maxx:
-                if minx==0:
-                    minx -= 1
-                    maxx += 1
-                else:
-                    minx -= 0.001*abs(minx)
-                    maxx += 0.001*abs(maxx)
+            xdata, ydata = zip(*xys)
 
-            if miny==maxy:
-                if miny==0:
-                    miny -= 1
-                    maxy += 1
-                else:
-                    miny -= 0.001*abs(miny)
-                    maxy += 0.001*abs(maxy)
-                
-            corners = ( (minx, miny), (maxx, maxy) )
-            self.update_datalim(corners)
+        corners = ( (min(xdata), min(ydata)), (max(xdata), max(ydata)) )
 
-        l.set_clip_box(self.bbox)
+        self.update_datalim(corners)
+
         self._lines.append(l)
 
     def _get_verts_in_data_coords(self, trans, xys):
@@ -416,10 +426,11 @@ class Axes(Artist):
     def add_patch(self, p):
         "Add a line to the list of plot lines"
         self._set_artist_props(p)
+        p.set_clip_box(self.bbox)
         xys = self._get_verts_in_data_coords(
             p.get_transform(), p.get_verts())
         self.update_datalim(xys)
-        p.set_clip_box(self.bbox)
+
         self._patches.append(p)
 
     def add_table(self, tab):
@@ -429,14 +440,16 @@ class Axes(Artist):
 
 
     def autoscale_view(self):
+        
         locator = self.xaxis.get_major_locator()
         tup = locator.autoscale()
         vmin, vmax = tup
         self.viewLim.intervalx().set_bounds(vmin, vmax)
+
+
         locator = self.yaxis.get_major_locator()
         tup = locator.autoscale()
         vmin, vmax = tup
-
         self.viewLim.intervaly().set_bounds(vmin, vmax)
 
     def bar(self, left, height, width=0.8, bottom=0,
@@ -618,8 +631,25 @@ class Axes(Artist):
         if self.axison:
             if self._frameon: self._axesPatch.draw(renderer)
 
-        if self._image is not None:
-            self._image.draw(renderer)
+        if len(self._images)==1:
+            im = self._images[0]
+            im.draw(renderer)
+        elif len(self._images)>1:
+            # make a composite image blending alpha
+            # list of (_image.Image, ox, oy)
+
+            if not allequal([im.origin for im in self._images]):
+                raise ValueError('Composite images with different origins not supported')
+            else:
+                origin = self._images[0].origin
+            ims = [(im.make_image(renderer),0,0) for im in self._images]
+
+                
+            im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
+            im.is_grayscale = False
+            l, b, w, h = self.bbox.get_bounds()
+            renderer.draw_image(l, b, im, origin)
+            
 
         if self.axison:
             self.xaxis.draw(renderer)
@@ -866,7 +896,7 @@ class Axes(Artist):
 
     def get_ylim(self):
         "Get the y axis range [ymin, ymax]"
-        return self.viewLim.intervalx().get_bounds()
+        return self.viewLim.intervaly().get_bounds()
 
     def get_ygridlines(self):
         "Get the y grid lines as a list of Line2D instances"
@@ -936,45 +966,82 @@ class Axes(Artist):
         plot other things over the image, eg, lines or scatter
         """
         self._imExtent = xmin, xmax, ymin, ymax
-        if self._image is not None:
-            self._image.set_data_extent(*self._imExtent)
+        if len(self._images):
+            im = self._images[-1]
+            im.set_data_extent(*self._imExtent)
 
         self.viewLim.intervalx().set_bounds(xmin, xmax)
         self.viewLim.intervaly().set_bounds(ymin, ymax)
         #self.set_axis_off()
 
         
-    def imshow(self, X, cmap = Grayscale(256)):
+    def imshow(self, X,
+               cmap = None, 
+               norm = None, 
+               aspect=None,
+               interpolation=None,
+               alpha=1.0,
+               vmin = None,
+               vmax = None,
+               origin=None):
         """
-        Display the image in array X to current axes.  X must be a
-        float array
 
-        If X is MxN, assume luminance (grayscale)
-        If X is MxNx3, assume RGB
-        If X is MxNx4, assume RGBA
+IMSHOW(X) - plot image in array X to current axes, resampling to scale
+            to axes size
 
-        cmap is a colors.Colormap instance
-        
-        An Image instance is returned
+IMSHOW(X, **kwargs) - Use keyword args to control image scaling,
+colormapping etc. See below for details
 
-        the 0,0 index is the upper left of the image and the -1,-1
-        index is the lower right
-        """
+
+Display the image in array X to current axes.  X must be a
+float array
+
+If X is MxN, assume luminance (grayscale)
+If X is MxNx3, assume RGB
+If X is MxNx4, assume RGBA
+
+A matplotlib.image.AxesImage instance is returned
+
+
+The following kwargs are allowed: 
+
+  * cmap is a cm colormap instance, eg cm.jet.  If None, default to rc
+    image.cmap value
+
+  * aspect is one of: free or preserve.  if None, default to rc
+    image.aspect value
+
+  * interpolation is one of: bicubic bilinear blackman100 blackman256
+    blackman64 nearest sinc144 sinc256 sinc64 spline16 or spline36.
+    If None, default to rc image.interpolation
+
+  * norm is a matplotlib.colors.normalize instance; default is
+    normalization().  This scales luminance -> 0-1. 
+
+  * vmin and vmax are used to scale a luminance image to 0-1.  If
+    either is None, the min and max of the luminance values will be
+    used.  Note if you pass a norm instance, the settings for vmin and
+    vmax will be ignored.
+
+  * alpha = 1.0 : the alpha blending value
+
+  * origin is either upper or lower, which indicates where the [0,0]
+    index of the array is in the upper left or lower left corner of
+    the axes.  If None, default to rc image.origin
+    """
         if not self._hold: self.cla()
-        
-        if (cmap is None or cmap.color == "gray") and len(X.shape) == 2:
-            is_grayscale = 1
-        else:
-            is_grayscale = 0
-            
-        if cmap is not None:
-            X = cmap.array_as_rgb(X)
-            self.cmap = cmap
+        if alpha==1: self._images = []
 
-        im = Image(self.viewLim, self.dataLim, self.bbox)
-        im.fromarray(X)
-        im._im.is_grayscale = is_grayscale
-        self._image = im
+        if norm is not None: assert(isinstance(norm, normalize))
+        if cmap is not None: assert(isinstance(cmap, Colormap))        
+
+        im = AxesImage(self, cmap, norm, aspect, interpolation, origin)
+        if norm is None:            
+            im.set_clim(vmin, vmax)
+        
+        im.set_array(X)
+        im.set_alpha(alpha)
+        self._images.append(im)
         
         if self._imExtent is not None:
             # call this again so it can update image and viewlim accordingly
@@ -1140,50 +1207,66 @@ class Axes(Artist):
 
 
     def pcolor(self, *args, **kwargs):
-        """
-        pcolor(C) - make a pseudocolor plot of matrix C
+        """\
+PCOLOR(C) - make a pseudocolor plot of matrix C
 
-        pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+PCOLOR(X, Y, C) - a pseudo color plot of C on the matrices X and Y
 
-        pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
-        matrix C using rectangle patches using a custom colormap derived
-        from matplotlib.colors.Colormap.  You must pass this as a kwarg.
+PCOLOR(C, **kwargs) - Use keywork args to control colormapping and
+                      scaling; see below
 
-        Shading:
+Optional keywork args are shown with their defaults below (you must
+use kwargs for these):
 
-          The optional keyword arg shading ('flat' or 'faceted') will
-          determine whether a black grid is drawn around each pcolor
-          square.  Default 'faceteted'
-             e.g.,   
-             pcolor(C, shading='flat')  
-             pcolor(X, Y, C, shading='faceted')
+  * cmap = cm.jet : a cm Colormap instance from matplotlib.cm.
+    defaults to cm.jet
+         
+  * norm = normalize() : matplotlib.colors.normalize is used to scale
+    luminance data to 0,1.
 
-        returns a list of patch objects
+  * vmin=None and vmax=None : vmin and vmax are used in conjunction
+    with norm to normalize luminance data.  If either are None, the
+    min and max of the color array C is used.  If you pass a norm
+    instance, vmin and vmax will be None
+        
+  * shading = 'flat' : or 'faceted'.  If 'faceted', a black grid is
+    drawn around each rectangle; if 'flat', edge colors are same as
+    face colors
 
-        Note, the behavior of meshgrid in matlab is a bit
-        counterintuitive for x and y arrays.  For example,
+  * alpha=1.0 : the alpha blending value
+  
+Return value is a matplotlib.collections.PatchCollection
+object
 
-          x = arange(7)
-          y = arange(5)
-          X, Y = meshgrid(x,y)
+Note, the behavior of meshgrid in matlab is a bit counterintuitive for
+x and y arrays.  For example,
 
-          Z = rand( len(x), len(y))
-          pcolor(X, Y, Z)
+    x = arange(7)
+    y = arange(5)
+    X, Y = meshgrid(x,y)
 
-        will fail in matlab and matplotlib.  You will probably be
-        happy with
+    Z = rand( len(x), len(y))
+    pcolor(X, Y, Z)
 
-         pcolor(X, Y, transpose(Z))
+will fail in matlab and matplotlib.  You will probably be
+happy with
 
-        Likewise, for nonsquare Z,
+    pcolor(X, Y, transpose(Z))
 
-         pcolor(transpose(Z))
+Likewise, for nonsquare Z,
 
-        will make the x and y axes in the plot agree with the numrows
-        and numcols of Z
+    pcolor(transpose(Z))
+
+will make the x and y axes in the plot agree with the numrows and
+numcols of Z
         """
         if not self._hold: self.cla()
 
+        alpha = kwargs.get('alpha', 1.0)
+        norm = kwargs.get('norm')
+        cmap = kwargs.get('cmap')        
+        vmin = kwargs.get('vmin')
+        vmax = kwargs.get('vmax')        
         shading = kwargs.get('shading', 'faceted')
 
         if len(args)==1:
@@ -1196,45 +1279,53 @@ class Axes(Artist):
         else:
             raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
         
-
-        
         Nx, Ny = X.shape
         
-        cmap = kwargs.get('cmap')
-        if cmap is None:
-            cmap = ColormapJet(256)
-            cmap.auto_clim(C)
-        self.cmap = cmap
-        
+
         patches = []
 
         verts =  [ ( (X[i,j], Y[i,j]),     (X[i,j], Y[i+1,j]),
                      (X[i,j+1], Y[i+1,j]), (X[i,j+1], Y[i,j]))
                    for i in range(Nx-1)   for j in range(Ny-1)]
-        
-        facecolors = [cmap.get_color_alpha(C[i,j], alpha=1) for i in range(Nx-1)  for j in range(Ny-1)]
+
+        C = array([C[i,j] for i in range(Nx-1)  for j in range(Ny-1)])
 
         if shading == 'faceted':
             edgecolors =  (0,0,0,1), 
         else:
-            edgecolors = facecolors
+            edgecolors = 'None'
 
 
         collection = PolyCollection(
             verts,
-            facecolors   = facecolors,
             edgecolors   = edgecolors,
             antialiaseds = (0,),
             linewidths   = (0.25,),
             )
 
+
+        collection.set_alpha(alpha)
+        collection.set_array(C)
+
+
+        if norm is not None: assert(isinstance(norm, normalize))
+        if cmap is not None: assert(isinstance(cmap, Colormap))
+
+        collection.set_cmap(cmap)
+        collection.set_norm(norm)
+
+        if norm is not None:
+            collection.set_clim(vmin, vmax)
+
         self.add_collection(collection)
         self.grid(0)
 
-        minx = MLab.min(MLab.min(X))
-        maxx = MLab.max(MLab.max(X))
-        miny = MLab.min(MLab.min(Y))
-        maxy = MLab.max(MLab.max(Y))
+        x = ravel(X)
+        y = ravel(Y)
+        minx = min(x)
+        maxx = max(x)
+        miny = min(y)
+        maxy = max(y)
 
         corners = (minx, miny), (maxx, maxy) 
         self.update_datalim( corners)
@@ -1247,9 +1338,15 @@ class Axes(Artist):
 
         pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
 
-        pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
-        matrix C using rectangle patches using a custom colormap derived
-        from matplotlib.colors.Colormap.  You must pass this as a kwarg.
+        pcolor(C, cmap=cm.jet) - make a pseudocolor plot of matrix C
+        using rectangle patches using a colormap jet.  Colormaps are
+        avalible in matplotlib.cm.  You must pass this as a kwarg.
+        
+        pcolor(C, norm=normalize()) - the normalization function used
+        to scale your color data to 0-1.  must be passed as a kwarg.
+
+        pcolor(C, alpha=0.5) - set the alpha of the pseudocolor plot.
+        Must be used as a kwarg
 
         Shading:
 
@@ -1301,18 +1398,21 @@ class Axes(Artist):
 
         Nx, Ny = X.shape
 
-        cmap = kwargs.get('cmap')
-        if cmap is None:
-            cmap = ColormapJet(256)
-            cmap.auto_clim(C)
-        self.cmap = cmap
+        cmap = kwargs.get('cmap', cm.get_cmap())
+        norm = kwargs.get('norm', normalize())
+        if isinstance(norm, normalize) and not norm.scaled():
+            norm.autoscale(C)
+ 
+
+        alpha = kwargs.get('alpha', 1.0)
+        nc = norm(C)
+        RGBA = cmap(nc, alpha)
 
         patches = []
         
         for i in range(Nx-1):
             for j in range(Ny-1):
-                c = C[i,j]
-                color = cmap.get_color(c)
+                color = tuple(RGBA[i,j,:3])
                 left = X[i,j]
                 bottom = Y[i,j]
                 width = X[i,j+1]-left
@@ -1321,6 +1421,7 @@ class Axes(Artist):
                     (left, bottom), width, height,
                     )
                 rect.set_facecolor(color)
+                rect.set_alpha(RGBA[i,j,3])
                 if shading == 'faceted':
                     rect.set_linewidth(0.25)
                     rect.set_edgecolor('k')
@@ -1392,11 +1493,13 @@ class Axes(Artist):
         assert(len(e))
         ret = self.plot(e, y, fmt, **kwargs)
 
-        span  = max(e)-min(e)
+        span  = self.dataLim.intervalx().span()
+        if span==0: span = SEC_PER_HOUR
+        minutes = span/SEC_PER_MIN
         hours  = span/SEC_PER_HOUR
         days   = span/SEC_PER_DAY
         weeks  = span/SEC_PER_WEEK
-        months = span/(SEC_PER_WEEK*12)  # approx        
+        months = span/(SEC_PER_DAY*31)  # approx        
         years  = span/(SEC_PER_WEEK*52)   # approx
 
         numticks = 5
@@ -1410,18 +1513,22 @@ class Axes(Artist):
             locator = WeekdayLocator(0) 
             fmt = '%b %d'
         elif days>numticks:
-            locator = DayLocator(0) 
+            locator = DayMultiLocator(math.ceil(days/numticks))
             fmt = '%b %d'
         elif hours>numticks:
-            locator = HourLocator(1) 
-            fmt = '%H'
+            locator = HourLocator(math.ceil(hours/numticks))
+            fmt = '%H:%M\n%b %d'
+        elif minutes>numticks:
+            locator = MinuteLocator(math.ceil(minutes/numticks))
+            fmt = '%H:%M:%S'
         else:
-            locator = MinuteLocator(1) 
-            fmt = '%H:%M'
+            locator = MinuteLocator(1)
+            fmt = '%H:%M:%S'
 
         formatter = DateFormatter(fmt)
         self.xaxis.set_major_locator(locator)
-        self.xaxis.set_minor_locator(formatter)        
+        self.xaxis.set_major_formatter(formatter)
+        self.autoscale_view()
         return ret
         
     def psd(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
@@ -1517,38 +1624,65 @@ class Axes(Artist):
     def set_axis_on(self):
         self.axison = True
 
-    def scatter(self, x, y, s=3, c='b',
+    def scatter(self, x, y, s=20, c='b',
                 marker = 'o',
-                cmap=None,
+                cmap = None,
+                norm = None,
+                vmin = None,
+                vmax = None,
                 alpha=1.0):
-        """
-        Make a scatter plot of x versus y.  s is a size in points^2 a
-        scalar or an array of the same length as x or y.  c is a color
-        and can be a single color format string or an length(x) array
-        of intensities which will be mapped by the
-        matplotlib.colors.colormap instance cmap
+        """\
 
-        The marker can be one of
+SCATTER(x, y) - make a scatter plot of x vs y
+
+SCATTER(x, y, s) - make a scatter plot of x vs y with size in area
+                   given by s
+
+SCATTER(x, y, s, c) - make a scatter plot of x vs y with size in area
+                      given by s and colors given by c
+
+SCATTER(x, y, s, c, **kwargs) - control colormapping and scaling with
+keyword args; see below
+
+Make a scatter plot of x versus y.  s is a size in points^2 a scalar
+or an array of the same length as x or y.  c is a color and can be a
+single color format string or an length(x) array of intensities which
+will be mapped by the matplotlib.colors.colormap instance cmap
+
+The marker can be one of
         
-            's' : square
-            'o' : circle
-            '^' : triangle up
-            '>' : triangle right
-            'v' : triangle down
-            '<' : triangle left
-            'd' : diamond
-            'p' : pentagram
-            'h' : hexagon
-            '8' : octogon
+    's' : square
+    'o' : circle
+    '^' : triangle up
+    '>' : triangle right
+    'v' : triangle down
+    '<' : triangle left
+    'd' : diamond
+    'p' : pentagram
+    'h' : hexagon
+    '8' : octogon
 
-        s is a size argument in points squared.
-        """
+s is a size argument in points squared.
+
+        
+Other keyword args; the color mapping and normalization arguments will
+on be used if c is an array of floats
+
+  * cmap = cm.jet : a cm Colormap instance from matplotlib.cm.
+    defaults to rc image.cmap
+
+  * norm = normalize() : matplotlib.colors.normalize is used to
+    scale luminance data to 0,1.
+    
+  * vmin=None and vmax=None : vmin and vmax are used in conjunction
+    with norm to normalize luminance data.  If either are None, the
+    min and max of the color array C is used.  Note if you pass a norm
+    instance, your settings for vmin and vmax will be ignored
+
+  * alpha =1.0 : the alpha value for the patches        
+    """
         if not self._hold: self.cla()
 
-        if cmap is None:
-            cmap = ColormapJet()
-
-        self.cmap = cmap
         syms =  { # a dict from symbol to (numsides, angle)           
             's' : (4, math.pi/4.0),  # square
             'o' : (20, 0),           # circle
@@ -1567,9 +1701,8 @@ class Axes(Artist):
 
 
         numsides, rotation = syms[marker]
-        if iterable(c) and len(c)==len(x):            
-            rgbs = cmap.get_colors(c)
-            colors = [ (r,g,b,alpha) for r,g,b in rgbs ]
+        if not is_string_like(c) and iterable(c) and len(c)==len(x):
+            colors = None
         else:
             colors = ( colorConverter.to_rgba(c, alpha), )
 
@@ -1585,7 +1718,18 @@ class Axes(Artist):
             offsets = zip(x,y),
             transOffset = self.transData,             
             )
+        collection.set_alpha(alpha)
+        if colors is None:
+            if norm is not None: assert(isinstance(norm, normalize))
+            if cmap is not None: assert(isinstance(cmap, Colormap))        
 
+            collection.set_array(c)
+            collection.set_cmap(cmap)
+            collection.set_norm(norm)            
+            
+            if norm is None:
+                collection.set_clim(vmin, vmax)
+            
         self.add_collection(collection)
 
         minx = min(x)
@@ -1623,8 +1767,9 @@ class Axes(Artist):
         elif not iterable(c):
             c = [c]*len(x)
         else:
-            jet = ColormapJet(1000)
-            c = jet.get_colors(c)
+            norm = normalize()
+            norm(c)
+            c = cm.jet(c)
 
         if s is None:
             s = [abs(0.015*(max(y)-min(y)))]*len(x)
@@ -1790,7 +1935,7 @@ class Axes(Artist):
 
     def specgram(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
                  window=mlab.window_hanning, noverlap=128,
-                 cmap = ColormapJet(256)):
+                 cmap = None):
         """
         Compute a spectrogram of data in x.  Data are split into NFFT
         length segements and the PSD of each section is computed.  The
@@ -1799,7 +1944,8 @@ class Axes(Artist):
 
         See help(psd) for information on the other arguments
 
-        cmap is a colormap
+        cmap is a colormap; if None use default determined by rc
+        
         return value is Pxx, freqs, bins, im
 
         bins are the time points the spectrogram is calculated over
@@ -1808,6 +1954,7 @@ class Axes(Artist):
         im is a matplotlib image
         """
         if not self._hold: self.cla()
+        
         Pxx, freqs, bins = mlab.specgram(x, NFFT, Fs, detrend,
              window, noverlap)
 

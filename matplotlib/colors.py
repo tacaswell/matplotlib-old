@@ -27,9 +27,9 @@ or you can pass an R,G,B tuple, where each of R,G,B are in the range
 [0,1].
 """
 from __future__ import division
-from numerix import MLab, array, arange, Float, take, Float, Int, where, \
-     zeros, asarray, ravel
-
+from numerix import MLab, array, arange, take, put, Float, Int, where, \
+     zeros, asarray, sort, searchsorted, sometrue, ravel
+from types import IntType, FloatType
 from cbook import True, False, enumerate, is_string_like, iterable
 
 def looks_like_color(c):
@@ -111,170 +111,174 @@ class ColorConverter:
 
 colorConverter = ColorConverter()
 
+def makeMappingArray(N, data):
+    """Create an N-element 1-d lookup table
+    
+    data represented by a list of x,y0,y1 mapping correspondences.
+    Each element in this list represents how a value between 0 and 1
+    (inclusive) represented by x is mapped to a corresponding value
+    between 0 and 1 (inclusive). The two values of y are to allow 
+    for discontinuous mapping functions (say as might be found in a
+    sawtooth) where y0 represents the value of y for values of x
+    <= to that given, and y1 is the value to be used for x > than
+    that given). The list must start with x=0, end with x=1, and 
+    all values of x must be in increasing order. Values between
+    the given mapping points are determined by simple linear interpolation.
+    
+    The function returns an array "result" where result[x*(N-1)]
+    gives the closest value for values of x between 0 and 1.
+    """
+    try:
+        adata = array(data)
+    except:
+        raise TypeError("data must be convertable to an array")
+    shape = adata.shape
+    if len(shape) != 2 and shape[1] != 3:
+        raise ValueError("data must be nx3 format")
+    x  = adata[:,0]
+    y0 = adata[:,1]
+    y1 = adata[:,2]
+    if x[0] != 0. or x[-1] != 1.0:
+        raise ValueError(
+           "data mapping points must start with x=0. and end with x=1")
+    if sometrue(sort(x)-x):
+        raise ValueError(
+           "data mapping points must have x in increasing order")
+    # begin generation of lookup table
+    x = x * (N-1)
+    lut = zeros((N,), typecode=Float)
+    xind = arange(float(N))
+    ind = searchsorted(x, xind)[1:-1]    
+    lut[1:-1] = ((xind[1:-1] - take(x,ind-1))/(take(x,ind)-take(x,ind-1))
+                *(take(y0,ind)-take(y1,ind-1)) + take(y1,ind-1))
+    lut[0] = y1[0]
+    lut[-1] = y0[-1]
+    # ensure that the lut is confined to values between 0 and 1 by clipping it
+    lut = where(lut > 1., 1., lut)
+    lut = where(lut < 0., 0., lut)
+    return lut
+    
+    
 class Colormap:
-   def __init__(self, N=256, color='jet'):
-      self.N = N
-      self.color=color
-      self.indmax = self.N-1
-
-      self._make_red()
-      self._make_blue()
-      self._make_green()
-      self.clim = None
-      self.rgbs =  zip(self.red, self.green, self.blue)
-      
-   def _make_red(self):
-      if self.color=='jet':
-         fracon = 0.35
-         fracmax = 0.66
-         fracdown = 0.89
-         mup = 1/(fracmax - fracon)
-         mdown = -0.5/(1-fracdown)
-         self.red = []
-         for i in range(self.N):
-            frac = i/self.N
-            if frac < fracon: thisval = 0
-            elif frac >=fracon and frac<=fracmax: thisval = mup * (frac-fracon)
-            elif frac > fracmax and frac<fracdown: thisval = 1.0
-            else: thisval = 1+mdown*(frac-fracdown)
-            self.red.append( thisval )
-      if self.color=='gray':
-         self.red = 1.0/self.N*arange(0,self.N,1,Float)
-
-   def _make_blue(self):
-      if self.color in ['jet']:
-         #blue is just red flipped left/right
-         if not self.__dict__.has_key('red'):
-            s = 'You must call _jet_make_red before _jet_make_blue'
-            raise RuntimeError, s
-                   
-         self.blue = [self.red[i] for i in range(self.indmax,-1,-1)]
-      if self.color=='gray':
-         self.blue = 1.0/self.N*arange(0,self.N,1,Float)
-
-
-   def _make_green(self):
-      if self.color=='jet':
-         fracon = 0.1250
-         fracmax = 0.375
-         fracdown = 0.64
-         fracoff = 0.91
-         mup = 1/(fracmax - fracon)
-         mdown = -1/(fracoff-fracdown)
-         self.green = []
-         for i in range(self.N):
-            frac = i/self.N
-            if frac < fracon: thisval = 0
-            elif frac >=fracon and frac<=fracmax: thisval = mup * (frac-fracon)
-            elif frac > fracmax and frac<fracdown: thisval = 1.0
-            elif frac >= fracdown and frac<fracoff:
-                thisval = 1+mdown*(frac-fracdown)
-            else: thisval = 0.0
-            self.green.append( thisval )
-      if self.color=='gray':
-         self.green = 1.0/self.N*arange(0,self.N,1,Float)
-
-   def get_color(self, val):
-       # map val to a range from 0 to 1
-       if self.clim is None:
-           raise RuntimeError('You must first set the clim')
-       vmin, vmax = self.clim
-
-       if iterable(val):
-          s = "val must be a scalar.  Perhaps you meant to call get_colors?"
-          raise ValueError, s
-       ind = self.indmax*(val-vmin)/(vmax-vmin)
-       return self.rgbs[self._bound_ind(ind)]
-
-   def get_color_alpha(self, val, alpha=1.0):
-       # map val to a range from 0 to 1
-       if self.clim is None:
-           raise RuntimeError('You must first set the clim')
-       vmin, vmax = self.clim
-       
-       if iterable(val):
-          s = "val must be a scalar.  Perhaps you meant to call get_colors?"
-          raise ValueError, s
-       ind = self.indmax*(val-vmin)/(vmax-vmin)
-       r,g,b = self.rgbs[self._bound_ind(ind)]
-       return r,g,b,alpha
-
-
-
-   def _bound_ind(self, ind):
-      if ind < 0: return 0
-      if ind > self.indmax: return self.indmax
-      return int(ind)
-      
-
-   def get_colors(self, vals, alpha=1.0):
-      # map Numeric array vals to colors
-      vals = asarray(vals)
-      if self.clim is None:
-          self.auto_clim(vals)
-      vmin, vmax = self.clim
-
-      if vmin==vmax: return self.rgbs[0]
-      ind = (self.N-1.0)/(vmax-vmin)*(vals-vmin)
-      return [self.rgbs[self._bound_ind(i)] for i in ind]
-
-   def get_colors_alpha(self, vals, alpha=1.0):
-      # map Numeric array vals to colors
-      vals = asarray(vals)
-      if self.clim is None:
-          self.auto_clim(vals)
-          
-      vmin, vmax = self.clim
-
-      if vmin==vmax: return self.rgbs[0]
-      ind = (self.N-1.0)/(vmax-vmin)*(vals-vmin)
-      colors = []
-      for i in ind:
-          r,g,b = self.rgbs[self._bound_ind(i)]
-          colors.append((r,g,b,alpha))
-      return colors
-
-   def array_as_rgb(self, X):
-       """
-       X is an MxN array of floats.  Set the clim if you want to
-       control the color range (default min t max)      
-       """
-       if self.clim is None:
-           self.auto_clim(X)
-
-       vmin, vmax = self.clim
-
-       M,N = X.shape      
-       ind = (float(self.N)/(vmax-vmin))*(X-vmin)
-       ind = ind.astype(Int)
-       ind = where(ind<0,0, ind)
-       ind = where(ind>=self.N,self.N-1, ind)
-
-       r = take(self.red, ind)
-       g = take(self.green, ind)
-       b = take(self.blue, ind)
-       A =  zeros((M,N,3), Float)
-       A[:,:,0] = r
-       A[:,:,1] = g
-       A[:,:,2] = b
-       return A
-
-   def set_clim(self, cmin, cmax):
-       'Set the color limits for mapping scalar data to colormap'
-       self.clim = cmin, cmax
-
-   def auto_clim(self, X):
-       'auto set the clim with the min and max of X'
-       if self.clim is not None: return
-       X = ravel(X)
-       self.clim = min(X), max(X)
-       
-class ColormapJet(Colormap):
-   pass
-
-
-class Grayscale(Colormap):
-    def __init__(self, N=256):
-        Colormap.__init__(self, N, 'gray')
+    """Basis abstract class for all scalar to rgb mappings"""
+    def __init__(self, name, N=256):
+        """Public class attributes:
+            self.N:       number of rgb quantization levels
+            self.name:    name of colormap
+        """
+        raise NotImplementedError("Abstract class only")
+    def __call__(self, X, alpha=1.0):
+        raise NotImplementedError("Abstract class only")           
+    
+class LinearSegmentedColormap(Colormap):
+    """Colormap objects based on lookup tables using linear segments.
+    
+    The lookup transfer function is a simple linear function between 
+    defined intensities. There is no limit to the number of segments
+    that may be defined. Though as the segment intervals start containing
+    fewer and fewer array locations, there will be inevitable quantization
+    errors
+    """
+    def __init__(self, name, segmentdata, N=256):
+        """Create color map from linear mapping segments
         
-   
+        segmentdata argument is a dictionary with a red, green and blue
+        entries. Each entry should be a list of x, y0, y1 tuples.
+        See makeMappingArray for details
+        """
+        self.N = N
+        self.name=name
+        self._red_lut   = makeMappingArray(N, segmentdata['red'])
+        self._green_lut = makeMappingArray(N, segmentdata['green'])
+        self._blue_lut  = makeMappingArray(N, segmentdata['blue'])
+        
+    def __call__(self, X, alpha=1.0):
+        """
+        X is either a scalar or an array (of any dimension).
+        If scalar, a tuple of rgba values is returned, otherwise
+        an array with the new shape = oldshape+(4,).  Any values
+        that are outside the 0,1 interval are clipped to that
+        interval before generating rgb values.  
+        Alpha must be a scalar
+        """
+        alpha = min(alpha, 1.0) # alpha must be between 0 and 1
+        alpha = max(alpha, 0.0)
+        if type(X) in [IntType, FloatType]:
+            vtype = 'scalar'
+            xa = array([X])
+        else:
+            vtype = 'array'
+            xa = array(X)
+
+        xa = where(xa>1.,1.,xa)
+        xa = where(xa<0.,0.,xa)
+        xa = (xa *(self.N-1)).astype(Int)
+        rgba = zeros(xa.shape+(4,), typecode=Float)
+        rgba[...,0] = take(self._red_lut, xa)
+        rgba[...,1] = take(self._green_lut, xa)
+        rgba[...,2] = take(self._blue_lut, xa)
+        rgba[...,3] = alpha
+        if vtype == 'scalar':
+            rgba = tuple(rgba[0,:])
+        return rgba
+
+    
+class normalize:
+    def __init__(self, vmin=None, vmax=None):
+        """
+        Normalize a given value to the 0-1 range
+
+        If vmin or vmax is not given, they are taken from the input's
+        minimum and maximum value respectively.  If the given value
+        falls outside the range, the returned value will be 0 or 1,
+        whichever is closest. Returns 0 if vmin==vmax. Works with
+        scalars or arrays.
+        """
+        self.vmin = vmin
+        self.vmax = vmax
+
+    def __call__(self, value):
+
+        vmin = self.vmin
+        vmax = self.vmax
+        if type(value) in [IntType, FloatType]:
+            vtype = 'scalar'
+            val = array([value])
+        else:
+            vtype = 'array'
+            val = array(value)
+        if vmin is None or vmax is None:
+            rval = ravel(val)
+            if vmin is None:
+                vmin = min(rval)
+            if vmax is None:
+                vmax = max(rval)
+        if vmin > vmax:
+            raise ValueError("minvalue must be less than or equal to maxvalue")
+        elif vmin==vmax:
+            return 0.*value
+        else:
+            val = where(val<vmin, vmin, val)
+            val = where(val>vmax, vmax, val)
+            result = (val-vmin)/(vmax-vmin)
+        if vtype == 'scalar':
+            result = result[0]
+        return result
+
+    def autoscale(self, A):
+        if not self.scaled():
+            rval = ravel(A)
+            if self.vmin is None:
+                self.vmin = min(rval)
+            if self.vmax is None:
+                self.vmax = max(rval)
+
+    def scaled(self):
+        'return true if vmin and vmax set'
+        return not (self.vmin is None or self.vmax is None)
+
+    def is_mappable(self):
+        return self._A is not None and self._A.shape<=2
+
+
+

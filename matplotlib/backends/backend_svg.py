@@ -55,6 +55,7 @@ class RendererSVG(RendererBase):
         self._svgwriter = svgwriter
         self.width=width
         self.height=height
+        self._groupd = {}
 
     def flipy(self):
         'return true if y small numbers are top for renderer'
@@ -88,7 +89,24 @@ class RendererSVG(RendererBase):
         h *= 0.001*fontsize
         return w, h
 
+    def open_group(self, s):
+        'open a grouping element with label s'
+        group = self._groupd.get(s)
+        if group is None:          # This is just to make sure each group gets
+            self._groupd[s] = 0    # a unique name.
+        if group is not None:
+            self._groupd[s] += 1
+        svg = '<g id= \"' + s + repr(self._groupd[s]) + '\">\n'
+        self._draw_rawsvg(svg)
+
+    def close_group(self, s):
+        'close a grouping element with label s'
+        self._draw_rawsvg('</g>\n')
+
     def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):  #for now, draws a circle of diameter width
+        """
+        Draw a circle at x,y of diameter 'width'
+        """
         type = '<circle '
         details = ' cx=\"%f\" \n cy=\"%f\" \n r=\"%f\"\n' % (x,self.height-y,width/2)
         self._draw_svg(type, details, gc, rgbFace)
@@ -139,6 +157,9 @@ class RendererSVG(RendererBase):
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_point(self, gc, x, y):
+        """
+        Draw a point at x,y
+        """
         self.draw_arc(gc, gc.get_rgb(), x, y, 1, 0, 0, 0)  # result seems to have a hole in it...
 
     def draw_text(self, gc, x, y, s, prop, angle, ismath):

@@ -13,6 +13,7 @@ from matplotlib import rcParams
 from artist import Artist
 from cbook import True, False, is_string_like, iterable
 from colors import colorConverter, looks_like_color
+from cm import ScalarMappable
 from numerix import arange, sin, cos, pi, asarray, sqrt
 from transforms import identity_transform
 
@@ -54,20 +55,40 @@ class Collection(Artist):
     
     
 
-class PatchCollection(Collection):
+class PatchCollection(Collection, ScalarMappable):
     """
     and transOffset are used to translate the patch after
     rendering (default no offsets)
+
+    If any of edgecolors, facecolors, linewidths, antialiaseds are
+    None, they default to their patch.* rc params setting, in sequence
+    form
+
+    The use of ScalarMappable is optional.  If the ScalarMappable
+    matrix _A is not None (ie a call to set_array has been made), at
+    draw time a call to scalar mappable will be made to set the face
+    colors.
     """
     def __init__(self,
-                 edgecolors=( (0,0,0,1), ),
-                 facecolors=( (1,1,1,0), ),
-                 linewidths=( 1.0, ),
-                 antialiaseds = (1,),
+                 edgecolors=None,   
+                 facecolors=None,
+                 linewidths=None,
+                 antialiaseds = None,
 		 offsets = None,
-		 transOffset = identity_transform()
+		 transOffset = identity_transform(),
+                 norm = None,  # optional for ScalarMappable
+                 cmap = None,  # ditto
                  ):
         Collection.__init__(self)
+        ScalarMappable.__init__(self, norm, cmap)
+        
+        if edgecolors is None: edgecolors =\
+           self._get_color(rcParams['patch.edgecolor'])
+        if facecolors is None: facecolors = \
+           self._get_color(rcParams['patch.facecolor'])
+        if linewidths is None: linewidths = ( rcParams['patch.linewidth'],)
+        if antialiaseds is None: antialiaseds = ( rcParams['patch.antialiased'],)
+
         self._edgecolors = edgecolors
         self._facecolors  = facecolors
         self._linewidths  = linewidths
@@ -101,10 +122,23 @@ class PatchCollection(Collection):
     def set_alpha(self, alpha):
         try: float(alpha)
         except TypeError: raise TypeError('alpha must be a float')
-        self._facecolors = [(r,g,b,alpha) for r,g,b,a in self._facecolors]
-        self._edgecolors = [(r,g,b,alpha) for r,g,b,a in self._edgecolors]
+        else:
+            Artist.set_alpha(self, alpha)
+            self._facecolors = [(r,g,b,alpha) for r,g,b,a in self._facecolors]
+            if self._edgecolors != 'None':
+                self._edgecolors = [(r,g,b,alpha) for r,g,b,a in self._edgecolors]
 
-
+    def update_scalarmappable(self):
+        """
+        if the scalar mappable array is not none, update facecolors
+        from scalar data
+        """
+        if self._A is None: return
+        if len(self._A.shape)>1:
+            raise ValueError('PatchCollections can only map rank 1 arrays')
+        self._facecolors = [(r,g,b,a) for r,g,b,a in self.to_rgba(self._A, self._alpha)]
+        
+        
 class PolyCollection(PatchCollection):
     def __init__(self, verts, **kwargs):
         """
@@ -129,7 +163,9 @@ class PolyCollection(PatchCollection):
         renderer.open_group('polycollection')
         self._transform.freeze()
 	self._transOffset.freeze()
-
+        self.update_scalarmappable()
+        if self._edgecolors == 'None':
+            self._edgecolors = self._facecolors
         renderer.draw_poly_collection(
             self._verts, self._transform, self.clipbox,  
             self._facecolors, self._edgecolors,
@@ -176,8 +212,11 @@ class RegularPolyCollection(PatchCollection):
         renderer.open_group('regpolycollection')
         self._transform.freeze()
 	self._transOffset.freeze()
-
+        self.update_scalarmappable()
         scales = sqrt(self._sizes*self._dpi.get()/72.0)
+
+        if self._edgecolors == 'None':
+            self._edgecolors = self._facecolors
 
         renderer.draw_regpoly_collection(
             self.clipbox, 
@@ -198,9 +237,9 @@ class LineCollection(Collection):
 
     """
     def __init__(self, segments,
-                 linewidths    = (rcParams['lines.linewidth'], ),
-                 colors        = ( (1,1,1,0),),
-                 antialiaseds  = (rcParams['lines.antialiased'], ),
+                 linewidths    = None,
+                 colors        = None,
+                 antialiaseds  = None,
 		 offsets = None,
 		 transOffset = identity_transform()
                  ):
@@ -212,9 +251,19 @@ class LineCollection(Collection):
         strings, etc, not allowed).
         
         antialiaseds must be a sequence of ones or zeros
+
+        if linewidths, colors or antialiaseds is None, they default to
+        their rc params setting, in sequence form
         """
         
         Collection.__init__(self)
+
+        if linewidths is None   :
+            linewidths   = (rcParams['lines.linewidth'], )
+        if colors is None       :
+            colors       = self._get_color(rcParams['lines.color'])
+        if antialiaseds is None :
+            antialiaseds = (rcParams['lines.antialiased'], )
 
         self._segments = segments
         self._colors = colors
@@ -252,7 +301,10 @@ class LineCollection(Collection):
         self._colors = self._get_color(c, len(self._colors))
 
     def set_alpha(self, alpha):
+
         try: float(alpha)
         except TypeError: raise TypeError('alpha must be a float')
-        self._colors = [(r,g,b,alpha) for r,g,b,a in self._colors]
+        else:
+            Artist.set_alpha(self, alpha)
+            self._colors = [(r,g,b,alpha) for r,g,b,a in self._colors]
 

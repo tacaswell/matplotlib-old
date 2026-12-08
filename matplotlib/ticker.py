@@ -48,6 +48,8 @@ There are a number of locators specialized for date locations
 
   * DayLocator     - locate a given hour each day
 
+  * DayMultiLocator - Make ticks on day which are multiples of base
+
   * WeekdayLocator - locate a given weekday each week
 
   * MonthLocator   - locate months that are multiples of base
@@ -324,7 +326,7 @@ class Locator(TickHelper):
     def autoscale(self):
         'autoscale the view limits'
         self.verify_intervals()
-        return  self.dataInterval.get_bounds()
+        return  self.nonsingular(*self.dataInterval.get_bounds())
 
     def pan(self, numsteps):
         'Pan numticks (can be positive or negative)'
@@ -344,6 +346,17 @@ class Locator(TickHelper):
         interval = self.viewInterval.span()
         step = 0.1*interval*direction
         self.viewInterval.set_bounds(vmin + step, vmax - step)
+
+    def nonsingular(self, vmin, vmax):
+        if vmin==vmax:
+            if vmin==0.0:
+                vmin -= 1
+                vmax += 1
+            else:
+                vmin -= 0.001*abs(vmin)
+                vmax += 0.001*abs(vmax)
+        return vmin, vmax
+                
 
 
 class IndexLocator(Locator):
@@ -453,7 +466,7 @@ class LinearLocator(Locator):
         vmin = math.floor(scale*vmin)/scale
         vmax = math.ceil(scale*vmax)/scale
 
-        return vmin, vmax
+        return self.nonsingular(vmin, vmax)
 
 
 def closeto(x,y):
@@ -532,13 +545,16 @@ class MultipleLocator(Locator):
 
         self.verify_intervals()
         dmin, dmax = self.dataInterval.get_bounds()
+        #print 'data limits', dmin, dmax, (dmax-dmin)/60.0
         vmin = self.base.le(dmin)
-        vmax = self.base.ge(dmax)        
+        vmax = self.base.ge(dmax)
+        #print 'base rounded', vmin, vmax, (vmax-vmin)/60.0
         if vmin==vmax:
             vmin -=1
             vmax +=1
 
-        return vmin, vmax
+        #print 'mult locator returning', vmin, vmax, (vmax-vmin)/60.0
+        return self.nonsingular(vmin, vmax)
 
 
 
@@ -719,8 +735,7 @@ class MonthLocator(Locator):
             dmax = self.epochConverter.add_month(dmax, 1)
         
 
-
-        return dmin, dmax
+        return self.nonsingular(dmin, dmax)
 
 
 
@@ -774,7 +789,7 @@ class YearLocator(Locator):
 
 
 
-        return vmin, vmax
+        return self.nonsingular(vmin, vmax)
 
 
 class MinuteLocator(MultipleLocator):
@@ -806,6 +821,13 @@ class DayLocator(MultipleLocator):
         'Return the locations of the ticks'
         locs = MultipleLocator.__call__(self)
         return asarray(locs) + self.hour*SEC_PER_HOUR
+
+class DayMultiLocator(MultipleLocator):
+    """
+    Make ticks on day which are multiples of base
+    """
+    def __init__(self, base):
+        MultipleLocator.__init__(self, base*SEC_PER_DAY)
 
 class WeekdayLocator(Locator):
 
@@ -862,7 +884,7 @@ class WeekdayLocator(Locator):
         dmax += offset
 
 
-        return dmin, dmax        
+        return self.nonsingular(dmin, dmax)
 
     def get_ticklocs(self):
         'return the tick locations in seconds since epoch'

@@ -1,5 +1,6 @@
 from __future__ import division
 
+from matplotlib import rcParams
 from numerix import array, arange, sin, cos, pi, Float
 from artist import Artist
 from cbook import True, False, enumerate
@@ -10,16 +11,31 @@ class Patch(Artist):
     """
     A patch is a 2D thingy with a face color and an edge color
 
+    If any of edgecolor, facecolor, linewidth, or antialiased are
+    None, they default to their rc params setting
+
     """
     
-    def __init__(self, edgecolor='k', facecolor='b',                
+    def __init__(self,
+                 edgecolor=None,   
+                 facecolor=None,
+                 linewidth=None,
+                 antialiased = None,
                  fill=1,
                  ):
         Artist.__init__(self)
+
+        if edgecolor is None: edgecolor = rcParams['patch.edgecolor']
+        if facecolor is None: facecolor = rcParams['patch.facecolor']
+        if linewidth is None: linewidth = rcParams['patch.linewidth']
+        if antialiased is None: antialiased = rcParams['patch.antialiased']
+
         self._edgecolor = edgecolor
         self._facecolor = facecolor
+        self._linewidth = linewidth
+        self._antialiased = antialiased        
         self.fill = fill
-        self._linewidth=0.5
+
 
         
     def copy_properties(self, other):
@@ -50,11 +66,13 @@ class Patch(Artist):
         self.fill = b
 
     def draw(self, renderer):
+
         #renderer.open_group('patch')
         gc = renderer.new_gc()
         gc.set_foreground(self._edgecolor)
         gc.set_linewidth(self._linewidth)
         gc.set_alpha(self._alpha)
+        gc.set_antialiased(self._antialiased)
         if self.get_clip_on(): gc.set_clip_rectangle(
             self.clipbox.get_bounds())
         gc.set_capstyle('projecting')
@@ -88,9 +106,7 @@ class Rectangle(Patch):
     """
 
     def __init__(self, xy, width, height,
-                 edgecolor='k', facecolor='b',                
-                 fill=True,
-                 ):
+                 **kwargs):
         """
         xy is an x,y tuple lower, left
 
@@ -100,7 +116,7 @@ class Rectangle(Patch):
 
         """
                      
-        Patch.__init__(self, edgecolor, facecolor, fill)
+        Patch.__init__(self, **kwargs)
 
         self.xy  = array(xy, typecode=Float)
         self.width, self.height = width, height
@@ -162,11 +178,9 @@ class RegularPolygon(Patch):
 
     """
     def __init__(self, xy, numVertices, radius=5, orientation=0,
-                 edgecolor='k', facecolor='b',                
-                 fill=1,
-                 ):
+                 **kwargs):
 
-        Patch.__init__(self, edgecolor, facecolor, fill)
+        Patch.__init__(self, **kwargs)
 
         self.xy = xy
         self.numVertices = numVertices
@@ -188,10 +202,8 @@ class Polygon(Patch):
     """
     A general polygon patch.  xy is a sequence of x,y 2 tuples tuples
     """
-    def __init__(self, xy, edgecolor='k', facecolor='b',                
-                 fill=0,
-                 ):
-        Patch.__init__(self, edgecolor, facecolor, fill)
+    def __init__(self, xy, **kwargs):
+        Patch.__init__(self, **kwargs)
         self.xy = xy
 
     def get_verts(self):
@@ -203,18 +215,14 @@ class Circle(RegularPolygon):
     A circle patch
     """
     def __init__(self, xy, radius=5,
-                 edgecolor='k', facecolor='b',                
-                 fill=1,
                  resolution=20,  # the number of vertices
+                 **kwargs
                  ):
         RegularPolygon.__init__(self, xy,
                                 resolution,
                                 radius,
                                 orientation=0,
-                                edgecolor=edgecolor,
-                                facecolor=facecolor,                
-                                fill=fill,
-                                )
+                                **kwargs)
         
 def bbox_artist(artist, renderer):
     """

@@ -14,13 +14,19 @@ Plotting commands
   colorbar - add a colorbar to the current figure
   cohere   - make a plot of coherence
   csd      - make a plot of cross spectral density
+  draw     - Force a redraw of the current figure
   errorbar - make an errorbar graph
   figlegend - make legend on the figure rather than the axes
+  figimage  - make a figure image
+  figtext   - add text in figure coords
   figure   - create or change active figure
   fill     - make filled polygons
   gca      - return the current axes
   gcf      - return the current figure
+  gci      - get the current image, or None
   get      - get a handle graphics property
+  gray     - set the current colormap to gray
+  jet      - set the current colormap to jet
   hist     - make a histogram
   hold     - set the axes hold state
   legend   - make an axes legend
@@ -29,6 +35,7 @@ Plotting commands
   pcolor   - make a pseudocolor plot
   plot     - make a line plot
   psd      - make a plot of power spectral density
+  rc       - control the default params
   savefig  - save the current figure
   scatter  - make a scatter plot
   set      - set a handle graphics property
@@ -128,6 +135,7 @@ the exception of those in mlab.py provided by matplotlib.
 from numerix import *
 from mlab import *
 
+import cm
 import _matlab_helpers
 import mlab  #so I can override hist, psd, etc...
 
@@ -135,9 +143,11 @@ from axes import Axes
 from backends import new_figure_manager, error_msg, \
      draw_if_interactive, show
 from cbook import flatten, is_string_like, exception_to_str
-from colors import ColormapJet
+from colors import normalize
+from cm import ColormapJet, Grayscale, get_cmap
 from figure import Figure
-from matplotlib import rcParams, get_backend
+import image
+from matplotlib import rcParams, rcParamsDefault, get_backend
 
 def colors():
     """
@@ -188,13 +198,19 @@ def plotting():
     colorbar - add a colorbar to the current figure
     cohere   - make a plot of coherence
     csd      - make a plot of cross spectral density
+    draw     - force a redraw of the current figure
     errorbar - make an errorbar graph
     figlegend - add a legend to the figure
+    figimage - add an image to the figure, w/o resampling
+    figtext  - add text in figure coords
     figure   - create or change active figure
     fill     - make filled polygons
     gca      - return the current axes
     gcf      - return the current figure
+    gci      - get the current image, or None
     get      - get a handle graphics property
+    gray     - set the current colormap to gray
+    jet      - set the current colormap to jet
     hist     - make a histogram
     hold     - set the hold state on current axes
     legend   - add a legend to the axes
@@ -203,6 +219,7 @@ def plotting():
     pcolor   - make a pseudocolor plot
     plot     - make a line plot
     psd      - make a plot of power spectral density
+    rc       - control the default params
     savefig  - save the current figure
     scatter  - make a scatter plot
     set      - set a handle graphics property
@@ -230,12 +247,13 @@ def get_current_fig_manager():
         figManager = _matlab_helpers.Gcf.get_active()
     return figManager
 
-def get_plot_commands(): return ('axes', 'axis', 'bar', 'cla', 'clf',
-'close', 'colorbar', 'cohere', 'csd', 'errorbar', 'figlegend',
-'figure', 'fill', 'gca', 'gcf', 'get', 'hist', 'hold', 'imshow',
-'legend', 'loglog', 'pcolor', 'plot', 'psd', 'savefig', 'scatter',
-'set', 'semilogx', 'semilogy', 'show', 'specgram', 'stem', 'subplot',
-'table', 'text', 'title', 'xlabel', 'ylabel')
+def get_plot_commands(): return ( 'axes', 'axis', 'bar', 'cla', 'clf',
+    'close', 'colorbar', 'cohere', 'csd', 'draw', 'errorbar',
+    'figlegend', 'figtext', 'figimage', 'figure', 'fill', 'gca',
+    'gcf', 'gci', 'get', 'gray', 'jet', 'hist', 'hold', 'imshow',
+    'legend', 'loglog', 'rc', 'pcolor', 'plot', 'psd', 'savefig',
+    'scatter', 'set', 'semilogx', 'semilogy', 'show', 'specgram',
+    'stem', 'subplot', 'table', 'text', 'title', 'xlabel', 'ylabel')
 
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
@@ -283,8 +301,8 @@ def axes(*args, **kwargs):
 
       axes() by itself creates a default full subplot(111) window axis
 
-      axes(rect, axisbg='w') where rect=[left, bottom, width, height] in
-        normalized (0,1) units background is the background color for
+      axes(rect, axisbg='w') where rect=[left, bottom, width, height]
+        in normalized (0,1) units.  axisbg is the background color for
         the axis, default white
 
       axes(h) where h is an axes instance makes h the
@@ -355,6 +373,46 @@ def bar(*args, **kwargs):
     draw_if_interactive()
     return patches
 
+
+def _get_target_images(target=None):
+    if target is None:
+        ax = gca()
+        all = ax.get_images()
+
+        if not len(all):
+            error_msg('You must first define an image, eg with imshow')
+            return
+
+        images = [all[-1]]
+    else:
+        if iterable(target): images = target
+        else: images = [target]
+
+    return images
+
+def clim(vmin=None, vmax=None):
+    """
+    Set the color limits of the current image
+
+    To apply clim to all axes images do
+
+    clim(0, 0.5)
+
+    If either vmin or vmax is None, the image min/max respectively
+    will be used for color scaling.
+
+    If you want to set the clim of multiple images,
+    use, for example for im in gca().get_images(): im.set_clim(0,
+    0.05)
+    
+    """  
+    im = gci._current
+    if im is None:
+        error_msg('You must first define an image, eg with imshow')
+        return
+    im.set_clim(vmin, vmax)
+    draw_if_interactive()
+    
 def close(*args):
     """
     Close a figure window
@@ -391,6 +449,35 @@ def close(*args):
         popup_err(msg)
 
 
+
+def errorbar(x, y, yerr=None, xerr=None, fmt='b-', ecolor='k', capsize=3):
+    """
+    Plot x versus y with error deltas in yerr and xerr.
+    Vertical errorbars are plotted if yerr is not None
+    Horizontal errorbars are plotted if xerr is not None
+
+    xerr and yerr may be any of:
+        a rank-0, Nx1 Numpy array  - symmetric errorbars +/- value
+        an N-element list or tuple - symmetric errorbars +/- value
+        a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
+        
+    fmt is the plot format symbol for y
+    ecolor is the errorbar color specifier
+
+    Return value is a length 2 tuple.  The first element is a list of
+    y symbol lines.  The second element is a list of error bar lines.
+
+    capsize is the size of the error bar caps in points """
+
+    try: ret =  gca().errorbar(x, y, yerr, xerr, fmt, ecolor, capsize)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+    else:
+        draw_if_interactive()
+        return ret
+
+    
 def cla():
     """
     Clear the current axes
@@ -406,33 +493,46 @@ def clf():
     manager.clf()
     draw_if_interactive()
 
-def colorbar(ax = None, tickfmt='%1.1f'):
+def colorbar(tickfmt='%1.1f'):
     """
-    Create a colorbar for axes ax (default gca())
+    Create a colorbar for current mappable image (see gci)
 
     tickfmt is a format string to format the colorbar ticks
 
     return value is the colorbar axes instance
     """
-    if ax is None:
-        ax = gca()
 
+    mappable = gci()
+    if mappable is None:
+        error_msg('First define a mappable image (eg imshow, figimage, pcolor, scatter')
+        return
+
+    if isinstance(mappable, image.FigureImage):
+        error_msg('Colorbars for figure images currently not supported')
+        return
+        
+    ax = gca()
+
+    cmap = mappable.cmap
+    norm = mappable.norm
+    
+    if norm.vmin is None or norm.vmax is None:
+        mappable.autoscale()
+    cmin = norm.vmin
+    cmax = norm.vmax
     l,b,w,h = ax.get_position()
 
     neww = 0.8*w
     ax.set_position((l,b,neww,h))
     cax = axes([l + 0.9*w, b, 0.1*w, h])
-
-    cmap = ax.cmap
-    N = 100
-    if cmap is None: cmap = ColormapJet(N)
-
-    if cmap.clim is None:
-        cmin, cmax = 0,100
-    else: cmin, cmax = cmap.clim
-    c = linspace(cmin,cmax,N)
+    N = 200
+    c = linspace(cmin, cmax,N)
     C = array([c,c])
-    cax.pcolor(transpose(C), shading='flat', cmap=cmap)
+    coll = cax.imshow(transpose(C), interpolation='nearest',
+                      origin='lower',
+                      cmap=cmap, norm=norm)
+    mappable.add_observer(coll)
+    
     cax.set_xticks([])
     cax.yaxis.tick_right()
     ticks = arange(0,N+1,20)
@@ -510,33 +610,35 @@ def csd(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         draw_if_interactive()
         return ret
 
-def errorbar(x, y, yerr=None, xerr=None, fmt='b-', ecolor='k', capsize=3):
-    """
-    Plot x versus y with error deltas in yerr and xerr.
-    Vertical errorbars are plotted if yerr is not None
-    Horizontal errorbars are plotted if xerr is not None
 
-    xerr and yerr may be any of:
-        a rank-0, Nx1 Numpy array  - symmetric errorbars +/- value
-        an N-element list or tuple - symmetric errorbars +/- value
-        a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
-        
-    fmt is the plot format symbol for y
-    ecolor is the errorbar color specifier
+def draw():
+    get_current_fig_manager().canvas.draw()
+    
+def figtext(*args, **kwargs):    
+    try: t =  gcf().text(*args, **kwargs)
+    except RuntimeError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError(msg)
+    else:
+        draw_if_interactive()
+        return t
+figtext.__doc__ = Figure.text.__doc__
 
-    Return value is a length 2 tuple.  The first element is a list of
-    y symbol lines.  The second element is a list of error bar lines.
-
-    capsize is the size of the error bar caps in points
-    """
-    try: ret =  gca().errorbar(x, y, yerr, xerr, fmt, ecolor, capsize)
+def figimage(*args, **kwargs):    
+    try: im =  gcf().figimage(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-    else:
-        draw_if_interactive()
-        return ret
-
+        raise RuntimeError(msg)
+    except RuntimeError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError(msg)
+    draw_if_interactive()
+    gci._current = im
+    return im
+figimage.__doc__ = Figure.figimage.__doc__
     
 def figlegend(handles, labels, loc):
     """
@@ -551,6 +653,8 @@ def figlegend(handles, labels, loc):
               'upper right')
 
     See help(legend) for information about the location codes
+
+    A matplotlib.legend.Legend instance is returned
     """
     l=  gcf().legend(handles, labels, loc)
     draw_if_interactive()
@@ -558,10 +662,10 @@ def figlegend(handles, labels, loc):
     
 
 def figure(num=1,
-           figsize   = rcParams['figure.figsize'],
-           dpi       = rcParams['figure.dpi'],
-           facecolor = rcParams['figure.facecolor'],
-           edgecolor = rcParams['figure.edgecolor'],
+           figsize   = None, # defaults to rc figure.figsize
+           dpi       = None, # defaults to rc figure.dpi
+           facecolor = None, # defaults to rc figure.facecolor
+           edgecolor = None, # defaults to rc figure.edgecolor
            frameon = True,
            ):
     """
@@ -575,14 +679,21 @@ def figure(num=1,
 
       figure(1)
 
-    figsize - width in height x inches
-    dpi     - resolution
-    facecolor - the background color    
-    edgecolor - the border color
+    figsize - width in height x inches; defaults to rc figure.figsize
+    dpi     - resolution; defaults to rc figure.dpi
+    facecolor - the background color; defaults to rc figure.facecolor
+    edgecolor - the border color; defaults to rc figure.edgecolor
 
     rcParams gives the default values from the .matplotlibrc file
 
     """
+
+    if figsize is None   : figsize   = rcParams['figure.figsize']
+    if dpi is None       : dpi       = rcParams['figure.dpi']
+    if facecolor is None : facecolor = rcParams['figure.facecolor']
+    if edgecolor is None : edgecolor = rcParams['figure.edgecolor']
+
+
     if num==0:
         error_msg('Figure number can not be 0.\n' + \
                   'Hey, give me a break, this is matlab compatability')
@@ -672,6 +783,17 @@ def gcf():
     else:
         return figure()
 
+def gci():
+    """
+    get the current ScalarMappable instance (image or patch
+    collection), or None if no images or patch collecitons have been
+    defined.  The commands imshow and figimage create images
+    instances, and the commands pcolor and scatter create patch
+    collection instances
+    """
+    return gci._current
+gci._current = None
+
 def get(o, s):
     """
     Return the value of handle property s
@@ -691,6 +813,22 @@ def grid(b):
     Set the figure grid to be on or off (b is a boolean)
     """
     gca().grid(b)
+    draw_if_interactive()
+
+def gray():
+    'set the default colormap to gray and apply to current image if any'
+    rc('image', cmap='gray')
+    im = gci()
+    if im is not None:
+        im.set_cmap(cm.gray)
+        draw_if_interactive()
+        
+def jet():
+    'set the default colormap to jet and apply to current image if any'
+    rc('image', cmap='jet')
+    im = gci()
+    if im is not None:
+        im.set_cmap(cm.jet)
     draw_if_interactive()
     
 def hist(x, bins=10, noplot=0, normed=0, bottom=0):
@@ -740,7 +878,10 @@ def hold(b=None):
     hold(True)  # hold is on
     hold(False) # hold is off
     """
-    gca().hold(b)
+    gcf().hold(b)    
+    gca().hold(b)    
+    rc('axes', hold=b)
+
     
 def hlines(*args, **kwargs):    
     """
@@ -764,24 +905,6 @@ def hlines(*args, **kwargs):
 
 
 def imshow(*args, **kwargs):
-    """
-    Display the image in array X to current axes.  X must be a
-    float array
-
-    Usage: 
-
-     IMSHOW(X)
-    
-     If X is MxN, assume luminance (grayscale)
-     If X is MxNx3, assume RGB
-     If X is MxNx4, assume RGBA
-
-     IMSHOW(X, cmap)
-     cmap is a colors.Colormap instance used to make a pseudo-color plot
-    
-    An Image instance is returned
-    """
-
     try: im =  gca().imshow(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -791,10 +914,12 @@ def imshow(*args, **kwargs):
         msg = raise_msg_to_str(msg)
         error_msg(msg)
         raise RuntimeError(msg)
-    draw_if_interactive()
-
+    else:
+        draw_if_interactive()
+    gci._current = im
+    
     return im
-
+imshow.__doc__ = Axes.imshow.__doc__
 
 def legend(*args, **kwargs):
     """
@@ -875,7 +1000,7 @@ def load(fname):
 
     if is_string_like(fname):
         fh = file(fname)
-    elif hasattr(fname, seek):
+    elif hasattr(fname, 'seek'):
         fh = fname
     else:
         raise ValueError('fname must be a string or file handle')
@@ -917,48 +1042,11 @@ def loglog(*args, **kwargs):
 
 
 def pcolor(*args, **kwargs):
-    """
-    pcolor_patch(C) - make a pseudocolor plot of matrix C
-
-    pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
-
-    Shading:
-
-      The optional keyword arg shading ('flat' or 'faceted') will
-      determine whether the black grid is drawn around each pcolor
-      square.  Defaul 'faceteted'
-         e.g.,   
-         pcolor(C, shading='flat')  
-         pcolor(X, Y, C, shading='faceted')
-
-    Return value is a matplotlib.collections.PolyCollection object
-
-    Note, the behavior of meshgrid in matlab is a bit
-    counterintuitive for x and y arrays.  For example,
-
-      x = arange(7)
-      y = arange(5)
-      X, Y = meshgrid(x,y)
-
-      Z = rand( len(x), len(y))
-      pcolor(X, Y, Z)
-
-    will fail in matlab and matplotlib.  You will probably be
-    happy with
-
-      pcolor(X, Y, transpose(Z))
-
-    Likewise, for nonsquare Z,
-
-      pcolor(transpose(Z))
-
-    will make the x and y axes in the plot agree with the numrows
-    and numcols of Z
-
-    """
     ret = gca().pcolor(*args, **kwargs)
+    gci._current = ret    
     draw_if_interactive()
     return ret
+pcolor.__doc__ = Axes.pcolor.__doc__
 
 def pcolor_classic(*args, **kwargs):
     """
@@ -976,6 +1064,18 @@ def pcolor_classic(*args, **kwargs):
          pcolor_classic(X, Y, C, shading='faceted')
 
     returns a list of patch objects.
+
+
+    pcolor(C, cmap=cm.jet) - make a pseudocolor plot of matrix C using
+    rectangle patches using a colormap jet.  Colormaps are avalible in
+    matplotlib.cm.  You must pass this as a kwarg.
+        
+    pcolor(C, norm=normalize()) - the normalization function used to
+    scale your color data to 0-1.  must be passed as a kwarg.
+    normalization functions are derived from matplotlib.colors.Norm
+
+    pcolor(C, alpha=0.5) - set the alpha of the pseudocolor plot.
+    Must be used as a kwarg
 
     Note, the behavior of meshgrid in matlab is a bit
     counterintuitive for x and y arrays.  For example,
@@ -1152,7 +1252,94 @@ def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         draw_if_interactive()
         return ret
     
+
+def rc(group, **kwargs):
+    """
+    Set the current rc params.  Group is the grouping for the rc, eg
+    for lines.linewidth the group is 'lines', for axes.facecolor, the
+    group is 'axes', and so on.  kwargs is a list of attribute
+    name/value pairs, eg
+
+      rc('lines', linewidth=2, color='r')
+
+    sets the current rc params and is equivalent to
+    
+      rcParams['lines.linewidth'] = 2
+      rcParams['lines.color'] = 'r'
+
+    The following aliases are available to save typing for interactive
+    users
+        'lw'  : 'linewidth'
+        'ls'  : 'linestyle'        
+        'c'   : 'color'
+        'fc'  : 'facecolor'
+        'ec'  : 'edgecolor'
+        'mfc' : 'markerfacecolor'
+        'mec' : 'markeredgecolor'
+        'mew' : 'markeredgewidth'
+        'aa'  : 'antialiased'            
+        'l'   : 'lines'
+        'a'   : 'axes'
+        'f'   : 'figure'
+        'p'   : 'patches'
+        'g'   : 'grid'
+
+    Thus you could abbreviate the above rc command as
+
+          rc('l', lw=2, c='r')
+
+
+    Note you can use python's kwargs dictionary facility to store
+    dictionaries of default parameters.  Eg, you can customize the
+    font rc as follows
+
+      font = {'family' : 'monospace',
+              'weight' : 'bold',
+              'size'   : 'larger',
+             }
+
+      rc('font', **font)  # pass in the font dict as kwargs
+
+    This enables you to easily switch between several configurations.
+    Use rcdefaults to restore the default rc params after changes.
+    """
+
+    aliases = {
+        'lw'  : 'linewidth',
+        'ls'  : 'linestyle',
+        'c'   : 'color',                        
+        'fc'  : 'facecolor',
+        'ec'  : 'edgecolor',
+        'mfc' : 'markerfacecolor',
+        'mec' : 'markeredgecolor',
+        'mew' : 'markeredgewidth',
+        'aa'  : 'antialiased',                        
+        'l'   : 'lines',
+        'a'   : 'axes',
+        'f'   : 'figure',
+        'p'   : 'patches',
+        'g'   : 'grid',        
+        }
+    
+    for k,v in kwargs.items():
+        name = aliases.get(k) or k
+        key = '%s.%s' % (group, name)
+        if not rcParams.has_key(key):
+            raise KeyError('Unrecognized key "%s" for group "%s" and name "%s"' %
+                           (key, group, name))
         
+        rcParams[key] = v
+
+    draw_if_interactive()
+
+
+def rcdefaults():
+    """
+    Restore the default rc params - the ones that were created at
+    matplotlib load time
+    """
+    rcParams.update(rcParamsDefault)
+
 def save(fname, X, fmt='%1.4f'):
     """
     Save the data in X to file fname using fmt string to convert the
@@ -1171,7 +1358,7 @@ def save(fname, X, fmt='%1.4f'):
 
     if is_string_like(fname):
         fh = file(fname, 'w')
-    elif hasattr(fname, seek):
+    elif hasattr(fname, 'seek'):
         fh = fname
     else:
         raise ValueError('fname must be a string or file handle')
@@ -1211,27 +1398,16 @@ def savefig(*args, **kwargs):
     manager.canvas.print_figure(*args, **kwargs)
 
 def scatter(*args, **kwargs):
-    """
-
-    scatter(self, x, y, s=None, c='b'):
-
-    Make a scatter plot of x versus y.  s is a size (in data
-    coords) and can be either a scalar or an array of the same
-    length as x or y.  c is a color and can be a single color
-    format string or an length(x) array of intensities which will
-    be mapped by the colormap jet.        
-
-    If size is None a default size will be used
-    """
-
-    try: patches =  gca().scatter(*args, **kwargs)
+    try: coll =  gca().scatter(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
         raise RuntimeError, msg
+    
     draw_if_interactive()
-    return patches
-
+    gci._current = coll
+    return coll
+scatter.__doc__ = Axes.scatter.__doc__
 
 def scatter_classic(*args, **kwargs):
     """
@@ -1334,14 +1510,15 @@ def set(h, *args, **kwargs):
 
 def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
              window=mlab.window_hanning, noverlap=128,
-             cmap = ColormapJet(256)):
+             cmap = None):
     """
     Compute a spectrogram of data in x.  Data are split into NFFT
     length segements and the PSD of each section is computed.  The
     windowing function window is applied to each segment, and the
     amount of overlap of each segment is specified with noverlap
 
-    cmap is a a matplotlib.colors.ColorMap
+    cmap is a a matplotlib.cm colormap instance; if None use default
+    determined by rc
     
     See help(psd) for information on the other arguments
 
@@ -1357,6 +1534,8 @@ def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         msg = raise_msg_to_str(msg)
         error_msg(msg)
     else:
+        Pxx, freqs, bins, im = ret
+        gci._current = im
         draw_if_interactive()
         return ret
 
@@ -1517,7 +1696,7 @@ def vlines(*args, **kwargs):
         msg = raise_msg_to_str(msg)
         error_msg(msg)
         raise RuntimeError, msg
-    draw_if_interactive()
+    else:  draw_if_interactive()
     return lines
 
 def xlabel(s, *args, **kwargs):

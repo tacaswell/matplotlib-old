@@ -24,6 +24,8 @@ from __future__ import division
 import sys
 from numerix import array, ones, Float
 
+
+
 from artist import Artist
 from cbook import enumerate, True, False, is_string_like, iterable
 from font_manager import FontProperties
@@ -33,7 +35,6 @@ from patches import Patch, Rectangle, bbox_artist, draw_bbox
 from text import Text
 from transforms import Bbox, Point, Value, get_bbox_transform, bbox_all,\
      unit_bbox, inverse_transform_bbox
-
 
 class Legend(Artist):
     """
@@ -84,14 +85,19 @@ class Legend(Artist):
     AXESPAD = 0.02     # the border between the axes and legend edge
 
 
-    def __init__(self, parent, handles, labels, loc):
+    def __init__(self, parent, handles, labels, loc, isaxes=True):
         Artist.__init__(self)
         if is_string_like(loc) and not self.codes.has_key(loc):
             print >>sys.stderr, 'Unrecognized location %s. Falling back on upper right; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys()))
         if is_string_like(loc): loc = self.codes.get(loc, 1)
         
 
-        self.set_figure(parent.figure)
+        
+        if isaxes:  # parent is an Axes
+            self.set_figure(parent.figure)
+        else:        # parent is a Figure
+            self.set_figure(parent)
+
         self.parent = parent
         self.set_transform( get_bbox_transform( unit_bbox(), parent.bbox) )
         self._loc = loc   

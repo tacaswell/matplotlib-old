@@ -294,31 +294,32 @@ def axes(*args, **kwargs):
 
 
 def bar(*args, **kwargs):
+        """
+        BAR(left, height)
+        
+        Make a bar plot with rectangles at
+          left, left+width, 0, height
+        left and height are Numeric arrays
+
+        Return value is a list of Rectangle patch instances
+
+        BAR(left, height, width, bottom,
+            color, yerr, xerr, capsize, yoff)
+
+        xerr and yerr, if not None, will be used to generate errorbars
+        on the bar chart
+
+        color specifies the color of the bar
+
+        capsize determines the length in points of the error bar caps
+
+        
+        The optional arguments color, width and bottom can be either
+        scalars or len(x) sequences
+
+        This enables you to use bar as the basis for stacked bar
+        charts, or candlestick plots
     """
-    bar(self, x, y, width=0.8)
-
-      Make a bar plot with rectangles at x, x+width, 0, y x and y are
-      Numeric arrays
-
-    bar(x, y, width=0.8, color='b',
-       yerr=None, xerr=None, capsize=3,
-       originY=0)
-
-      xerr and yerr, if not None, will be used to generate errorbars
-      on the bar chart for the x and y axes, respectively.  See
-      errorbar for more info on the xerr and yerr optional arguments.
-
-      color can be a matplotlib color string or tuple, or it can be a
-      min(len(x), len(y)) list of matplotlib color strings or tuples
-      
-      capsize gives the length of the errorbar; see errorbar for more
-      info.
-
-      originY sets the origin for the bars (default 0)
-      
-    Return value is a list of Rectangle patch instances
-    """
-
     
     try: patches =  gca().bar(*args, **kwargs)
     except Exception, msg:

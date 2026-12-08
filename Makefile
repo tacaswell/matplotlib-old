@@ -100,7 +100,7 @@ htmldocs:
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cfz site.tar.gz *.html screenshots tut examples
+	tar cfz site.tar.gz *.html screenshots tut examples gd API_CHANGES 
 
 release: ${DISTFILES}
 	${PYTHON} license.py ${VERSION};\

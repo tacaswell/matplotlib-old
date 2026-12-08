@@ -599,8 +599,6 @@ lib/matplotlib/transforms.py
 lib/matplotlib/widgets.py
 lib/matplotlib/windowing.py
 lib/matplotlib.egg-info/PKG-INFO
-lib/matplotlib.egg-info/SOURCES.txt
-lib/matplotlib.egg-info/native_libs.txt
 lib/matplotlib.egg-info/top_level.txt
 lib/matplotlib/backends/.cvsignore
 lib/matplotlib/backends/__init__.py

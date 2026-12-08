@@ -155,7 +155,7 @@ class RendererAgg(RendererBase):
 
         xd = descent * np.sin(np.deg2rad(angle))
         yd = descent * np.cos(np.deg2rad(angle))
-        x = np.round(x + ox - xd)
+        x = np.round(x + ox + xd)
         y = np.round(y - oy + yd)
         self._renderer.draw_text_image(font_image, x, y + 1, angle, gc)
 
@@ -320,7 +320,7 @@ class RendererAgg(RendererBase):
         >>> region = renderer.copy_from_bbox()
         >>> x1, y1, x2, y2 = region.get_extents()
         >>> renderer.restore_region(region, bbox=(x1+dx, y1, x2, y2),
-                                    xy=(x1-dx, y1))
+        ...                         xy=(x1-dx, y1))
 
         """
         if bbox is not None or xy is not None:

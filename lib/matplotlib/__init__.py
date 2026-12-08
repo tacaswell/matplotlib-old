@@ -101,7 +101,7 @@ from __future__ import print_function
 
 import sys
 
-__version__  = '1.3.0rc2'
+__version__  = '1.3.0rc3'
 __version__numpy__ = '1.4' # minimum required numpy version
 
 try:
@@ -759,8 +759,8 @@ class RcParams(dict):
     :mod:`matplotlib.rcsetup`
     """
 
-    validate = dict((key, converter) for key, (default, converter) in \
-                     defaultParams.iteritems())
+    validate = dict((key, converter) for key, (default, converter) in
+                    defaultParams.iteritems())
     msg_depr = "%s is deprecated and replaced with %s; please use the latter."
     msg_depr_ignore = "%s is deprecated and ignored. Use %s"
 

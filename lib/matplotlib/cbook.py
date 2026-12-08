@@ -1173,8 +1173,10 @@ def pieces(seq, num=2):
 
 
 def exception_to_str(s=None):
-
-    sh = io.StringIO()
+    if sys.version_info[0] < 3:
+        sh = io.BytesIO()
+    else:
+        sh = io.StringIO()
     if s is not None:
         print(s, file=sh)
     traceback.print_exc(file=sh)
@@ -1712,8 +1714,8 @@ def simple_linear_interpolation(a, steps):
     a0 = a[0:-1]
     a1 = a[1:]
     delta = ((a1 - a0) / steps)
-
-    for i in range(1, int(steps)):
+    steps = int(steps)
+    for i in range(1, steps):
         result[i::steps] = delta * i + a0
     result[steps::steps] = a1
 

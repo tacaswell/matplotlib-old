@@ -49,7 +49,6 @@ CXX/Python3/PythonType.hxx
 CXX/Python3/cxx_extensions.cxx
 CXX/Python3/cxxextensions.c
 CXX/Python3/cxxsupport.cxx
-LICENSE/DATEUTIL_LICENSE.txt
 LICENSE/LICENSE
 LICENSE/LICENSE_BAKOMA
 LICENSE/LICENSE_COLORBREWER
@@ -57,7 +56,6 @@ LICENSE/LICENSE_QT4_EDITOR
 LICENSE/LICENSE_STIX
 LICENSE/LICENSE_YORICK
 LICENSE/LICENSE_enthought.txt
-LICENSE/PYTZ_LICENSE.txt
 LICENSE/pnpoly.license
 agg24/include/agg_alpha_mask_u8.h
 agg24/include/agg_arc.h

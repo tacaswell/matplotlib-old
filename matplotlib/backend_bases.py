@@ -11,63 +11,34 @@ from Numeric import array
 from axes import Axes, Subplot
 from patches import Rectangle
 from cbook import is_string_like, enumerate, True, False
-
-
-colors = {
-    'b' : (0.0, 0.0, 1.0),
-    'g' : (0.0, 0.5, 0.0),
-    'r' : (1.0, 0.0, 0.0),
-    'c' : (0.0, 0.75, 0.75),
-    'm' : (0.75, 0, 0.75),
-    'y' : (0.75, 0.75, 0),
-    'k' : (0.0, 0.0, 0.0),
-    'w' : (1.0, 1.0, 1.0),
-    }
-
-
-def arg_to_rgb(arg):
-    """
-    returns a tuple of three floats from 0-1.  arg can be a
-    matlab format string, a html hex color string, an rgb tuple,
-    or a float between 0 and 1.  In the latter case, grayscale is
-    used
-    """
-
-    try: float(arg)
-    except: 
-        if is_string_like(arg) and len(arg)==7 and arg[0]=='#':
-            return  hex2color(arg)
-        else:
-            # see if it looks like rgb.  If so, just return arg
-            try: float(arg[2])
-            except: pass
-            else: return arg
-            return colors.get(arg, (0.0, 0.0, 0.0))
-    else:
-        if arg>=0 and arg<=1:
-            return (arg,arg,arg)
-        else:
-            msg = 'Floating point color arg must be between 0 and 1\n' +\
-                  'Found %1.2f' % arg
-            error_msg(msg)
-
+from transforms import Bound2D
+from colors import colorConverter
 
 
 
 class RendererBase:
 
+    def points_to_pixels(self, points):
+        """
+        convert points to display units; unless your backend doesn't
+        have dpi, eg, postscript, you need to overrride this function
+        """
+        return points  
+
+    
     def get_text_extent(self, text):
         """
         Get the text extent in window coords
         """
-        pass
+        return Bound2D(0,0,1,1)  # your values here
 
-    def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
+
+    def draw_arc(self, gcEdge, gcFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If gcFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
         """
         pass  # derived must override
@@ -91,28 +62,28 @@ class RendererBase:
         """
         pass  # derived must override
 
-    def draw_polygon(self, gcEdge, faceColor, points):
+    def draw_polygon(self, gcEdge, gcFace, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If gcFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
 
         """  
         pass # derived must override
 
-    def draw_rectangle(self, gcEdge, faceColor, x, y, width, height):
+    def draw_rectangle(self, gcEdge, gcFace, x, y, width, height):
         """
         Draw a rectangle with lower left at x,y with width and height.
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If gcFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
         """
         pass # derived must override
 
 
-    def draw_text(self, text):
+    def draw_text(self, gc, x, y, t):
         """
         Draw a text instance
         """
@@ -126,12 +97,6 @@ class RendererBase:
         return GraphicsContextBase()
 
 
-def hex2color(s):
-    "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"
-    if s.find('#')!=0 or len(s)!=7:
-        raise ValueError('s must be a hex string like "#efefef#')
-    r,g,b = map(lambda x: int('0x' + x, 16)/256.0, (s[1:3], s[3:5], s[5:7]))
-    return r,g,b
 
 class GraphicsContextBase:    
 
@@ -152,7 +117,8 @@ class GraphicsContextBase:
         self._cliprect = None
         self._linestyle = 'solid'
         self._antialiased = True
-
+        self._alpha = 1.0
+    
     def get_antialiased(self):
         "Return true if the object shuold try to do antialiased rendering"
         return self._antialiased
@@ -172,6 +138,13 @@ class GraphicsContextBase:
         Default value is None
         """
         return self._dashes
+
+    def get_alpha(self):
+        """
+        Return the alpha value used for blending - not supported on
+        all backends
+        """
+        return self._alpha
 
     def get_capstyle(self):
         """
@@ -212,6 +185,14 @@ class GraphicsContextBase:
         self._cliprect = rectangle
 
 
+
+    def set_alpha(self, alpha):
+        """
+        Set the alpha value used for blending - not supported on
+        all backends
+        """
+        self._alpha = alpha
+
     def set_linestyle(self, style):
         """
         Set the linestyle to be one of ('solid', 'dashed', 'dashdot',
@@ -221,6 +202,8 @@ class GraphicsContextBase:
             error_msg('Unrecognized linestyle.  Found %s' % js)
             return
         self._linestyle = style
+        offset, dashes = self._dashd[style]
+        self.set_dashes(offset, dashes)
 
     def set_dashes(self, dash_offset, dash_list):
         """
@@ -243,7 +226,7 @@ class GraphicsContextBase:
         if isRGB:
             self._rgb = fg
         else:
-            self._rgb = arg_to_rgb(fg)
+            self._rgb = colorConverter.to_rgb(fg)
 
     def set_graylevel(self, frac):
         """
@@ -288,9 +271,11 @@ class GraphicsContextBase:
         self._linewidth = gc._linewidth
         self._capstyle = gc._capstyle
         self._joinstyle = gc._joinstyle
+        self._linestyle = gc._linestyle
         self._dashes = gc._dashes
         self._cliprect = gc._cliprect
-        
+        self._antialiased = gc._antialiased
+        self._alpha = gc._alpha
         
         
 class FigureCanvasBase:
@@ -343,8 +328,14 @@ class FigureManagerBase:
     def __init__(self, canvas, num):
         self.canvas = canvas
         self.num = num
+        self.clf()
+        
+    def clf(self):
+        'clear the figure'
         self.axes = {}
-
+        self.currentAxis = None
+        self.canvas.figure.clf()
+        
     def add_subplot(self, *args, **kwargs):
         """
         Add a subplot to the current figure
@@ -377,9 +368,9 @@ class FigureManagerBase:
         """
         Return the current axes
         """
-        try:
+        if self.currentAxis is not None:
             return self.currentAxis
-        except AttributeError:
+        else:
             self.add_subplot(111)
             return self.currentAxis
 
@@ -388,6 +379,9 @@ class FigureManagerBase:
         """
         Set the current axes to be a
         """
+        if a is None:
+            self.currentAxis = None
+            return
         if a not in self.axes.values():
             error_msg('Axes is not in current figure')
         self.currentAxis = a

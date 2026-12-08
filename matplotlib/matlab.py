@@ -8,6 +8,8 @@ Plotting commands
   axes     - Create a new axes
   axis     - Set or return the current axis limits
   bar      - make a bar chart
+  cla      - clear current axes
+  clf      - clear a figure window
   close    - close a figure window
   cohere   - make a plot of coherence
   csd      - make a plot of cross spectral density
@@ -170,7 +172,9 @@ def plotting():
     axes     - Create a new axes
     axis     - Set or return the current axis limits
     bar      - make a bar chart
-    close    - close a figure window
+    cla      - clear the current axes    
+    clf      - clear the current figure window
+    close    - close the current figure window
     cohere   - make a plot of coherence
     csd      - make a plot of cross spectral density
     errorbar - make an errorbar graph
@@ -210,7 +214,7 @@ def get_current_fig_manager():
 def get_plot_commands(): return ['axis', 'axes', 'subplot', 'plot',
     'set', 'get', 'title', 'xlabel', 'ylabel', 'text', 'scatter',
     'errorbar', 'bar', 'hist', 'figure', 'gca', 'gcf', 'close',
-    'pcolor', 'loglog', 'semilogx', 'semilogy', 'psd', 'csd', 'cohere']
+    'pcolor', 'loglog', 'semilogx', 'semilogy', 'psd', 'csd', 'cohere', 'clf', 'cla']
 
 
 def raise_msg_to_str(msg):
@@ -227,6 +231,8 @@ def axis(*v):
 
     axis(v) where v= [xmin xmax ymin ymax] sets the min and max of the
     x and y axis limits
+
+    axis('off') turns off the axis lines and labels
     """
     
     if len(v)==1 and is_string_like(v[0]):
@@ -364,6 +370,23 @@ def close(*args):
         msg = 'close takes 0 or 1 arguments'
         popup_err(msg)
 
+
+def cla():
+    """
+    Clear the current axes
+    """
+    gca().cla()
+    draw_if_interactive()
+    
+def clf():
+    """
+    Clear the current figure
+    """
+    manager = get_current_fig_manager()
+    manager.clf()
+    draw_if_interactive()
+
+
 def cohere(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
            window=mlab.window_hanning, noverlap=0):
     """
@@ -455,7 +478,7 @@ def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         draw_if_interactive()
         return ret
 
-def figure(num=1, figsize=(8,6), dpi=72):
+def figure(num=1, figsize=(8,6), dpi=72, facecolor=0.75, edgecolor='w'):
     """
     Create a new figure and return a handle to it
 
@@ -471,7 +494,7 @@ def figure(num=1, figsize=(8,6), dpi=72):
 
     figManager = _matlab_helpers.Gcf.get_fig_manager(num)
     if figManager is None:
-        figManager = new_figure_manager(num, figsize, dpi)
+        figManager = new_figure_manager(num, figsize, dpi, facecolor, edgecolor)
         _matlab_helpers.Gcf.set_active(figManager)
     
     return figManager.canvas.figure
@@ -781,8 +804,10 @@ def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
 
 
 
-def savefig(fname, dpi=150, facecolor='w', edgecolor='w'):
+def savefig(*args, **kwargs):
     """
+    def savefig(fname, dpi=150, facecolor='w', edgecolor='w',
+                orientation='portrait'):
     Save the current figure to filename fname.  dpi is the resolution
     in dots per inch.
 
@@ -790,10 +815,12 @@ def savefig(fname, dpi=150, facecolor='w', edgecolor='w'):
     deduced by the extension to fname
 
     facecolor and edgecolor are the colors os the figure rectangle
-    
-    """
+
+    orientation is either 'landscape' or 'portrait' - not supported on
+    all backends; currently only on postscript output."""
+
     manager = get_current_fig_manager()
-    manager.canvas.print_figure(fname, dpi, facecolor, edgecolor)
+    manager.canvas.print_figure(*args, **kwargs)
 
 def scatter(*args, **kwargs):
     """
@@ -879,17 +906,20 @@ def set(h, *args, **kwargs):
         funcvals.append((args[i], args[i+1]))
     funcvals.extend(kwargs.items())
 
+    ret = []
     for o in h:
         for s, val in funcvals:
             s = s.lower()
             funcName = "set_%s"%s
             func = getattr(o,funcName)        
-            try: func(val)
+            try: ret.extend( [func(val)] )
             except ValueError, msg:
                 msg = raise_msg_to_str(msg)
                 error_msg(msg)
                 raise RuntimeError, msg
+        
     draw_if_interactive()
+    return [x for x in flatten(ret)]
 
 def subplot(*args, **kwargs):
     """
@@ -1068,3 +1098,23 @@ def ylabel(s, *args, **kwargs):
     draw_if_interactive()
     return l
 
+
+def table(*args, **kwargs):
+    """
+    table(cellText=None, cellColours=None,
+          cellLoc='right', colWidths=None,
+          rowLabels=None, rowColours=None, rowLoc='left',
+          colLabels=None, colColours=None, colLoc='center',
+          loc='bottom', bbox=None):
+
+    Add a table to the current axes.  Returns a table instance.  For
+    finer grained control over tables, use the Table class and add it
+    to the axes with add_table.
+
+    Thanks to John Gill for providing the class and table.
+
+    """
+    t = gca().table(*args, **kwargs)
+    draw_if_interactive()
+    return t
+    

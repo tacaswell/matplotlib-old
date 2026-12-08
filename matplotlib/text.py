@@ -76,10 +76,11 @@ class Text(Artist):
         text.transx = self.transx 
         text.transy = self.transy
 
-    def draw(self, renderer):
+    def _draw(self, renderer):
         x, y  = self.get_xy_display()
         gc = renderer.new_gc()
         gc.set_foreground(self._color)
+        gc.set_alpha(self._alpha)
         if self.get_clip_on():
             gc.set_clip_rectangle(self.bbox.get_bounds())
 
@@ -125,7 +126,7 @@ class Text(Artist):
         return (self._x, self._y, self._text, self._color,
         self._verticalalignment, self._horizontalalignment,
         self._fontname, self._fontsize, self._fontweight,
-        self._fontangle, self._rotation)
+        self._fontangle, self._rotation, self.dpi.get())
 
     def get_rotation(self):
         "Return the text rotation arg"
@@ -237,7 +238,15 @@ class Text(Artist):
     def set_text(self, text):
         "Set the text"
         self._text = text
-        
+
+    def set_transx(self, trans):
+        "Set the x transform"
+        self.transx = trans
+
+    def set_transy(self, trans):
+        "Set the y transform"
+        self.transy = trans
+
 
         
 

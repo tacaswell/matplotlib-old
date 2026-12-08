@@ -1,0 +1,5 @@
+These are just test files, I don't guarantee that they run.  I mainly
+include them in the sdist so I can make an easy tarball to move from
+platform to platform when I develop.
+
+JDH

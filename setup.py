@@ -1,15 +1,78 @@
+"""
+matplotlib has added some extension module code which can optionally
+be built by setting the appropriate flag below.
+"""
+
+# Build the fonttools and TTFQuery packages, required by the Paint,
+# Agg and GD backends.
+BUILD_FONTTOOLS = 0
+
+# AGG is a new backend that wraps the antigrain geometry toolkit; set
+# BUILD_AGG to 1 to build it.  Agg makes heavy use of templates, so it
+# probably requires a fairly recent compiler to build it.  It makes
+# very nice antialiased output and also supports alpha blending
+BUILD_AGG          = 0
+
+# The two builds below are experimental.  They use an image backend
+# (eg GD or Agg) to render to the GTK canvas.  The idea is that we
+# could use a single high quality image renderer to render to all the
+# GUI windows
+
+# build GTK GUI with Agg renderer ; requires pygtk src distros installed
+BUILD_GTKAGG       = 0
+
+# build GTK GUI with GD renderer ; requires pygtk and GD src distros installed
+BUILD_GTKGD        = 0   
+
+
+## You shouldn't need to customize below this point
+
 from distutils.core import setup
 import sys,os
-
 import glob
+from setupext import build_gtkgd, build_agg, build_fonttools, build_gtkagg
+import distutils.sysconfig
 
 data = []
 data.extend(glob.glob('fonts/afm/*.afm'))
 data.extend(glob.glob('fonts/ttf/*.ttf'))
 data.extend(glob.glob('images/*.xpm'))
 
+data_files=[('share/matplotlib', data),]
+
+ext_modules = []
+packages = [
+    'matplotlib',
+    'matplotlib/backends',
+    ]
+
+
+if BUILD_FONTTOOLS:
+    build_fonttools(ext_modules, packages)
+    # we need to manually install FontTools.pth since we can't use
+    # extra_path which puts all packages -- matplotlib, ttfquery and
+    # FontTools -- in the FontTools subdir
+    sitep = distutils.sysconfig.get_python_lib()
+    data_files.append( (sitep, ['FontTools.pth']) )
+
+if BUILD_GTKGD:
+    build_fonttools(ext_modules, packages)
+    build_gtkgd(ext_modules, packages)
+
+if BUILD_AGG:
+    build_fonttools(ext_modules, packages)
+    build_agg(ext_modules, packages)
+
+if BUILD_GTKAGG:
+    build_fonttools(ext_modules, packages)
+    build_agg(ext_modules, packages)
+    build_gtkagg(ext_modules, packages)
+
+
+        
+
 setup(name="matplotlib",
-      version= '0.50e',
+      version= '0.50',
       description = "Matlab style python plotting package",
       author = "John D. Hunter",
       author_email="jdhunter@ace.bsd.uchicago.edu",
@@ -20,7 +83,11 @@ setup(name="matplotlib",
       object oriented, there is a functional matlab style interface
       for people coming from matlab.
       """,
-      packages=['matplotlib', 'matplotlib/backends'],
+      packages = packages,
       platforms='any',
-      data_files=[('share/matplotlib', data)],
+      ext_modules = ext_modules, 
+      data_files = data_files,
       )
+
+
+        

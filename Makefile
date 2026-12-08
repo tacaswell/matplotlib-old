@@ -1,7 +1,19 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.16 2004/01/30 19:58:53 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.20 2004/02/16 18:04:55 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.20  2004/02/16 18:04:55  jdh2358
+# fexed wx to work on windows and linux
+#
+# Revision 1.19  2004/02/11 19:16:01  jdh2358
+# reorganized table
+#
+# Revision 1.18  2004/02/11 00:07:44  jdh2358
+# relocated gtkgd ext mod
+#
+# Revision 1.17  2004/01/30 21:33:19  jdh2358
+# last changes for 0.50e
+#
 # Revision 1.16  2004/01/30 19:58:53  jdh2358
 # update...
 #
@@ -59,27 +71,31 @@ DISTFILES = API_CHANGES KNOWN_BUGS INSTALL README TODO LICENSE	\
 	CHANGELOG Makefile GOALS INTERACTIVE			\
 	MANIFEST.in matplotlib examples setup.py
 
-MODULES =                                       \
+MODULES =					\
+        matplotlib.afm				\
 	matplotlib.artist			\
 	matplotlib.axes				\
 	matplotlib.axis				\
 	matplotlib.backend_bases		\
+	matplotlib.backends.backend_agg		\
 	matplotlib.backends.backend_gd		\
 	matplotlib.backends.backend_gtk		\
-	matplotlib.backends.backend_gtkgd		\
+	matplotlib.backends.backend_gtkgd	\
+	matplotlib.backends.backend_paint       \
 	matplotlib.backends.backend_ps		\
 	matplotlib.backends.backend_template	\
+        matplotlib.backends.backend_wx          \
 	matplotlib.cbook			\
+	matplotlib.colors			\
 	matplotlib.figure			\
 	matplotlib.legend			\
 	matplotlib.lines			\
 	matplotlib.matlab			\
 	matplotlib.mlab				\
 	matplotlib.patches			\
+	matplotlib.table			\
 	matplotlib.text				\
 	matplotlib.transforms			\
-        matplotlib.afm				\
-        matplotlib.backends.backend_wx
 
 RELEASE = matplotlib-${VERSION}
 
@@ -90,23 +106,25 @@ clean:
 	find examples \( -name "*.png" -o -name "*.ps"  -o -name "*.jpg" -o -name "*.eps" \) | xargs rm -f
 
 htmldocs: 
+	cp build/lib.linux-i686-2.3/matplotlib/backends/*.so matplotlib/backends/;\
 	rm -rf htdocs/matplotlib;\
 	cp -a matplotlib htdocs/;\
+	rm htdocs/matplotlib/backends/*.so;\
 	cp examples/*.py htdocs/examples;\
-	cp API_CHANGES htdocs/
+	cp API_CHANGES htdocs/;\
 	rm -f docs/*.html;\
 	${PYDOC} -w ${MODULES};\
 	mv *.html docs/
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cfz site.tar.gz *.html screenshots tut examples gd API_CHANGES 
+	tar cfz site.tar.gz *.html screenshots tut examples gd API_CHANGES;\
+	cd ..;\
+	rm matplotlib/backends/*.so;\
 
 release: ${DISTFILES}
 	${PYTHON} license.py ${VERSION};\
-	${PYTHON} setup.py sdist --formats=gztar,zip;\
-	${PYTHON} setup.py bdist_wininst;
-
+	${PYTHON} setup.py sdist --formats=gztar,zip;
 
 pyback: 
 	tar cvfz pyback.tar.gz *.py matplotlib/*.py examples/*.py matplotlib/backends/*.py unit/*.py

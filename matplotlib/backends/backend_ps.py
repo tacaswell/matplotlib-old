@@ -2,14 +2,14 @@
 
 # postscript for mathmeatical drawing:
 # http://www.math.ubc.ca/people/faculty/cass/graphics/text/www/
+
 from __future__ import division
 from cStringIO import StringIO
 import sys, os
 
-
 from matplotlib.afm import AFM
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureManagerBase, FigureCanvasBase, arg_to_rgb
+     FigureManagerBase, FigureCanvasBase
 
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate,\
      get_recursive_filelist, True, False
@@ -83,11 +83,11 @@ class RendererPS(RendererBase):
     def draw_postscript(self, ps):
         self._pswriter.write(ps)
         
-    def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):
 
         ps = 'newpath %s ellipse' % _nums_to_str(
             (x,y,0.5*width,0.5*height,angle1,angle2))
-        self._draw_ps(ps, gc, faceColor)
+        self._draw_ps(ps, gc, rgbFace)
         
     def draw_line(self, gc, x1, y1, x2, y2):
         """
@@ -105,16 +105,16 @@ class RendererPS(RendererBase):
             ps.append('%s lineto' % _nums_to_str(tup))
         self._draw_ps('\n'.join(ps), gc, None)
         
-    def draw_rectangle(self, gc, faceColor, x, y, width, height):
+    def draw_rectangle(self, gc, rgbFace, x, y, width, height):
         ps = '%s box' % _nums_to_str( (x, y, width, height) )
-        self._draw_ps(ps, gc, faceColor)
+        self._draw_ps(ps, gc, rgbFace)
 
 
-    def draw_polygon(self, gc, faceColor, points):
+    def draw_polygon(self, gc, rgbFace, points):
         verts = [_nums_to_str(xy) for xy in points]
         # build a 2D postscript array
         ps = 'newpath [ [ %s ] ] make-polygon' % ' ] [  '.join(verts)
-        self._draw_ps(ps, gc, faceColor)
+        self._draw_ps(ps, gc, rgbFace)
 
     def draw_point(self, gc, x, y):
         # todo: is there a better way to draw points in postscript?
@@ -202,9 +202,9 @@ grestore
     def new_gc(self):
         return GraphicsContextPS()
 
-    def _draw_ps(self, ps, gc, faceColor):
-        if faceColor is not None:
-            fill = '%1.3f %1.3f %1.3f setrgbcolor fill' % arg_to_rgb(faceColor)
+    def _draw_ps(self, ps, gc, rgbFace):
+        if rgbFace is not None:
+            fill = '%1.3f %1.3f %1.3f setrgbcolor fill' % rgbFace
         else: fill = ''
         gcprops = self._get_gc_props_ps(gc)
         clip = self._get_gc_clip_ps(gc)
@@ -267,8 +267,8 @@ def show():
         manager.figure.realize()
 
 
-def new_figure_manager(num, figsize, dpi):
-    thisFig = Figure(figsize, 72)
+def new_figure_manager(num, *args):
+    thisFig = Figure(*args)
     canvas = FigureCanvasPS(thisFig)
     manager = FigureManagerPS(canvas, num)
     return manager
@@ -278,14 +278,22 @@ class FigureCanvasPS(FigureCanvasBase):
     def draw(self):
         pass
     
-    def print_figure(self, filename, dpi, facecolor='w', edgecolor='w'):
+    def print_figure(self, filename, dpi=72,
+                     facecolor='w', edgecolor='w',
+                     orientation='portrait'):
         'dpi is ignored for PS output, it depends on the output device'
         # ignore dpi for ps
 
         # center the figure on the paper
-        xo = self.figure.dpi.get()*0.5*(defaultPaperSize[0] - self.figure.figsize[0])
-        yo = self.figure.dpi.get()*0.5*(defaultPaperSize[1] - self.figure.figsize[1])
+        if orientation=='landscape':
+            isLandscape = True
+            defaultHeight, defaultWidth = defaultPaperSize
+        else:
+            isLandscape = False
+            defaultWidth, defaultHeight = defaultPaperSize
 
+        xo = self.figure.dpi.get()*0.5*(defaultWidth - self.figure.figsize[0])
+        yo = self.figure.dpi.get()*0.5*(defaultHeight - self.figure.figsize[1])
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
         self.figure.set_facecolor(facecolor)
@@ -313,7 +321,12 @@ class FigureCanvasPS(FigureCanvasBase):
 
         self._pswriter.write(_psProlog % (pstype, bboxstr))
         self._pswriter.write(_psDefs)
-        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
+        if isLandscape:
+            xoff = self.figure.dpi.get()*defaultHeight - yo
+            self._pswriter.write('%1.3f %1.3f translate\n' % (xoff, xo))
+            self._pswriter.write('90 rotate\n')
+        else:
+            self._pswriter.write('%1.3f %1.3f translate\n' % (xo, yo))
             
         renderer = RendererPS(self._pswriter)
         self.figure.draw(renderer)
@@ -443,7 +456,7 @@ class FontManager:
         for c in candidates:
             w = c.get_weight().lower()
             a = c.get_angle()
-            name = a.get_fullname().lower()
+            name = c.get_fullname().lower()
 
             # test on the basis of font weight and angle
             if w.find('bold')>=0: thisw = BOLD

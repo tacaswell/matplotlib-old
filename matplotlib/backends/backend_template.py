@@ -97,12 +97,12 @@ class RendererTemplate(RendererBase):
         """
         return Bound2D(0,0,1,1)  # your actual extent here
     
-    def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0.
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If rgbFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
         """
         pass
@@ -120,21 +120,21 @@ class RendererTemplate(RendererBase):
         """
         pass
     
-    def draw_polygon(self, gcEdge, faceColor, points):
+    def draw_polygon(self, gcEdge, rgbFace, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex.
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If rgbFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
         """  
         pass
 
-    def draw_rectangle(self, gcEdge, faceColor, x, y, width, height):
+    def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
         """
         Draw a rectangle at lower left x,y with width and height.
 
-        If faceColor is not None, fill the rectangle with it.  gcEdge
+        If rgbFace is not None, fill the rectangle with it.  gcEdge
         is a GraphicsContext instance
         """
         pass
@@ -152,6 +152,14 @@ class RendererTemplate(RendererBase):
         """
         return GraphicsContextTemplate()
 
+
+    def points_to_pixels(self, points):
+        """
+        convert points to display units.  Many imaging systems assume
+        some value for pixels per inch.  Eg, suppose yours is 96 and
+        dpi = 300.  Then points to pixels is
+        """
+        return 96/72.0 * 300/72.0 * points
 
 class GraphicsContextTemplate(GraphicsContextBase):
     """
@@ -205,11 +213,11 @@ def show():
         manager.canvas.realize()
 
 
-def new_figure_manager(num, figsize, dpi):
+def new_figure_manager(num, *args):
     """
     Create a new figure manager instance
     """
-    thisFig = Figure(figsize, dpi)
+    thisFig = Figure(*args)
     canvas = FigureCanvasTemplate(thisFig)
     manager = FigureManagerTemplate(canvas, num)
     return manager
@@ -232,7 +240,10 @@ class FigureCanvasTemplate(FigureCanvasBase):
         renderer = RendererTemplate()
         self.figure.draw(renderer)
         
-    def print_figure(self, filename, dpi=300, facecolor='w', edgecolor='w'):
+    def print_figure(self, filename, dpi=150,
+                     facecolor='w', edgecolor='w',
+                     orientation='portrait'):
+
         """
         Render the figure to hardcopy.  Set the figure patch face and
         edge colors.  This is useful because some of the GUIs have a
@@ -266,8 +277,7 @@ class FigureCanvasTemplate(FigureCanvasBase):
         eg when a GUI window is realized
         """
         self._isRealized = True  
-        renderer = RendererTemplate()
-        self.draw(renderer)
+        self.draw()
     
 class FigureManagerTemplate(FigureManagerBase):
     """

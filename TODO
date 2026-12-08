@@ -96,7 +96,7 @@
 
 -- DONE compile pygtk for threads on win32.
   
--- There is a bug in vertical rendering of text that is exposed in the
+-- DONE 2004-02-04 There is a bug in vertical rendering of text that is exposed in the
    text, but not the ylabel, command.  It looks like a pixmap or
    images is not being properly initialized, resulting in pixel noise.
 
@@ -166,4 +166,58 @@
 
 -- DONE 2003-12-15 - fix install path bug
 
--- Scale line width with DPI
+-- DONE Scale line width with DPI
+
+-- DONE 2004-02-06 allow pass of file handle to backend_gd
+
+-- DONE check clipping for GD
+
+-- Fix GD color allocation bug
+
+-- Write install instructions for Paint on win32 and linux
+
+-- Write install instructions for gd on win32
+
+-- Separate out the backend web pages and get developers to maintain
+   them.
+
+-- DONE FAQ 
+
+-- DONE 2004-02-11 explaing the new interactive syntax on
+   http://matplotlib.sourceforge.net/interactive.html
+
+-- DONE 2004-02-11 lost backend_gtk rotate_text fix - find it!
+
+-- DONE GTK clipping broken?
+
+-- DONE GTK facecolor reversed for line markers
+
+-- figure clear
+
+-- DONE 2004-02-12 (used filledEllipse) gd filling is not working like
+   I think - see arctest
+
+-- gd edge clipping is whacked - see arc test
+
+-- DONE 2004-02-15 font manager for paint and agg
+
+-- DONE - website docs for agg - eg, backends.html#Agg
+
+-- build win installer for paint, agg, gd, matplotlib-0.50
+
+-- incorporate John Gill's PS patch
+
+-- DONE 2004-02-13 agg bug; when repeated calls to savefig are made,
+   the dpi setting in the second one is ignored.
+
+-- DONE alignment test: facecolor blue
+
+-- axes_demo - strange line artifact in paint
+
+-- DONE 2004-02-15 - figtext missing
+
+-- table doesn't update on interactive
+
+-- DONE update fonts page with TTFPATH and info on how to use win32 fonts.
+
+-- make legend attributes accessible

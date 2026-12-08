@@ -90,6 +90,7 @@ class Tick(Artist):
         if midPoint and self.gridOn:  self.gridline.draw(renderer)
         if self.labelOn: self.label.draw(renderer)
 
+    
     def set_loc(self, loc):
         'Set the location of tick in data coords with scalar loc'
         raise NotImplementedError('Derived must override')
@@ -102,12 +103,34 @@ class Tick(Artist):
         'return true if tickloc is not on axes boundary'
         raise NotImplementedError('Derived must override')
 
+    def set_transform(self, trans):
+        """
+        Set the transform for the dimension the ticks vary along.  Eg,
+        for xticks, this is the x dimension and for y ticks this is
+        the y dimension.  All the child artists transforms will be ste
+        """
+        raise NotImplementedError('Derived must override')
+
 class XTick(Tick):
     """
     Contains all the Artists needed to make an x tick - the tick line,
     the label text and the grid line
     """
 
+    def set_transform(self, trans):
+        """
+        Set the transform for the x dimension the ticks vary along.  e
+        """
+
+        self.tick1line.transx = trans
+        self.tick2line.transx = trans
+        self.gridline.transx = trans
+        self.label.transx = trans
+
+
+
+            
+    
     def _get_text(self, loc, label):
         'Get the default Text instance'
         # the y loc is 3 points below the min of y axis
@@ -183,6 +206,16 @@ class YTick(Tick):
     Contains all the Artists needed to make a Y tick - the tick line,
     the label text and the grid line
     """
+    def set_transform(self, trans):
+        """
+        Set the transform for the y dimension the ticks vary along.  e
+        """
+
+        self.tick1line.transy = trans
+        self.tick2line.transy = trans
+        self.gridline.transy = trans
+        self.label.transy = trans
+
     # how far from the y axis line the right of the ticklabel are
     def _get_text(self, loc, label):
         'Get the default Text instance'
@@ -191,7 +224,7 @@ class YTick(Tick):
             dpi=self.dpi, 
             bbox=self.bbox,
             x=right,
-            y=loc,
+            y=loc,            
             fontsize=10,
             verticalalignment='center',
             horizontalalignment='right',
@@ -253,6 +286,16 @@ class YTick(Tick):
         'return true if tickloc is not on axes boundary'
         return self.axes.yaxis.viewlim.in_open_interval(loc)
 
+def decade_down(x):
+    'floor x to the nearest lower decade'
+    lx = math.floor(math.log10(x))
+    return 10**lx
+
+def decade_up(x):
+    'ceil x to the nearest higher decade'
+    lx = math.ceil(math.log10(x))
+    return 10**lx
+
     
 class Axis(Artist):
 
@@ -311,6 +354,12 @@ class Axis(Artist):
             vmax = math.ceil(scale*vmax)/scale
 
             self.viewlim.set_bounds(vmin, vmax)
+        elif self._scale=='log':
+            if vmin==vmax:
+                vmin = decade_down(vmin)
+                vmax = decade_up(vmax)
+                self.viewlim.set_bounds(vmin, vmax)
+                
 
     def build_artists(self):
         """
@@ -336,13 +385,17 @@ class Axis(Artist):
         else:
             labels = [self.format_tickval(loc) for loc in locs]
 
+
+
         ticklabelBoxes = []
         for tick, loc, label in zip(ticks, locs, labels):
             if not self.viewlim.in_interval(loc): continue
             tick.set_loc(loc)
             tick.set_label(label)
-            tick.draw(renderer)
-            ticklabelBoxes.append(tick.label.get_window_extent(renderer))
+
+            tick.draw(renderer)  # cpu leak, but no mem leak here
+            extent = tick.label.get_window_extent(renderer) # fixed cpu leak by cacheing extent
+            ticklabelBoxes.append(extent)
 
 
         # find the tick labels that are close to the axis labels.  I
@@ -355,8 +408,10 @@ class Axis(Artist):
         labelBox.y.scale(1.25)
         overlaps = [b for b in ticklabelBoxes if b.overlap(labelBox)]
 
+
         self._update_label_postion(overlaps)
-        self._label.draw(renderer)
+
+        self._label.draw(renderer)  # memory leak here, vertical text
 
         if 0: # draw the bounding boxes around the text for debug
             for tick in ticks:
@@ -378,17 +433,19 @@ class Axis(Artist):
         if abs(x)<1e4 and x==int(x): return '%d' % x
 
         # if the value is just a fraction off an int, use the int
-        if abs(x-int(x))<0.0001*d: return '%d' % int(x)
+        if abs(x-int(x))<0.0001*d: return '%d' % int(x + 0.5)
 
         # use exponential formatting for really big or small numbers,
         # else use float
-        if d < 1e-4: fmt = '%1.3e'
+
+        if d < 1e-2: fmt = '%1.2e'
+        elif d < 1e-1: fmt = '%1.2f'
         elif d > 1e5: fmt = '%1.3e'
         elif d > 10 : fmt = '%1.1f'
         elif d > 1 : fmt = '%1.2f'
         else: fmt = '%1.3f'
         s =  fmt % x
-
+        #print d, fmt, x, s
         # strip trailing zeros, remove '+', and handle exponential formatting
         m = self._zerorgx.match(s)
         if m:
@@ -608,7 +665,8 @@ class Axis(Artist):
         'Set the locations of the tick marks from sequence ticks'
         self._ticklocs = asarray(ticks)
         self.viewlim.update(self._ticklocs)
-
+        return self.get_ticks()
+    
     def _update_label_postion(self, overlaps):
         """
         Update the label position based on the sequence of bounding

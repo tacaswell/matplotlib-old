@@ -7,12 +7,15 @@ image rendering.
 In real production code the image copy step gd->gtk will have to be
 done in C since it's god awful slow, but this is just a test of the
 new backend setup.
+
+Note that backend_gtkgd does not define or import the Renderer or
+GraphicsContext.  It doesn't need one since all the drawing is done by
+the gd backend.  
 """
 from __future__ import division
 
 import os, sys
 
-from matplotlib.backend_bases import arg_to_rgb
 from matplotlib.cbook import enumerate, True, False
 from matplotlib.figure import Figure
 
@@ -20,14 +23,32 @@ from backend_gd import FigureCanvasGD
 from backend_gtk import gtk, FigureManagerGTK, FigureCanvasGTK,\
      show, draw_if_interactive,\
      error_msg, NavigationToolbar, colorManager, PIXELS_PER_INCH
-from backend_ps import FigureCanvasPS
 
-def new_figure_manager(num, figsize, dpi):
+try: from _gtkgd import gd_to_gtk_drawable
+except ImportError:
+    print 'Using pure python -- s l o w'
+    def gd_to_gtk_drawable(drawable, gdImage):
+        """
+        Draw to a gtk.gdk.Drawable from a gd.Image.   drawable must be
+        the same size as image
+        """
+        w, h = gdImage.size()
+        gc = drawable.new_gc()
+        for i in range(w):
+            for j in range(h):
+                ind = gdImage.getPixel((i,j))
+                r, g, b = gdImage.colorComponents(ind)
+                color = colorManager.get_color( (r/255, g/255, b/255) )
+                gc.set_foreground(color)
+                drawable.draw_point(gc, i, j)
+
+
+def new_figure_manager(num, *args):
     """
     Create a new figure manager instance
     """
-    fig = Figure(figsize, dpi, facecolor=0.7, edgecolor='w')
-    canvas = FigureCanvasGTKGD(fig)
+    thisFig = Figure(*args)
+    canvas = FigureCanvasGTKGD(thisFig)
     return FigureManagerGTK(canvas, num)
 
 class FigureCanvasGTKGD(FigureCanvasGTK):
@@ -44,39 +65,30 @@ class FigureCanvasGTKGD(FigureCanvasGTK):
         if drawable is None: return
 
         gd = self.switch_backends(FigureCanvasGD)
-        gdImage = gd.draw_image(self.figure.dpi.get())
-        
-        # do this in C for efficiency
+        gdImage = gd.draw()
+
         w, h = gdImage.size()
 
-        gc = drawable.new_gc()
+
         pixmap = gtk.gdk.Pixmap(drawable, w, h)
-        facecolor = arg_to_rgb(self.figure.get_facecolor())
-        fg = colorManager.get_color( facecolor )
-        gc.set_foreground(fg)
-
-        pixmap.draw_rectangle(gc, gtk.TRUE, 0, 0, w, h)
-        for i in range(w):
-            for j in range(h):
-                ind = gdImage.getPixel((i,j))
-                r, g, b = gdImage.colorComponents(ind)
-                color = colorManager.get_color( (r/255, g/255, b/255) )
-                gc.set_foreground(color)
-                pixmap.draw_point(gc, i, j)
-
+        gc = pixmap.new_gc()
+        gd_to_gtk_drawable(pixmap, gdImage)
         drawable.draw_drawable(
             gc, pixmap, 0, 0, 0, 0, w, h)
         self._gpixmap = pixmap
         self._ggc = gc
         return gdImage
-
         
-    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w'):
+    def print_figure(self, filename, dpi=150,
+                     facecolor='w', edgecolor='w',
+                     orientation='portrait'):
         
         origDPI = self.figure.dpi.get()
         root, ext = os.path.splitext(filename)
 
         if ext.find('ps')>=0:
+            # import here for effciency
+            from backend_ps import FigureCanvasPS
             ps = self.switch_backends(FigureCanvasPS)
             ps.print_figure(filename, 72, facecolor, edgecolor)
         else:

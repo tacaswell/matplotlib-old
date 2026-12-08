@@ -3,6 +3,7 @@ from __future__ import division
 from Numeric import array, arange, sin, cos, pi, Float
 from artist import Artist
 from cbook import True, False, enumerate
+from colors import colorConverter
 from transforms import Bound2D, Transform
 
 class Patch(Artist):
@@ -63,14 +64,21 @@ class Patch(Artist):
         gc = renderer.new_gc()
         gc.set_foreground(self._edgecolor)
         gc.set_linewidth(self._linewidth)
+        gc.set_alpha(self._alpha)
+        if self._clipOn: gc.set_clip_rectangle(self.bbox.get_bounds())
 
-        if self._clipOn:
-            gc.set_clip_rectangle(self.bbox.get_bounds())
 
-        self._derived_draw(renderer, gc)
+        if not self.fill or self._facecolor is None: rgbFace = None
+        else: rgbFace = colorConverter.to_rgb(self._facecolor)
 
-    def _derived_draw(self, renderer, gc):
+        self._derived_draw(renderer, gc, rgbFace)
+
+    def _derived_draw(self, renderer, gc, rgbFace):
         raise NotImplementedError, 'Derived must override'
+
+
+
+        
 
 
 class Rectangle(Patch):
@@ -117,7 +125,7 @@ class Rectangle(Patch):
         self.xy  = array(xy, typecode=Float)
         self.width, self.height = width, height
         
-    def _derived_draw(self, renderer, gc):
+    def _derived_draw(self, renderer, gc, rgbFace):
 
         # I'm not using get_window_extent here to save the function
         # calls since pcolor is slow enough
@@ -135,12 +143,8 @@ class Rectangle(Patch):
             b  = self.transy.positions(self.xy[1], isScalarOrArray=True)
             h  = self.transh.scale(self.height, isScalarOrArray=True)
         
-        if not self.fill:
-            faceColor = None
-        else:
-            faceColor = self._facecolor
         #print l, b, w, h
-        renderer.draw_rectangle(gc, faceColor, l, b, w, h)
+        renderer.draw_rectangle(gc, rgbFace, l, b, w, h)
 
         
     def get_window_extent(self):
@@ -228,17 +232,12 @@ class RegularPolygon(Patch):
         self.xs = self.xy[0] + r*cos(theta)
         self.ys = self.xy[1] + r*sin(theta)
 
-    def _derived_draw(self, renderer, gc):
+    def _derived_draw(self, renderer, gc, rgbFace):
 
         xs  = self.transx.positions(self.xs)
         ys  = self.transy.positions(self.ys)
         vertices = zip(xs, ys)
-        if not self.fill:
-            faceColor = None
-        else:
-            faceColor = self._facecolor
-
-        renderer.draw_polygon(gc, faceColor, points=vertices)
+        renderer.draw_polygon(gc, rgbFace, points=vertices)
 
 
 class Circle(Patch):
@@ -278,18 +277,14 @@ class Circle(Patch):
         else: self.transry = transry
 
 
-    def _derived_draw(self, renderer, gc):
+    def _derived_draw(self, renderer, gc, rgbFace):
 
         x  = self.transx.positions(self.xy[0])
         y  = self.transy.positions(self.xy[1])
         w  = self.transrx.scale(self.radius)
         h  = self.transry.scale(self.radius)        
-        if not self.fill:
-            faceColor = None
-        else:
-            faceColor = self._facecolor
 
-        renderer.draw_arc(gc, faceColor, x, y, 2*w, 2*h, 0, 360)
+        renderer.draw_arc(gc, rgbFace, x, y, 2*w, 2*h, 0, 360)
     
     def get_window_extent(self):
         x  = self.transx.positions(self.xy[0])

@@ -27,6 +27,14 @@ class Artist:
         self.dpi = dpi
         self.bbox = bbox
         self._clipOn = True
+        self._alpha = 1.0
+        
+    def get_alpha(self):
+        """
+        Return the alpha value used for blending - not supported on
+        all backends
+        """
+        return self._alpha
 
     def get_clip_on(self):
         'Return whether artist uses clipping'
@@ -36,14 +44,7 @@ class Artist:
         'Set whether artist is clipped to bbox'        
         self._clipOn = b
 
-
-    def set_transform(self, transform):
-        """
-        Set the artist transform for self and all children
-        """
-        self.set_child_attr('transform', transform)
-        
-
+    
     def set_child_attr(self, attr, val):
         """
         Set attribute attr for self, and all child artists
@@ -51,6 +52,7 @@ class Artist:
         setattr(self, attr, val)
         for c in self.get_child_artists():
             c.set_child_attr(attr, val)
+
 
     def get_child_artists(self):
         'Return all artists contained in self'
@@ -79,6 +81,13 @@ class Artist:
     def _draw(self, renderer, *args, **kwargs):
         'Derived classes drawing method'
         raise NotImplementedError, 'Derived must override'
+
+    def set_alpha(self, alpha):
+        """
+        Set the alpha value used for blending - not supported on
+        all backends
+        """
+        self._alpha = alpha
 
     def set_lod(self, on):
         """

@@ -51,11 +51,20 @@ class Figure(Artist):
         self.axes.append(a)
         a.set_clip_on(False)
 
-    def clear(self):
+    def clf(self):
+        """
+        Clear the figure
+        """
         self.axes = []
         self._text = []
         self.draw()
 
+    def clear(self):
+        """
+        Clear the figure
+        """
+        self.clf()
+        
     def _draw(self, renderer, *args, **kwargs):
         """
         Render the figure using RendererGD instance renderer
@@ -65,12 +74,10 @@ class Figure(Artist):
         self._figurePatch.draw(renderer)
 
         # render the axes
-        for a in self.axes:
-            a.draw(renderer)
+        for a in self.axes: a.draw(renderer)
 
         # render the figure text
-        for t in self._text:
-            t.draw(renderer)
+        for t in self._text: t.draw(renderer)
         
 
     def get_axes(self):

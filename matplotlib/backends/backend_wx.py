@@ -13,14 +13,37 @@ from __future__ import division
 
  Copyright (C) Jeremy O'Donoghue & John Hunter, 2003-4
  
- License: This work is licensed under the PSF. A copy should be included
- with this source code, and is also available at
- http://www.python.org/psf/license.html
+ License: This work is licensed under a PSF compatible license. A copy
+ should be included with this source code.
 
 """
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.40  2004/02/16 18:05:01  jdh2358
+# fexed wx to work on windows and linux
+#
+# Revision 1.38  2004/02/16 03:50:25  jdh2358
+# fixed wx draw_poly bug
+#
+# Revision 1.37  2004/02/16 03:30:05  jdh2358
+# fixed wx backend
+#
+# Revision 1.35  2004/02/15 09:31:59  jodonoghue
+# Update backend_wx to account for API changes. Added select() and unselect() to GraphicsContextWx to enable fine control over which GC instances are selected into the bitmap. Issues remain with clipping and dotted line types.
+#
+# Revision 1.33  2004/02/10 21:36:01  jdh2358
+# added agg backend, changed facecolor to gcface
+#
+# Revision 1.32  2004/02/05 15:42:20  jdh2358
+# added paint backend
+#
+# Revision 1.31  2004/02/03 16:24:59  jdh2358
+# gtkgd ext mod and bugfixes
+#
+# Revision 1.30  2004/01/30 21:33:21  jdh2358
+# last changes for 0.50e
+#
 # Revision 1.28  2004/01/30 19:52:24  jdh2358
 # ported wx to new backend
 #
@@ -37,7 +60,8 @@ from __future__ import division
 # changed interactive interface
 #
 # Revision 1.19  2003/12/30 17:26:14  jodonoghue
-# Fixed bugs 866967 (ShowOn.set(1) not working in interactive mode) and 866969 (Dynamic update not possible with backend_wx)
+# Fixed bugs 866967 (ShowOn.set(1) not working in interactive mode) and
+# 866969 (Dynamic update not possible with backend_wx)
 #
 # Revision 1.18  2003/12/15 15:43:52  jdh2358
 # fixed install path problem
@@ -46,16 +70,25 @@ from __future__ import division
 # resyncing wx
 #
 # Revision 1.16  2003/12/02 23:54:07  jodonoghue
-# Fixed bug on wxGTK platform: assert self.Ok() in GraphicsContextWx.__init__() fails. This seems to be because the paltform does not allow call to Ok() within derived constructor.
+# Fixed bug on wxGTK platform: assert self.Ok() in
+# GraphicsContextWx.__init__() fails. This seems
+# to be because the paltform does not allow call
+# to Ok() within derived constructor.
 #
 # Revision 1.15  2003/12/02 15:28:20  jodonoghue
-# Implemented double buffered drawing. Implemented save to several file formats. Corrected initial figure placement bug on Linux. Corrected figure size bug on Windows. Corrected text attribute redraw bug on all platforms. Fixed mousewheel operation on Windows (subject to known bug behaviour). Fixed toolbar buttons causing multiple events on Windows.
+# Implemented double buffered drawing. Implemented save
+# to several file formats. Corrected initial figure
+# placement bug on Linux. Corrected figure size bug
+# on Windows. Corrected text attribute redraw bug on
+# all platforms. Fixed mousewheel operation on Windows
+# (subject to known bug behaviour). Fixed toolbar
+# buttons causing multiple events on Windows.
 #
 # Revision 1.13  2003/11/21 17:37:02  jodonoghue
 # Update to changed Gcf and FigureManager API
 #
 # Revision 1.12  2003/11/17 18:15:14  jodonoghue
-# Implemented backend changes for faceColor attribute in polygons. Fixed
+# Implemented backend changes for gcFace attribute in polygons. Fixed
 # figure size difference from GTK, fixed incorrectly sized figure under
 # Linux, modified toolbar to be exportable, modified mousewheel control
 # to work over buttons as for GTK. Started implementation of saving bitmaps
@@ -117,9 +150,11 @@ Examples which work on this release:
                          | Windows 2000    |  Linux            |
                          | wxPython 2.3.3  |  wxPython 2.4.2.4 |
  --------------------------------------------------------------|
- - arctest.py            |     OK          |     OK            |
+ - alignment_test.py     |     TBE         |     OK            |
+ - arctest.py            |     TBE         |     (3)           |
  - axes_demo.py          |     OK          |     OK            |
  - axes_props.py         |     OK          |     OK            |
+ - bar_stacked.py        |     TBE         |     OK            |
  - barchart_demo.py      |     OK          |     OK            |
  - color_demo.py         |     OK          |     OK            |
  - csd_demo.py           |     OK          |     OK            |
@@ -156,9 +191,10 @@ Examples which work on this release:
 
  (2) - Script uses GTK-specific features - cannot not run,
        but wxPython equivalent should be written.
+ (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.28 2004/01/30 19:52:24 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.40 2004/02/16 18:05:01 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -168,32 +204,10 @@ import sys, os, os.path, math, StringIO
 # traceback is performed, and pdb activated, for all uncaught exceptions in
 # this case
 _DEBUG = 5
+if _DEBUG < 5:
+    import traceback, pdb
 _DEBUG_lvls = {1 : 'Low ', 2 : 'Med ', 3 : 'High', 4 : 'Error' }
 
-
-
-def DEBUG_MSG(string, lvl=3, o=None):
-    if lvl >= _DEBUG:
-        cls = o.__class__
-        # jdh , the following line doesn't work right!!!
-        #print >>sys.stderr, "%s - %s in %s" % (_DEBUG_lvls[lvl], string, cls)
-        print lvl, _DEBUG, string, cls
-#def DEBUG_MSG(string, lvl=3, o=None):
-#    print string
-
-def debug_on_error(type, value, tb):
-    """Code due to Thomas Heller - published in Python Cookbook (O'Reilley)"""
-    if hasattr(sys, 'ps1') or not sys.stderr.isatty():
-        # Call standard exception hook
-        sys.__excepthook__(type, value, tb)
-    else:
-        import traceback, pdb
-        traceback.print_exception(type, value, tb)
-        print
-        #pdb.pm()  # jdh uncomment
-
-if _DEBUG < 5:
-    sys.excepthook = debug_on_error
 
 try:
     from wxPython.wx import *
@@ -201,11 +215,41 @@ except:
     print >>sys.stderr, "Matplotlib backend_wx requires wxPython be installed"
     sys.exit()    
 
+wxapp = wxPySimpleApp()
+wxapp.SetExitOnFrameDelete(False)
+wxInitAllImageHandlers()
+
+def DEBUG_MSG(string, lvl=3, o=None):
+    if lvl >= _DEBUG:
+        cls = o.__class__
+        # Jeremy, often times the commented line won't print but the
+        # one below does.  I think WX is redefining stderr, damned
+        # beast
+        #print >>sys.stderr, "%s- %s in %s" % (_DEBUG_lvls[lvl], string, cls)
+        print "%s- %s in %s" % (_DEBUG_lvls[lvl], string, cls)
+
+def debug_on_error(type, value, tb):
+    """Code due to Thomas Heller - published in Python Cookbook (O'Reilley)"""
+    traceback.print_exc(type, value, tb)
+    print
+    pdb.pm()  # jdh uncomment        
+
+class fake_stderr:
+    """Wx does strange things with stderr, as it makes the assumption that there
+    is probably no console. This redirects stderr to the console, since we know
+    that there is one!"""
+    def write(self, msg):
+        print "Stderr: %s\n\r" % msg
+
+#if _DEBUG < 5:
+#    sys.excepthook = debug_on_error
+#    WxLogger = wxLogStderr()
+#    sys.stderr = fake_stderr
 
 
 import matplotlib
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureCanvasBase, FigureManagerBase, error_msg, arg_to_rgb
+     FigureCanvasBase, FigureManagerBase, error_msg
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import Artist
 from matplotlib.figure import Figure
@@ -213,16 +257,10 @@ from matplotlib.text import _process_text_args, Text
 from matplotlib.transforms import Transform, Bound1D, Bound2D
 from matplotlib import get_data_path
 
-# enable ps save from WX backend
-from backend_ps import FigureCanvasPS
-
-wxapp = wxPySimpleApp(0)
-wxapp.SetExitOnFrameDelete(False)
-wxInitAllImageHandlers()
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
-SCREENDPI = 75
+PIXELS_PER_INCH = 75
 
 def error_msg_wx(msg, parent=None):
     """
@@ -278,16 +316,16 @@ class RendererWx(RendererBase):
                   'courier'    : wxMODERN }
 
     
-    def __init__(self, bitmap):
+    def __init__(self, bitmap, dpi):
         """
         Initialise a wxWindows renderer instance.
         """
-
         DEBUG_MSG("__init__()", 1, self)
         self.width  = bitmap.GetWidth()
         self.height = bitmap.GetHeight()
         self.bitmap = bitmap
         self.fontd = {}
+        self.dpi = dpi
         #self.gc = None
 
     def compute_text_offsets(self, t, gc=None):
@@ -326,92 +364,103 @@ class RendererWx(RendererBase):
 
         return (offsetx, offsety)
     
-    def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0.
-        If faceColor is present, fill the figure in this colour, otherwise 
+        If rgbFace is present, fill the figure in this colour, otherwise 
         it is not filled.
         """
+        gc.select()
         assert gc.Ok(), "wxMemoryDC not OK to use"
         # wxPython requires upper left corner of bounding rectange for ellipse
         # Theoretically you don't need the int() below, but it seems to make 
         # rounding of arc centre point more accurate in screen co-ordinates
         ulX = x - int(width/2)
         ulY = self.height - int(y + (height/2))
-        if faceColor is not None:
-            r,g,b = self._colour_to_rgb(faceColor)
+        if rgbFace is not None:
+            r,g,b = self._to_wx_rgb(rgbFace)
             new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
             gc.SetBrush(new_brush)
         else:
             gc.SetBrush(wxTRANSPARENT_BRUSH)
         gc.DrawEllipticArc(int(ulX), int(ulY), int(width)+1, int(height)+1,
                            int(angle1), int(angle2))
+        gc.unselect()
     
     def draw_line(self, gc, x1, y1, x2, y2):
         """
         Draw a single line from x1,y1 to x2,y2
         """
         DEBUG_MSG("draw_line()", 1, self)
+        gc.select()
         gc.DrawLine(int(x1), self.height - int(y1),
                     int(x2), self.height - int(y2))
+        gc.unselect()
     
     def draw_lines(self, gc, x, y):
         """
         x and y are equal length arrays, draw lines connecting each
         point in x, y
         """
+        gc.select()
         assert gc.Ok(), "wxMemoryDC not OK to use"
         assert len(x) == len(y), "draw_lines() x and y must be of equal length"
         gc.DrawLines([wxPoint(int(x[i]), self.height - int(y[i])) for i in range(len(x))])
+        gc.unselect()
     
-    def draw_polygon(self, gc, faceColor, points):
+    def draw_polygon(self, gc, rgbFace, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
         """  
+        gc.select()
         assert gc.Ok(), "wxMemoryDC not OK to use"
         points = [(int(x), self.height - int(y)) for x,y in points]
-        if faceColor is not None:
-            r,g,b = self._colour_to_rgb(faceColor)
+        if rgbFace is not None:
+            r,g,b = self._to_wx_rgb(rgbFace)
             new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
             gc.SetBrush(new_brush)
         else:
             gc.SetBrush(wxTRANSPARENT_BRUSH)
         gc.DrawPolygon(points)
+        gc.unselect()
 
-    def draw_rectangle(self, gc, faceColor, x, y, width, height):
+    def draw_rectangle(self, gc, rgbFace, x, y, width, height):
         """
         Draw a rectangle at lower left x,y with width and height
         If filled=True, fill the rectangle with the gc foreground
         gc is a GraphicsContext instance
         """
         # wxPython uses rectangle from TOP left!
+        gc.select()
         assert gc.Ok(), "wxMemoryDC not OK to use"
-        if faceColor is not None:
-            r,g,b = self._colour_to_rgb(faceColor)
+        if rgbFace is not None:
+            r,g,b = self._to_wx_rgb(rgbFace)
             new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
             gc.SetBrush(new_brush)
         else:
             gc.SetBrush(wxTRANSPARENT_BRUSH)
         gc.DrawRectangle(int(x), self.height - int(height + y),
 		                 int(math.ceil(width)), int(math.ceil(height)))
+        gc.unselect()
 
     def draw_point(self, gc, x, y):
         """
         Draw a single point at x,y
         """
+        gc.select()        
         assert gc.Ok(), "wxMemoryDC not OK to use"
         gc.DrawPoint(int(x), self.height - int(y))
-
+        gc.unselect()
 
     def draw_text(self, gc, x, y, t):
         """
         Render the matplotlib.text.Text instance
         None)
         """
-
         DEBUG_MSG("draw_text()", 1, self)
+        gc.select()
         if t.get_text()=='': return
 
         font = self.get_wx_font(t)
@@ -431,6 +480,7 @@ class RendererWx(RendererBase):
             gc.DrawRotatedText(t.get_text(), xox, self.height-yoy, 90)
         else:
             gc.DrawText(t.get_text(), xox, self.height-yoy)
+        gc.unselect()
 
     def new_gc(self):
         """
@@ -438,7 +488,9 @@ class RendererWx(RendererBase):
         """
         DEBUG_MSG('new_gc()', 2, self)
         self.gc = GraphicsContextWx(self.bitmap, self)
+        self.gc.select()
         assert self.gc.Ok(), "wxMemoryDC not OK to use"
+        self.gc.unselect()
         return self.gc
         
     def get_gc(self):
@@ -459,14 +511,21 @@ class RendererWx(RendererBase):
         x, y = t.get_xy_display()
         font = self.get_wx_font(t)
         if gc is None: gc = self.new_gc()
+        gc.select()
         w, h = gc.GetTextExtent(t.get_text())
-
+        w = self.points_to_pixels(w)
+        h = self.points_to_pixels(h)
+        
 
         ox, oy = self.compute_text_offsets(t, gc)
+        ox = self.points_to_pixels(ox)
+        oy = self.points_to_pixels(oy)
+
         l, b = x + ox, y + oy - h
         if t.get_rotation() == 'vertical':
             b = b + h
             w, h = h, w
+        gc.unselect()
         return Bound2D(l,b,w,h)
 
     def get_wx_font(self, t):
@@ -491,7 +550,7 @@ class RendererWx(RendererBase):
 
         # Font colour is determined by the active wxPen
         # TODO: It may be wise to cache font information
-        scale = int(math.ceil(t.dpi.get() / SCREENDPI))
+        scale = int(math.ceil(t.dpi.get() / PIXELS_PER_INCH))
         DEBUG_MSG('get_wx_font(): font:%s size:%d text:%s' %
                   (t.get_fontname(), t.get_fontsize()*scale, t.get_text()),
                   1, self) 
@@ -508,12 +567,20 @@ class RendererWx(RendererBase):
 
         return font
     
-    def _colour_to_rgb(self, colour):
+    def _to_wx_rgb(self, rgb):
         """Takes a colour value and returns a tuple (r,g,b) suitable
         for instantiating a wxColour."""
-        r, g, b = arg_to_rgb(colour)
+        r, g, b = rgb
         return (int(r * 255), int(g * 255), int(b * 255))
 
+
+
+    def points_to_pixels(self, points):
+        """
+        convert point measures to pixes using dpi and the pixels per
+        inch of the display
+        """
+        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
 
 class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
     """
@@ -537,10 +604,10 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
                'miter':     wxJOIN_MITER,
                'round':     wxJOIN_ROUND }
 			   
-    _dashd = { 'solid':     wxSOLID,
-               'dashed':    wxSHORT_DASH,
-               'dashdot':   wxDOT_DASH,
-               'dotted':    wxDOT }
+    _dashd_wx = { 'solid':     wxSOLID,
+                  'dashed':    wxSHORT_DASH,
+                  'dashdot':   wxDOT_DASH,
+                  'dotted':    wxDOT }
     _lastWxDC = None
     
     def __init__(self, bitmap, renderer):
@@ -559,14 +626,34 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         self._style = wxSOLID
         self.renderer = renderer    
         GraphicsContextWx._lastWxDC = self
+
+    def select(self):
+        """
+        Select the current bitmap into this wxDC instance
+        """
+        pass
+        #self.SelectObject(self.bitmap)
+        #self.IsSelected = True
+
+    def unselect(self):
+        """
+        Select a Null bitmasp into this wxDC instance
+        """
+        pass
+        #self.SelectObject(wxNullBitmap)
+        #self.IsSelected = False
+
     def set_clip_rectangle(self, rect):
         """
         Destroys previous clipping region and defines a new one.
         """
         DEBUG_MSG("set_clip_rectangle()", 1, self)
+        #print 'set clip', rect
+        self.select()
         l,b,w,h = rect
         self.SetClippingRegion(int(l), self.renderer.height - int(b+h),
                                int(w), int(h))
+        self.unselect()
 
     def set_foreground(self, fg):
         """
@@ -580,13 +667,16 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         # filled, the renderer will set the brush to be transparent
         # Same goes for text foreground...
         DEBUG_MSG("set_foreground()", 1, self)
+        self.select()
         GraphicsContextBase.set_foreground(self, fg)
+
         pen = self.GetPen()
         pen.SetColour(self.get_wxcolour())
         self.SetPen(pen)
         brush = wxBrush(self.get_wxcolour(), wxSOLID)
         self.SetBrush(brush)
         self.SetTextForeground(self.get_wxcolour())
+        self.unselect()
 
     def set_graylevel(self, frac):
         """
@@ -595,51 +685,63 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         and 1.  In the latter case, grayscale is used.
         """
         DEBUG_MSG("set_graylevel()", 1, self)
+        self.select()
         GraphicsContextBase.set_graylevel(self, frac)
         pen = self.GetPen()
         pen.SetColour(self.get_wxcolour())
         self.SetPen(pen)
         brush = wxBrush(self.get_wxcolour(), wxSOLID)
         self.SetBrush(brush)
+        self.unselect()
 
     def set_linewidth(self, w):
         """
         Set the line width.
         """
         DEBUG_MSG("set_linewidth()", 1, self)
+        self.select()
         if w>0 and w<1: w = 1
         GraphicsContextBase.set_linewidth(self, w)
         pen = self.GetPen()
-        pen.SetWidth(self._linewidth)
+        lw = int(self.renderer.points_to_pixels(self._linewidth))
+        if lw==0: lw = 1
+        pen.SetWidth(lw)
         self.SetPen(pen)
+        self.unselect()
        
     def set_capstyle(self, cs):
         """
         Set the capstyle as a string in ('butt', 'round', 'projecting')
         """
         DEBUG_MSG("set_capstyle()", 1, self)
+        self.select()
         GraphicsContextBase.set_capstyle(self, cs)
         pen = self.GetPen()
         pen.SetCap(GraphicsContextWx._capd[self._capstyle])
         self.SetPen(pen)
+        self.unselect()
         
     def set_joinstyle(self, js):
         """
         Set the join style to be one of ('miter', 'round', 'bevel')
         """
         DEBUG_MSG("set_joinstyle()", 1, self)
+        self.select()
         GraphicsContextBase.set_joinstyle(self, js)
         pen = self.GetPen()
         pen.SetJoin(GraphicsContextWx._joind[self._joinstyle])
         self.SetPen(pen)
+        self.unselect()
 
     def set_linestyle(self, ls):
         """
         Set the line style to be one of 
         """
+        DEBUG_MSG("set_linestyle()", 1, self)
+        self.select()
         GraphicsContextBase.set_linestyle(self, ls)
         try:
-            self._style = GraphicsContextWx._dashd[ls]
+            self._style = GraphicsContextWx._dashd_wx[ls]
         except KeyError:
             self._style = wxLONG_DASH # Style not used elsewhere...
         
@@ -650,9 +752,11 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         pen = self.GetPen()
         pen.SetStyle(self._style)
         self.SetPen(pen)
+        self.unselect()
         
     def get_wxcolour(self):
         """return a wxColour from RGB format"""
+        DEBUG_MSG("get_wx_color()", 1, self)
         r, g, b = self.get_rgb()
         r *= 255
         g *= 255
@@ -725,22 +829,27 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         previously defined renderer if none is specified.
         """
         DEBUG_MSG("draw()", 1, self)
-        renderer = RendererWx(self.bitmap)
+        renderer = RendererWx(self.bitmap, self.figure.dpi)
         self.figure.draw(renderer)
-
+        
+        
     def gui_repaint(self):
         """
         Performs update of the displayed image on the GUI canvas
         
         MUST NOT be called during a Paint event
         """
+        DEBUG_MSG("gui_repaint()", 1, self)
         drawDC=wxClientDC(self)
         drawDC.BeginDrawing()
         drawDC.Clear()
         drawDC.DrawBitmap(self.bitmap, 0, 0)
         drawDC.EndDrawing()        
         
-    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w'):
+    def print_figure(self, filename, dpi=150,
+                     facecolor='w', edgecolor='w',
+                     orientation='portrait'):
+
         """
         Render the figure to hardcopy
         """
@@ -750,6 +859,10 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         root, ext = os.path.splitext(filename)
 
         if ext.find('ps')>=0:
+            # enable ps save from WX backend only import this if we
+            # need it since it parse afm files on import
+            from backend_ps import FigureCanvasPS
+
             DEBUG_MSG("print_figure() saving PS", 1, self)
             origDPI = self.figure.dpi.get()
             ps = self.switch_backends(FigureCanvasPS)
@@ -770,7 +883,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         origRenderer = self.figure.renderer
         origBitmap   = self.bitmap
 		
-        dpi = 72.0/SCREENDPI*dpi
+        dpi = 72.0/PIXELS_PER_INCH*dpi
         self.figure.dpi.set(dpi)        
         width = int(self.figure.figsize[0]*dpi)
         height = int(self.figure.figsize[1]*dpi)
@@ -782,7 +895,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         # Following performs the same function as realize(), but without
         # setting GUI attributes - so GUI draw() will render correctly
         self.bitmap = wxEmptyBitmap(width, height)
-        renderer = RendererWx(self.bitmap)
+        renderer = RendererWx(self.bitmap, self.figure.dpi)
 
         gc = renderer.new_gc()
         for a in self.figure.axes: a.resize()
@@ -838,6 +951,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         h = int(math.ceil(self.figure.bbox.y.interval()))
 
         memDC = self.figure.renderer.new_gc()
+        memDC.select()
         drawDC=wxPaintDC(self)
         
         drawDC.BeginDrawing()
@@ -846,6 +960,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         #drawDC.DrawBitmap(self.bitmap, 0, 0)
         drawDC.EndDrawing() 
         #self.bitmap.SaveFile('tmp.bmp', wxBITMAP_TYPE_BMP)
+        memDC.unselect()
         evt.Skip()
         
     def _onSize(self, evt):
@@ -914,11 +1029,12 @@ def draw_if_interactive():
     This should be overriden in a windowing environment if drawing
     should be done in interactive python mode
     """
+    DEBUG_MSG("draw_if_interactive()", 1, None)
     if matplotlib.is_interactive():
         figManager = Gcf.get_active()
         if figManager is not None:
             figManager.canvas.draw()
-
+            figManager.canvas.gui_repaint()            
 def show():
     """
     Current implementation assumes that matplotlib is executed in a PyCrust
@@ -931,6 +1047,7 @@ def show():
     into the backend at this point. If there is a need I will look
     into this in a later release.
     """
+
     DEBUG_MSG("show()", 3, None)
     for figwin in Gcf.get_all_fig_managers():
         figwin.frame.Show()
@@ -938,23 +1055,26 @@ def show():
         figwin.canvas.draw()
     if not matplotlib.is_interactive(): wxapp.MainLoop()
 
-def new_figure_manager(num, figsize, dpi):
+def new_figure_manager(num, *args):
     """
     Create a new figure manager instance
     """
+    # in order to expose the Figure constructor to the matlab
+    # interface we need to create the figure here
     DEBUG_MSG("new_figure_manager()", 3, None)
-    frame = FigureFrameWx(figsize, dpi, num)
+    fig = Figure(*args)
+    frame = FigureFrameWx(num, fig)
     figmgr = frame.get_figure_manager()
     if matplotlib.is_interactive():
         figmgr.canvas.realize()
         figmgr.frame.Show() 
+
     return figmgr
 
 class FigureFrameWx(wxFrame):
-    def __init__(self, figsize, dpi, num):
+    def __init__(self, num, fig):
         # On non-Windows platform, explicitly set the position - fix
         # positioning bug on some Linux platforms
-
         if wxPlatform == '__WXMSW__':
             pos = wxDefaultPosition
         else:
@@ -964,8 +1084,8 @@ class FigureFrameWx(wxFrame):
         DEBUG_MSG("__init__()", 1, self)
         self.num = num
 
-        figure = Figure(figsize, dpi)
-        self.canvas = FigureCanvasWx(self, -1, figure)
+
+        self.canvas = FigureCanvasWx(self, -1, fig)
         self.SetStatusBar(StatusBarWx(self))
         self.sizer = wxBoxSizer(wxVERTICAL)
         self.sizer.Add(self.canvas, 1, wxTOP | wxLEFT | wxEXPAND)
@@ -984,7 +1104,7 @@ class FigureFrameWx(wxFrame):
         # By adding toolbar in sizer, we are able to put it at the bottom
         # of the frame - so appearance is closer to GTK version
         self.figmgr = FigureManagerWx(self.canvas, num, self)
-        #self.fig.draw(RendererWx(self.fig))
+
         # Event handlers
         EVT_CLOSE(self, self._onClose)
         
@@ -993,6 +1113,7 @@ class FigureFrameWx(wxFrame):
         return self.figmgr
         
     def _onClose(self, evt):
+        DEBUG_MSG("onClose()", 1, self)
         Gcf.destroy(self.num)
         #self.Destroy()
         
@@ -1034,6 +1155,7 @@ class FigureManagerWx(FigureManagerBase):
         FigureManagerBase.set_current_axes(self, a)
         
     def destroy(self, *args):
+        DEBUG_MSG("destroy()", 1, self)
         self.frame.Destroy()
 
 # Identifiers for toolbar controls - images_wx contains bitmaps for the images
@@ -1065,6 +1187,7 @@ def _load_bitmap(filename):
     
     Returns a wxBitmap object
     """
+
     basedir = get_data_path()
 
     bmpFilename = os.path.normpath(os.path.join(basedir, filename))
@@ -1081,6 +1204,7 @@ class MenuButtonWx(wxButton):
     in the toolbar, and managing this as though it were a menu.
     """
     def __init__(self, parent):
+
         wxButton.__init__(self, parent, _NTB_AXISMENU_BUTTON, "Axes:        ",
                           style=wxBU_EXACTFIT)
         self._toolbar = parent

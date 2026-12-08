@@ -13,11 +13,12 @@ from Numeric import Float, alltrue, arange, array, logical_and,\
 
 from artist import Artist
 from cbook import True, False
+from colors import colorConverter
 from transforms import Bound2D, Transform
 
 lineStyles = {'-':1, '--':1, '-.':1, ':':1}
 lineMarkers =    {'.':1, ',':1, 'o':1, '^':1,
-                  'v':1, '<':1, '>':1, 's':1, '+':1}
+                  'v':1, '<':1, '>':1, 's':1, '+':1, 'x':1}
 
 class Line2D(Artist):
 
@@ -80,6 +81,7 @@ class Line2D(Artist):
             '>'  : self._draw_triangle_right, 
             's'  : self._draw_square,
             '+'  : self._draw_plus,
+            'x'  : self._draw_x,
             None : self._draw_nothing
             }
 
@@ -168,6 +170,7 @@ class Line2D(Artist):
         gc.set_foreground(self._color)
         gc.set_antialiased(self._antialiased)
         gc.set_linewidth(self._linewidth)
+        gc.set_alpha(self._alpha)
         if self.get_clip_on():
             gc.set_clip_rectangle(self.bbox.get_bounds())
         self._lineFunc(renderer, gc, xt, yt)
@@ -319,63 +322,79 @@ class Line2D(Artist):
 
 
     def _draw_circle(self, renderer, gc, xt, yt):
-        w = h = self._markersize*self.dpi.get()/72.0
+        w = h = renderer.points_to_pixels(self._markersize)
+
+
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):
-            renderer.draw_arc(gc, self._markerfacecolor,
+            renderer.draw_arc(gc, rgbFace,
                               x, y, w, h, 0.0, 360.0)
 
     def _draw_triangle_up(self, renderer, gc, xt, yt):
-        offset = 0.5*self._markersize*self.dpi.get()/72.0
         
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):
             verts = ( (x, y+offset),
                       (x-offset, y-offset),
                       (x+offset, y-offset) )
-            renderer.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, rgbFace, verts)
 
 
     def _draw_triangle_down(self, renderer, gc, xt, yt):
-        offset = 0.5*self._markersize*self.dpi.get()/72.0
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):            
             verts = ( (x-offset, y+offset),
                       (x+offset, y+offset),
                       (x, y-offset))
-            renderer.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_triangle_left(self, renderer, gc, xt, yt):
-        offset = 0.5*self._markersize*self.dpi.get()/72.0
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):            
             verts = ( (x-offset, y),
                       (x+offset, y-offset),
                       (x+offset, y+offset))
-            renderer.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, rgbFace, verts)
 
 
     def _draw_triangle_right(self, renderer, gc, xt, yt):
-        offset = 0.5*self._markersize*self.dpi.get()/72.0        
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):            
             verts = ( (x+offset, y),
                       (x-offset, y-offset),
                       (x-offset, y+offset))
-            renderer.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, rgbFace, verts)
 
             
 
     def _draw_square(self, renderer, gc, xt, yt):
-        side = self.dpi.get()/72.0*self._markersize
+        side = renderer.points_to_pixels(self._markersize)
         offset = side*0.5
+        rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):            
             renderer.draw_rectangle(
-                gc, self._markerfacecolor,
+                gc, rgbFace,
                 x-offset, y-offset, side, side) 
 
     def _draw_plus(self, renderer, gc, xt, yt):
-        offset = self._markersize*self.dpi.get()/72.0
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
         # todo: unify marker size args; use default vals for line
         # sytles in dict?
         for (x,y) in zip(xt, yt):
             renderer.draw_line(gc, x-offset, y, x+offset, y)
             renderer.draw_line(gc, x, y-offset, x, y+offset)
+
+    def _draw_x(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        # todo: unify marker size args; use default vals for line
+        # sytles in dict?
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x-offset, y-offset, x+offset, y+offset)
+            renderer.draw_line(gc, x-offset, y+offset, x+offset, y-offset)
 
     def copy_properties(self, line):
 
@@ -391,3 +410,8 @@ class Line2D(Artist):
         self._lineFunc = line._lineStyles[line._linestyle]
         self._markerFunc = line._markers[line._marker]
         self._useDataClipping = line._useDataClipping
+
+    def _get_rgb_face(self):
+        if self._markerfacecolor is None: rgbFace = None
+        else: rgbFace = colorConverter.to_rgb(self._markerfacecolor)
+        return rgbFace

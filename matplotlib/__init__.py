@@ -10,7 +10,11 @@ Plotting commands
   axes     - Create a new axes
   axis     - Set or return the current axis limits
   bar      - make a bar chart
+  cla      - clear current axes
+  clf      - clear a figure window
   close    - close a figure window
+  cohere   - make a plot of coherence
+  csd      - make a plot of cross spectral density
   errorbar - make an errorbar graph
   figure   - create or change active figure
   gca      - return the current axes
@@ -18,12 +22,14 @@ Plotting commands
   get      - get a handle graphics property
   hist     - make a histogram
   loglog   - a log log plot
+  pcolor   - make a pseudocolor plot
   plot     - make a line plot
+  psd      - make a plot of power spectral density
   savefig  - save the current figure
   scatter  - make a scatter plot
+  set      - set a handle graphics property
   semilogx - log x axis
   semilogy - log y axis
-  set      - set a handle graphics property
   show     - show the figures
   subplot  - make a subplot (numrows, numcols, axesnum)
   text     - add some text at location x,y to the current axes
@@ -119,7 +125,8 @@ if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
             _backend = s[2:].strip()
             break
 
-_knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1, 'WX':1,}
+_knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1,
+                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1}
 
 def use(arg):
     """

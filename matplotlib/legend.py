@@ -28,7 +28,7 @@ from artist import Artist
 from cbook import enumerate, True, False, is_string_like
 from lines import Line2D
 from mlab import linspace
-from patches import Rectangle, bbox_artist
+from patches import Patch, Rectangle, bbox_artist
 from text import Text
 from transforms import Bound1D, Transform, bound2d_all, \
      transform_bound2d, inverse_transform_bound2d
@@ -116,13 +116,16 @@ class Legend(Artist):
             transy = self.transy,
             )
 
+        self._drawFrame = True
+        
     def _approx_text_height(self):
         return self.FONTSIZE/72.0*self.dpi.get()/self.bbox.y.interval()
 
             
     def _draw(self, renderer):
         self._update_positions(renderer)
-        self._patch.draw(renderer)
+        if self._drawFrame:
+            self._patch.draw(renderer)
         for h in self._handles: h.draw(renderer)
         for t in self._texts:
             if 0: bbox_artist(t, renderer)
@@ -164,7 +167,26 @@ class Legend(Artist):
                     
         return ret
 
+    def draw_frame(self, b):
+        'b is a boolean.  Set draw frame to b'
+        self._drawFrame = b
 
+    def get_frame(self):
+        'return the Rectangle instance used to frame the legend'
+        return self._patch
+
+    def get_lines(self):
+        'return a list of lines.Line2D instances in the legend'
+        return [h for h in self._handles if isinstance(h, Line2D)]  
+
+    def get_patches(self):
+        'return a list of patch instances in the legend'
+        return [h for h in self._handles if isinstance(h, Patch)]  
+
+    def get_texts(self):
+        'return a list of text.Text instance in the legend'
+        return self._texts
+    
     def _get_texts(self, labels, left, upper):
 
         # height in axes coords

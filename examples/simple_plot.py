@@ -1,15 +1,13 @@
 from matplotlib.matlab import *
 
-t = arange(0.0, 1.0, 0.002)
+figure(1)
+t = arange(0.0, 1.0, 0.02)
 s = sin(2*2*pi*t)
-l = plot(t, s)
+plot(t, s, 'x')
 
 xlabel('time (s)')
 ylabel('voltage (mV)')
-t = title('About as simple as it gets, folks')
-
-
-#grid(True)
-#set(gca(), 'xticks', (0,.2,.7))
-#savefig('test2')
+title('About as simple as it gets, folks')
+grid(True)
+#savefig('simple_plot', dpi=300)
 show()

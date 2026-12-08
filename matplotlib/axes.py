@@ -10,14 +10,14 @@ import mlab
 from artist import Artist
 from axis import XTick, YTick, XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, True, False
-from colormap import ColormapJet
+from colors import ColormapJet
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
 from mlab import meshgrid
 from patches import Rectangle, Circle
+from table import Table
 from text import Text, _process_text_args
 from transforms import Bound2D, Transform
-
 
 
 def _process_plot_format(fmt):
@@ -200,33 +200,35 @@ class Axes(Artist):
 
         self._position = position
         self.figure = fig
-        self.xaxis = XAxis(self)
-        self.yaxis = YAxis(self)
         # these next two calls must be made immediately after both
         # axis are built since they are tightly coupled
+        self._axisbg = axisbg
+
+
+        self.cla()
+
+
+    def cla(self):
+        """
+        Clear the current axes        
+        """
+        self.xaxis = XAxis(self)
+        self.yaxis = YAxis(self)
         self.xaxis.build_artists()
         self.yaxis.build_artists()
         self.resize()  # compute bounding box
 
+        self._get_lines = _process_plot_var_args(
+            self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData)
 
-        self._axisbg = axisbg
         self._gridOn = False
         self._lines = []
         self._patches = []
         self._text = []     # text in axis coords
-
-
-
+        self._tables = []
+        self._legend = None
 
         self.grid(self._gridOn)
-
-
-        self._get_lines = _process_plot_var_args(
-            self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData)
-
-
-
-
         self._title =  Text(
             self.dpi, 
             self.bbox, 
@@ -247,7 +249,8 @@ class Axes(Artist):
             )
         self._axesPatch.set_clip_on(False)
         self.axison = True
-        
+
+
     def _pass_func(self, *args, **kwargs):
         pass
     
@@ -259,7 +262,13 @@ class Axes(Artist):
 
     def add_patch(self, patch):
         "Add a line to the list of plot lines"
-        pass
+        self._patches.append(patch)
+
+    def add_table(self, tab):
+        "Add a table instance to the list of axes tables"
+        self._tables.append(tab)
+
+    
 
 
     def bar(self, left, height, width=0.8, bottom=0,
@@ -302,7 +311,7 @@ class Axes(Artist):
         # if color looks like a color string, and RGB tuple or a
         # scalar, then repeat it by len(x)
         if (is_string_like(color) or
-            (iterable(color) and len(color)==3 and len(x)!=3) or
+            (iterable(color) and len(color)==3 and len(left)!=3) or
             not iterable(color)):
             color = [color]*len(left)
 
@@ -361,23 +370,7 @@ class Axes(Artist):
 
 
     def clear(self):
-        # TODO: figure out what you want clear to do in relation to axes
-        self._lines = []
-        self._patches = []
-
-        xlabel = self.xaxis.get_label()
-        xlabel.set_text('')
-
-        ylabel = self.yaxis.get_label()
-        ylabel.set_text('')
-
-        self._title.set_text('')
-        
-        for tick in self.xaxis.get_ticks():
-            tick.label.set_text('')
-            
-        for tick in self.yaxis.get_ticks():
-            tick.label.set_text('')
+        self.cla()
         
     def cohere(self, x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
                window=mlab.window_hanning, noverlap=0):
@@ -453,26 +446,6 @@ class Axes(Artist):
 
         return pxy, freqs
 
-    def convert_text(self, func):
-        """
-        Convert all text instances using func.  Used for converting
-        between backends
-        """
-        self._text = [func(t) for t in self._text]
-        self._title = func(self._title)
-        self.xaxis._label = func(self.xaxis._label)
-        self.yaxis._label = func(self.yaxis._label)
-
-        if hasattr(self, '_legend'):
-            self._legend._texts = [func(t) for t in self._legend._texts]
-            
-        for tick in self.xaxis.get_ticks():
-            tick.label = func(tick.label)
-
-        for tick in self.yaxis.get_ticks():
-            tick.label = func(tick.label)
-
-
         
     def _draw(self, renderer, *args, **kwargs):
         "Draw everything (plot lines, axes, labels)"
@@ -486,7 +459,6 @@ class Axes(Artist):
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
-
         for p in self._patches:
             p.draw(renderer)
 
@@ -499,9 +471,11 @@ class Axes(Artist):
         self._title.draw(renderer)
 
         # optional artists
-        if hasattr(self, '_legend'):
+        if self._legend is not None:
             self._legend.draw(renderer)
 
+        for table in self._tables:
+            table.draw(renderer)
 
     def errorbar(self, x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         """
@@ -617,10 +591,14 @@ class Axes(Artist):
         artists.extend(self._lines)
         artists.extend(self._patches)
         artists.extend(self._text)
-        if hasattr(self, '_legend'):
+        if self._legend is not None:
             artists.append(self._legend)
         return artists
     
+
+    def get_legend(self):
+        'Return the Legend instance, or None if no legend is defined'
+        return self._legend
 
     def get_lines(self):
         return self._lines
@@ -784,8 +762,6 @@ class Axes(Artist):
           'upper center' : 9,
           'center'       : 10,
 
-        Return value is a sequence of text, line instances that make
-        up the legend
         """
 
         loc = 1
@@ -1189,8 +1165,105 @@ class Axes(Artist):
         
     def set_yticks(self, ticks):
         "Set the y ticks with list of ticks"
-        self.yaxis.set_ticks(ticks)
+        return self.yaxis.set_ticks(ticks)
 
+    def table(self,                   
+        cellText=None, cellColours=None,
+        cellLoc='right', colWidths=None,
+        rowLabels=None, rowColours=None, rowLoc='left',
+        colLabels=None, colColours=None, colLoc='center',
+        loc='bottom', bbox=None):
+        """
+        Create a table and add it to the axes.  Returns a table
+        instance.  For finer grained control over tables, use the
+        Table class and add it to the axes with add_table.
+
+        Thanks to John Gill for providing the class and table.
+        """
+
+        # Check we have some cellText
+        if cellText is None:
+            # assume just colours are needed
+            rows = len(cellColours)
+            cols = len(cellColours[0])
+            cellText = [[''] * rows] * cols
+
+        rows = len(cellText)
+        cols = len(cellText[0])
+        for row in cellText:
+            assert len(row) == cols
+
+        if cellColours is not None:
+            assert len(cellColours) == rows
+            for row in cellColours:
+                assert len(row) == cols
+        else:
+            cellColours = ['w' * cols] * rows
+
+        # Set colwidths if not given
+        if colWidths is None:
+            colWidths = [1.0/cols] * cols
+
+        # Check row and column labels
+        rowLabelWidth = 0
+        if rowLabels is None:
+            if rowColours is not None:
+                rowLabels = [''] * cols
+                rowLabelWidth = colWidths[0]
+        elif rowColours is None:
+            rowColours = 'w' * rows
+
+        if rowLabels is not None:
+            assert len(rowLabels) == rows
+
+        offset = 0
+        if colLabels is None:
+            if colColours is not None:
+                colLabels = [''] * rows
+                offset = 1
+        elif colColours is None:
+            colColours = 'w' * cols
+            offset = 1
+
+        if rowLabels is not None:
+            assert len(rowLabels) == rows
+
+        # Set up cell colours if not given
+        if cellColours is None:
+            cellColours = ['w' * cols] * rows
+
+        # Now create the table
+        table = Table(self, loc, bbox)
+        height = table._approx_text_height()
+
+        # Add the cells
+        for row in xrange(rows):
+            for col in xrange(cols):
+                table.add_cell(row+offset, col,
+                               width=colWidths[col], height=height,
+                               text=cellText[row][col],
+                               facecolor=cellColours[row][col],
+                               loc=cellLoc)
+        # Do column labels
+        if colLabels is not None:
+            for col in xrange(cols):
+                table.add_cell(0, col,
+                               width=colWidths[col], height=height,
+                               text=colLabels[col], facecolor=colColours[col],
+                               loc=colLoc)
+
+        # Do row labels
+        if rowLabels is not None:
+            for row in xrange(rows):
+                table.add_cell(row+offset, -1,
+                               width=rowLabelWidth, height=height,
+                               text=rowLabels[row], facecolor=rowColours[row],
+                               loc=rowLoc)
+            if rowLabelWidth == 0:
+                table.auto_set_column_width(-1)
+
+        self.add_table(table)
+        return table
 
     
     def text(self, x, y, text, fontdict=None, **kwargs):

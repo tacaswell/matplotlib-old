@@ -1,5 +1,7 @@
-from __future__ import print_function
-from matplotlib import rcParams, rcdefaults, use
+from __future__ import (absolute_import, division, print_function,
+                        unicode_literals)
+
+import six
 
 import difflib
 import os
@@ -37,7 +39,7 @@ def setup():
                 "Could not set locale to English/United States. "
                 "Some date-related tests may fail")
 
-    use('Agg', warn=False) # use Agg backend for these tests
+    use('Agg', warn=False)  # use Agg backend for these tests
 
     # These settings *must* be hardcoded for running the comparison
     # tests and are not necessarily the default values as specified in
@@ -55,9 +57,11 @@ def setup():
 
 
 def assert_str_equal(reference_str, test_str,
-                     format_str='String {str1} and {str2} do not match:\n{differences}'):
+                     format_str=('String {str1} and {str2} do not '
+                                 'match:\n{differences}')):
     """
-    Assert the two strings are equal. If not, fail and print their diffs using difflib.
+    Assert the two strings are equal. If not, fail and print their
+    diffs using difflib.
 
     """
     if reference_str != test_str:

@@ -169,12 +169,11 @@ class RendererBase:
         """
         raise NotImplementedError
     
-    def draw_lines(self, gc, x, y):
+    def draw_lines(self, gc, x, y, transform=None):
         """
         x and y are equal length arrays, draw lines connecting each
         point in x, y
         """
-
         raise NotImplementedError
     
     def draw_point(self, gc, x, y):
@@ -1016,7 +1015,7 @@ class NavigationToolbar2:
 
                 self._lastCursor = cursors.MOVE
 
-        if event.inaxes:
+        if event.inaxes and event.inaxes.get_navigate():
 
             s = event.inaxes.format_coord(event.xdata, event.ydata)
             if len(self.mode):
@@ -1074,7 +1073,7 @@ class NavigationToolbar2:
         
             
         for i, a in enumerate(self.canvas.figure.get_axes()):
-            if event.inaxes == a:
+            if event.inaxes == a and event.inaxes.get_navigate():
                 xmin, xmax = a.get_xlim()
                 ymin, ymax = a.get_ylim()
                 lim = xmin, xmax, ymin, ymax
@@ -1101,7 +1100,7 @@ class NavigationToolbar2:
         if self._views.empty(): self.push_current()
 
         for i, a in enumerate(self.canvas.figure.get_axes()):
-            if event.inaxes==a:
+            if event.inaxes==a and event.inaxes.get_navigate():
                 xmin, xmax = a.get_xlim()
                 ymin, ymax = a.get_ylim()
                 lim = xmin, xmax, ymin, ymax

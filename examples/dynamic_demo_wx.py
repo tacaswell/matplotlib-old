@@ -95,7 +95,7 @@ class PlotFigure(wxFrame):
         EVT_TIMER(self, TIMER_ID, self.onTimer)
         
     def init_plot_data(self):
-        a = self.figmgr.add_subplot(111)
+        a = self.fig.add_subplot(111)
         self.ind = numpy.arange(60)
         tmp = []
         for i in range(60):

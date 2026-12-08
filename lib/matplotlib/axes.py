@@ -10,7 +10,7 @@ from numerix import absolute, arange, array, asarray, ones, divide,\
 import numerix.ma as ma
 
 import matplotlib.mlab
-from artist import Artist
+from artist import Artist, setp
 from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, \
      allequal, dict_delall, popd, popall, silent_list
@@ -317,6 +317,7 @@ class Axes(Artist):
                  sharex=None, # use Axes instance's xaxis info
                  sharey=None, # use Axes instance's yaxis info
                  label='',
+                 **kwargs
                  ):
         Artist.__init__(self)
         self._position = map(makeValue, rect)
@@ -354,6 +355,9 @@ class Axes(Artist):
         self.animated = {}  
         self._lastRenderer = None
 
+        self.set_navigate(True)
+        if len(kwargs): setp(self, **kwargs)
+        
     def _init_axis(self):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = XAxis(self)
@@ -572,8 +576,9 @@ class Axes(Artist):
 
         """
 
+
         trans = blend_xy_sep_transform( self.transData, self.transAxes   )
-        verts = (xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)
+        verts = [(xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)]
         p = Polygon(verts, **kwargs)
         p.set_transform(trans)
         self.add_patch(p)
@@ -1631,6 +1636,13 @@ class Axes(Artist):
         """
         return self._frameon
 
+    def get_navigate(self):
+        """
+        Get whether the axes responds to navigation commands
+        """
+        return self._navigate
+
+
     def get_autoscale_on(self):
         """
         Get whether autoscaling is applied on plot commands
@@ -1696,6 +1708,14 @@ class Axes(Artist):
         ACCEPTS: True|False
         """
         self._frameon = b
+
+    def set_navigate(self, b):
+        """
+        Set whether the axes responds to navigation toolbar commands
+
+        ACCEPTS: True|False
+        """
+        self._navigate = b
 
     def set_autoscale_on(self, b):
         """
@@ -3621,11 +3641,15 @@ class Axes(Artist):
             return dist_x_y(xywin, asarray(xt), asarray(yt))
 
         artists = self.lines + self.patches + self.texts
-        if among is not None and callable(among):
+        if callable(among):
             artists = filter(test, artists)
         elif iterable(among):
             amongd = dict([(k,1) for k in among])
             artists = [a for a in artists if a in amongd]
+        elif among is None:
+            pass
+        else:
+            raise ValueError('among mut be callable or iterable')
         if not len(artists): return None
         ds = [ (dist(a),a) for a in artists]
         ds.sort()
@@ -3647,33 +3671,59 @@ class SubplotBase:
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
 
-    def __init__(self, *args):
-        # Axes __init__ below
+    def __init__(self, fig, *args, **kwargs):
+        """
+        fig is a figure instance
+
+        args is a varargs to specify the subplot
+
+        """
+
+        self.figure = fig
 
         if len(args)==1:
-            s = str(*args)
+            s = str(args[0])
             if len(s) != 3:
-                raise ValueError, 'Argument to subplot must be a 3 digits long'
+                raise ValueError('Argument to subplot must be a 3 digits long')
             rows, cols, num = map(int, s)
         elif len(args)==3:
             rows, cols, num = args
         else:
-            raise ValueError, 'Illegal argument to subplot'
+            raise ValueError(  'Illegal argument to subplot')
+
+
         total = rows*cols
         num -= 1    # convert from matlab to python indexing ie num in range(0,total)
         if num >= total:
-            raise ValueError, 'Subplot number exceeds total subplots'
-        left, right = .125, .9
-        bottom, top = .11, .9
-        rat = 0.2             # ratio of fig to seperator for multi row/col figs
+            raise ValueError( 'Subplot number exceeds total subplots')
+        self._rows = rows
+        self._cols = cols
+        self._num = num
+
+        self.update_params()
+
+    def update_params(self):
+        'update the subplot position from fig.subplotpars'
+
+        rows = self._rows
+        cols = self._cols
+        num = self._num
+
+        pars = self.figure.subplotpars
+        left = pars.left
+        right = pars.right
+        bottom = pars.bottom
+        top = pars.top
+        wspace = pars.wspace
+        hspace = pars.hspace        
         totWidth = right-left
         totHeight = top-bottom
 
-        figH = totHeight/(rows + rat*(rows-1))
-        sepH = rat*figH
+        figH = totHeight/(rows + hspace*(rows-1))
+        sepH = hspace*figH
 
-        figW = totWidth/(cols + rat*(cols-1))
-        sepW = rat*figW
+        figW = totWidth/(cols + wspace*(cols-1))
+        sepW = wspace*figW
 
         rowNum, colNum =  divmod(num, cols)
 
@@ -3689,6 +3739,19 @@ class SubplotBase:
         self.numRows = rows
         self.numCols = cols
 
+        if 0:
+            print 'rcn', rows, cols, num
+            print 'lbrt', left, bottom, right, top
+            print 'self.figBottom', self.figBottom
+            print 'self.figLeft', self.figLeft
+            print 'self.figW', self.figW
+            print 'self.figH', self.figH
+            print 'self.rowNum', self.rowNum
+            print 'self.colNum', self.colNum
+            print 'self.numRows', self.numRows
+            print 'self.numCols', self.numCols
+
+        
     def is_first_col(self):
         return self.colNum==0
 
@@ -3717,7 +3780,7 @@ class Subplot(SubplotBase, Axes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args)
+        SubplotBase.__init__(self, fig, *args)
         Axes.__init__(self, fig, [self.figLeft, self.figBottom,
                                   self.figW, self.figH], **kwargs)
 
@@ -3855,7 +3918,7 @@ class PolarAxes(Axes):
         raise NotImplementedError('legend not implemented for polar axes')
 
     def autoscale_view(self):
-
+        'set the view limits to include all the data in the axes'
         self.rintd.set_bounds(0, self.get_rmax())
         rmin, rmax = self.rlocator.autoscale()
         self.rintv.set_bounds(rmin, rmax)
@@ -4093,7 +4156,7 @@ class PolarSubplot(SubplotBase, PolarAxes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args)
+        SubplotBase.__init__(self, fig, *args)
         PolarAxes.__init__(self, fig, [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
 
 

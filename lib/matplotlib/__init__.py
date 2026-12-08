@@ -142,9 +142,9 @@ the exception of those in mlab.py provided by matplotlib.
 """
 from __future__ import generators
 
-__version__  = '0.81'
-__revision__ = '$Revision: 1.60 $'
-__date__     = '$Date: 2005/06/06 19:40:44 $'
+__version__  = '0.82'
+__revision__ = '$Revision: 1.65 $'
+__date__     = '$Date: 2005/06/15 18:27:37 $'
 
 import sys, os, warnings
 import distutils.sysconfig
@@ -415,11 +415,22 @@ def validate_comma_sep_str(s):
     except ValueError:
         raise ValueError('Could not convert all entries to strings')
 
-def validate_orientation(s):
-    if s.lower() in ['landscape', 'portrait']:
-        return True
-    else:
-        raise ValueError('orientation must be one of: portrait, landscape')
+class ValidateInStrings:
+    def __init__(self, valid, ignorecase=False):
+        'valid is a list of legal strings'
+        self.ignorecase = ignorecase
+        def func(s):
+            if ignorecase: return s.lower()
+            else: return s
+        self.validd = dict([(func(k),1) for k in valid])
+
+    def __call__(self, s):
+        if self.ignorecase: s = s.lower()
+        if s in self.validd: return s
+        raise ValueError('Unrecognized string "%s": valid strings are %s'%(s, self.validd.keys()))
+
+
+validate_orientation = ValidateInStrings(['landscape', 'portrait'])
 
 def validate_fontsize(s):
     if s.lower() in ['xx-small', 'x-small', 'small', 'medium', 'large', 'x-large',
@@ -451,26 +462,47 @@ def validate_verbose_fileo(s):
             verbose.fileo = fileo
     return verbose.fileo
     
-    
-def validate_ps_papersize(s):
-    papertypes = [
+
+validate_ps_papersize = ValidateInStrings([
         'executive', 'letter', 'legal', 'ledger',
         'a0', 'a1', 'a2','a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10',
         'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6',
         'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'
-        ]
-    s = s.lower()
-    if s in papertypes:
-        return s
-    else:
-        raise ValueError('ps.papersize must be one of: %s'% ', '.join(papertypes))
-        
+        ], ignorecase=True)
 
-def validate_tex_engine(s):
-    if s.lower() in ['tex', 'latex']:
+validate_tex_engine = ValidateInStrings(['tex', 'latex'], ignorecase=True)
+
+validate_joinstyle = ValidateInStrings(['miter', 'round', 'bevel'], ignorecase=True)
+
+validate_capstyle = ValidateInStrings(['butt', 'round', 'projecting'], ignorecase=True)
+
+
+class ValidateInterval:
+    """
+    Value must be in interval 
+    """
+    def __init__(self, vmin, vmax, closedmin=True, closedmax=True):
+        self.vmin = vmin
+        self.vmax = vmax
+        self.cmin = closedmin
+        self.cmax = closedmax
+
+    def __call__(self, s):
+        try: s = float(s)
+        except: raise RuntimeError('Value must be a float; found "%s"'%s)
+
+        if self.cmin and s<self.vmin:
+            raise RuntimeError('Value must be >= %f; found "%f"'%(self.vmin, s))
+        elif not self.cmin and s<=self.vmin:
+            raise RuntimeError('Value must be > %f; found "%f"'%(self.vmin, s))
+
+        if self.cmax and s>self.vmax:
+            raise RuntimeError('Value must be <= %f; found "%f"'%(self.vmax, s))
+        elif not self.cmax and s>=self.vmax:
+            raise RuntimeError('Value must be < %f; found "%f"'%(self.vmax, s))
         return s
-    else:
-        raise ValueError('text.tex.engine must be one of: tex, latex')
+    
+        
 
 
 # a map from key -> value, converter
@@ -496,6 +528,10 @@ defaultParams = {
     'lines.markeredgewidth'       : [0.5, validate_float],     
     'lines.markersize'  : [6, validate_float],       # markersize, in points
     'lines.antialiased' : [True, validate_bool],     # antialised (no jaggies)
+    'lines.dash_joinstyle' : ['miter', validate_joinstyle],
+    'lines.solid_joinstyle' : ['miter', validate_joinstyle],    
+    'lines.dash_capstyle' : ['butt', validate_capstyle],
+    'lines.solid_capstyle' : ['projecting', validate_capstyle],       
     'lines.data_clipping' : [False, validate_bool],  # clip data
 
     # patch props    
@@ -567,6 +603,14 @@ defaultParams = {
     'figure.dpi'        : [ 80, validate_float],   # DPI
     'figure.facecolor'  : [ 0.75, validate_color], # facecolor; scalar gray
     'figure.edgecolor'  : [ 'w', validate_color],  # edgecolor; white
+
+    'figure.subplot.left'   : [0.125, ValidateInterval(0, 1, closedmin=False, closedmax=False)],
+    'figure.subplot.right'  : [0.9, ValidateInterval(0, 1, closedmin=False, closedmax=False)],
+    'figure.subplot.bottom' : [0.1, ValidateInterval(0, 1, closedmin=False, closedmax=False)],
+    'figure.subplot.top'    : [0.9, ValidateInterval(0, 1, closedmin=False, closedmax=False)],
+    'figure.subplot.wspace' : [0.2, ValidateInterval(0, 1, closedmin=False, closedmax=True)],
+    'figure.subplot.hspace' : [0.2, ValidateInterval(0, 1, closedmin=False, closedmax=True)],                    
+    
 
     'savefig.dpi'       : [ 150, validate_float],   # DPI
     'savefig.facecolor' : [ 'w', validate_color],  # facecolor; white
@@ -714,15 +758,10 @@ def rc(group, **kwargs):
         'mec' : 'markeredgecolor'
         'mew' : 'markeredgewidth'
         'aa'  : 'antialiased'            
-        'l'   : 'lines'
-        'a'   : 'axes'
-        'f'   : 'figure'
-        'p'   : 'patches'
-        'g'   : 'grid'
 
     Thus you could abbreviate the above rc command as
 
-          rc('l', lw=2, c='r')
+          rc('lines', lw=2, c='r')
 
 
     Note you can use python's kwargs dictionary facility to store
@@ -750,11 +789,6 @@ def rc(group, **kwargs):
         'mec' : 'markeredgecolor',
         'mew' : 'markeredgewidth',
         'aa'  : 'antialiased',                        
-        'l'   : 'lines',
-        'a'   : 'axes',
-        'f'   : 'figure',
-        'p'   : 'patches',
-        'g'   : 'grid',        
         }
     
     for k,v in kwargs.items():

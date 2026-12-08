@@ -15,6 +15,84 @@ from numerix import array, clip, transpose
 from mlab import linspace
 from ticker import FormatStrFormatter
 
+
+class SubplotParams:
+    """
+    A class to hold the parameters for a subplot    
+    """
+    def __init__(self, left=None, bottom=None, right=None, top=None,
+                 wspace=None, hspace=None):
+        """
+        All dimensions are fraction of the figure width or height.
+        All values default to their rc params
+
+        The following attributes are available:
+        
+        left : the left side of the subplots of the figure
+        right : the right side of the subplots of the figure
+        bottom : the bottom of the subplots of the figure
+        top : the top of the subplots of the figure
+        wspace : the amount of width reserved for blank space between subplots
+        hspace : the amount of height reserved for white space between subplots                
+
+        validate : make sure the params are in a legal state
+        (left<right, etc)
+        """
+        self.validate = True
+        self.update(left, bottom, right, top, wspace, hspace)
+
+    def update(self,left=None, bottom=None, right=None, top=None,
+               wspace=None, hspace=None):
+        """
+        Update the current values.  If any kwarg is None, default to
+        the current value, if set, otherwise to rc
+
+        """
+
+        thisleft = getattr(self, 'left', None)
+        thisright = getattr(self, 'right', None)
+        thistop = getattr(self, 'top', None)
+        thisbottom = getattr(self, 'bottom', None)
+        thiswspace = getattr(self, 'wspace', None)
+        thishspace = getattr(self, 'hspace', None)
+        
+            
+        self._update_this('left', left)
+        self._update_this('right', right)
+        self._update_this('bottom', bottom)
+        self._update_this('top', top)
+        self._update_this('wspace', wspace)
+        self._update_this('hspace', hspace)                        
+
+        def reset():
+            self.left = thisleft
+            self.right = thisright
+            self.top = thistop
+            self.bottom = thisbottom
+            self.wspace = thiswspace
+            self.hspace = thishspace
+
+        if self.validate:
+            if self.left>=self.right:
+                reset()
+                raise ValueError('left cannot be >= right')
+
+            if self.bottom>=self.top:
+                reset()
+                raise ValueError('bottom cannot be >= top')
+
+        
+
+    def _update_this(self, s, val):
+        if val is None:
+            val = getattr(self, s, None)
+            if val is None:
+                key = 'figure.subplot.' + s
+                val = rcParams[key]
+                
+        setattr(self, s, val)
+            
+        
 class Figure(Artist):
     
     def __init__(self,
@@ -24,10 +102,12 @@ class Figure(Artist):
                  edgecolor = None,  # defaults to rc figure.edgecolor
                  linewidth = 1.0,   # the default linewidth of the frame
                  frameon = True,
+                 subplotpars = None, # default to rc
                  ):
         """
         paper size is a w,h tuple in inches
-        DPI is dots per inch 
+        DPI is dots per inch
+        subplotpars is a SubplotParams instance, defaults to rc
         """
         Artist.__init__(self)
         #self.set_figure(self)
@@ -62,6 +142,12 @@ class Figure(Artist):
 
         self._hold = rcParams['axes.hold']
         self.canvas = None
+
+        if subplotpars is None:
+            subplotpars = SubplotParams()
+            
+        self.subplotpars = subplotpars
+
         self.clf()
 
     def set_canvas(self, canvas):
@@ -241,6 +327,25 @@ ACCEPTS: boolean"""
         for func in self._axobservers: func(self)        
             
 
+
+    def _make_key(self, *args, **kwargs):
+        'make a hashable key out of args and kwargs'
+
+        def fixitems(items):
+            #items may have arrays and lists in them, so convert them
+            # to tuples for the kyey
+            ret = []
+            for k, v in items:
+                if iterable(v): v = tuple(v)                
+                ret.append((k,v))
+            return ret
+
+        if iterable(args[0]):
+            key = tuple(args[0]), tuple( fixitems(kwargs.items()))
+        else:		
+            key = args[0], tuple(fixitems( kwargs.items()))
+        return key
+        
     def add_axes(self, *args, **kwargs):
         """
 Add an a axes with axes rect [left, bottom, width, height] where all
@@ -267,10 +372,7 @@ unique labels:
 The Axes instance will be returned
         """
 
-        if iterable(args[0]):
-            key = tuple(args[0]), tuple(kwargs.items())
-        else:
-            key = args[0], tuple(kwargs.items())            
+	key = self._make_key(*args, **kwargs)
 
         if self._seen.has_key(key):
             ax = self._seen[key]
@@ -312,8 +414,9 @@ polar axes.  The Axes instance will be returned.
 If the figure already has a subplot with key *args, *kwargs then it will
 simply make that subplot current and return it
         """
-        
-        key = args, tuple(kwargs.items())
+
+	key = self._make_key(*args, **kwargs)        
+
         if self._seen.has_key(key):
             ax = self._seen[key]
             self.sca(ax)
@@ -469,10 +572,8 @@ simply make that subplot current and return it
         a.set_transform(self.transFigure)
 
     def get_width_height(self):
-        'return the figure width and height in pixels'
-        w = self.bbox.width()
-        h = self.bbox.height()
-        return w, h
+        'return the figure width and height in pixels (as floats)'
+        return self.bbox.width(), self.bbox.height()
 
 
     def gca(self, **kwargs):
@@ -597,6 +698,21 @@ all backends; currently only on postscript output."""
         return cax
 
 
+    def subplots_adjust(self, *args, **kwargs):
+        """
+        fig.subplots_adjust(left=None, bottom=None, right=None, wspace=None, hspace=None):        
+        Update the SubplotParams with kwargs (defaulting to rc where
+        None) and update the subplot locations
+        """
+        self.subplotpars.update(*args, **kwargs)        
+        import matplotlib.axes
+        for ax in self.axes:
+            if not isinstance(ax, matplotlib.axes.Subplot): continue
+            ax.update_params()
+            ax.set_position([ax.figLeft, ax.figBottom, ax.figW, ax.figH])
+            
+                
+
 def figaspect(arr):
     """
     Determine the width and height for a figure that would fit array
@@ -638,3 +754,4 @@ def figaspect(arr):
     # the min/max dimensions (we don't want figures 10 feet tall!)
     newsize = clip(newsize,figsize_min,figsize_max)
     return newsize
+

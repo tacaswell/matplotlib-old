@@ -130,7 +130,6 @@ def detrend_linear(x):
     a = mean(x) - b*mean(xx)
     return x-(b*xx+a)
 
-
 def psd(x, NFFT=256, Fs=2, detrend=detrend_none,
         window=window_hanning, noverlap=0):
     """
@@ -617,7 +616,11 @@ def hist(y, bins=10, normed=0):
         if ymin==ymax:
             ymin -= 0.5
             ymax += 0.5
-        bins = linspace(ymin, ymax, bins)
+
+        if bins==1: bins=ymax
+        dy = (ymax-ymin)/bins 
+        bins = ymin + dy*arange(bins)
+
 
     n = searchsorted(sort(y), bins)
     n = diff(concatenate([n, [len(y)]]))

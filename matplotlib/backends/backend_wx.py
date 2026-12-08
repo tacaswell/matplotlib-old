@@ -21,6 +21,9 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.25  2004/01/27 18:23:38  jdh2358
+# 0.42 release
+#
 # Revision 1.23  2004/01/26 20:10:55  jdh2358
 # added EPS save
 #
@@ -149,7 +152,7 @@ Examples which work on this release:
        but wxPython equivalent should be written.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.23 2004/01/26 20:10:55 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.25 2004/01/27 18:23:38 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 

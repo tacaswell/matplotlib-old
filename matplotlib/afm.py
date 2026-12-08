@@ -260,28 +260,65 @@ class AFM:
         Return the string width (including kerning) and string height
         as a w,h tuple
         """
-        w = 0
-        h = 0
+        if not len(s): return 0,0
+        totalw = 0
         namelast = None
+        miny = 1e9
+        maxy = 0
         for c in s:
             wx, name, bbox = self._metrics[ord(c)]
-
+            l,b,w,h = bbox
+            
             # find the width with kerning
             try: kp = self._kern[ (namelast, name) ]
             except KeyError: kp = 0
-            w += wx + kp
+            totalw += wx + kp
             
-            # find the maximal height
-            thish = bbox[-1]
-            if thish>h: h = thish        
-        return w, h
+            # find the max y
+            thismax = b+h
+            if thismax>maxy: maxy = thismax
+
+            # find the min y
+            thismin = b
+            if thismin<miny: miny = thismin
+
+        return totalw, maxy-miny
+
+    def get_str_bbox(self, s):
+        """
+        Return the string bounding box
+        """
+        if not len(s): return 0,0,0,0
+        totalw = 0
+        namelast = None
+        miny = 1e9
+        maxy = 0
+        left = 0
+        for c in s:
+            wx, name, bbox = self._metrics[ord(c)]
+            l,b,w,h = bbox
+            if l<left: left = l
+            # find the width with kerning
+            try: kp = self._kern[ (namelast, name) ]
+            except KeyError: kp = 0
+            totalw += wx + kp
+            
+            # find the max y
+            thismax = b+h
+            if thismax>maxy: maxy = thismax
+
+            # find the min y
+            thismin = b
+            if thismin<miny: miny = thismin
+
+        return left, miny, totalw, maxy-miny
 
     def get_bbox_char(self, c):
         """
         Get the llx, lly, urx, ury ink rectangle for the character
         """
         wx, name, bbox = self._metrics[ord(c)]
-        return bbox
+        return Bound2D(*bbox)
 
     def get_name_char(self, c):
         """
@@ -340,7 +377,7 @@ class AFM:
         Get the llx, lly, urx, ury ink bounding box for the entire
         font
         """
-        return self._header['FontBBox']
+        return Bound2D(*self._header['FontBBox'])
 
 
 if __name__=='__main__':

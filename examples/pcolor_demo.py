@@ -14,9 +14,9 @@ X,Y = meshgrid(x, y)
 
 Z = func3(X, Y)
 pcolor(X, Y, Z, shading='flat')
-#pcolor(Z, shading='flat')
-axis('off')
-#savefig('pcolor_demo')
+#axis([-3, 3, -3, 3])
+#axis('off')
+savefig('pcolor_demo')
 show()
 
     

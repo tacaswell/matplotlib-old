@@ -1,150 +1,87 @@
-from __future__ import division 
-"""
-
- backend_wx.py
-
- A wxPython backend for matplotlib, based (very heavily) on
- backend_template.py and backend_gtk.py
-
- Author: Jeremy O'Donoghue (jeremy@o-donoghue.com)
- 
- Derived from original copyright work by John Hunter
- (jdhunter@ace.bsd.uchicago.edu)
-
- Copyright (C) Jeremy O'Donoghue & John Hunter, 2003
- 
- License: This work is licensed under the PSF. A copy should be included
- with this source code, and is also available at
- http://www.python.org/psf/license.html
-
-"""
-# CVS log information
 #
-# $Log: backend_wx.py,v $
+# Revision 1.10  2003/11/12 18:30:54  jodonoghue
+# Updates for refactored axes. Fixed xlabel location bug. Fixed pcolor
+# rounding error (JDH patch), fixed problem in subplot_demo.py.
+#
 # Revision 1.9  2003/11/11 22:23:51  jdh2358
 # refactored axes
 #
 # Revision 1.8  2003/11/11 16:22:02  jodonoghue
-# Added status bar. Added mousewheel support. Fixed script session does not exit cleanly, fixed legend not displayed, fixed no clipping on text labels, fixed vertical text renders improperly
+# Added status bar. Added mousewheel support. Fixed script session does
+# not exit cleanly, fixed legend not displayed, fixed no clipping on text
+# labels, fixed vertical text renders improperly
 #
 #
 """
 KNOWN BUGS -
 
-- Under Windows 2000, the Figure window is larger than the figure
-  (seems OK on Linux, however)
-
-- pcolor almost works!  See pcolor_demo.  But there appears to be a
-  rounding error in the locations of the patches, shich gives a
-  banded appearance to the pcolor (I have a similar problem in GTK
-  which I haven't figured out how to deal with)
-
-- xlabel location is off (eg in errorbar_demo.py and legend_demo).
-  This may mean that the bounding box of the text class is not
-  correct
-
-- we need to come up with a way of standardizing font names between
-  backends.  I've thought about this but don't have a good solution.
-
-- Display of axes menu under wxGTK is ugly (this is more of a wxGTK
-  implementation issue!)
-  
-- No axes selected when menu initially called - have to select by hand.
-
-- Using Y axis zoom causes vertical axis text to become misplaced.
-
-- Vertical text renders incorrectly if you use a non TrueType font
-  on Windows. This is a known wxPython issue.
-
-JDH's MUSINGS
-
-- I try to maintain a consistent naming convention -- mixedCase for
-  non-callable variables, underscore_separated for functions,
-  UpperCase for classes.  In several instances, you use underscore
-  separated for variables, eg, ul_x and ul_y in draw_arc or
-  wx_fontname in _set_font.  When you don't have anything better to
-  do <wink>, consider replacing these with names consistent with the
-  matplotlib naming convention.
-
+ - Have succeeded in making the mousewheel not work at all again - I
+   need to find a way to make this work on both Windows and Linux
+   (there are some small wxWindows implementation differences)
+ - Under Windows 2000, the Figure window is larger than the figure
+   (OK on Linux, however)
+ - we need to come up with a way of standardizing font names between
+   backends.  I've thought about this but don't have a good solution.
+ - Vertical text renders horizontally if you use a non TrueType font
+   on Windows. This is a known wxPython issue. Work-around is to ensure
+   that you use a TrueType font.
+ - Pcolor demo puts chart slightly outside bounding box (approx 1-2 pixels
+   to the bottom left)
+ - AxisTextWx does not support resize() method - see figtext.py
+ 
 Not implemented:
 
-- Printing
-
-Ugly hacks:
-
-- Dotted lines - I have a nasty hack to make this work sufficiently
-  for demonstration purposes. The problem is that you currently
-  implement dotted lines in a rather GTK-specific way. I'd prefer,
-  given that there are only a few 'dotted' styles, for these to have
-  symbolic names (e.g. in a dictionary), and to do all of the
-  decisions on how to draw the 'dotted' style in the back-end.
-
-- As wxWindows has no 'stock' icons, I have converted GTK icons
-  similar to those used in backend_gtk into XPM format and put them
-  into an 'images' directory under backends. I'm open to your
-  preference as to whether it would be better to put the images into
-  python code or leave them as pixmaps.
+ - Printing
 
 Fixed this release:
 
-- Added a status bar for tooltips and selected zoom function
-- Added mousewheel support: mousewheel now executes the last
-  selected interactive function (which is displayed on the toolbar
-- On Windows 2000 script session does not exit cleanly [fixed - JOD]
-- Legend not displayed [fixed - JOD]
-- No clipping performed on text labels [fixed - JOD]
-- Interactive session does not exit cleanly
-- Vertical text renders improperly, eg, ylabels [fixed - JOD]
-  (default fonts now all TrueType - non-TT doesn't work on Windows)
+ - Implemented change to specification of dotted lines - now cleaner
+   after JDH backend update [Fixed - JOD]
+ - Size of figure under wx is mauch larger than under GTK.[Fixed - JOD]
+ - logo.py example now works correctly [Fixed - front-end improvement]
+ 
 
 Examples which work on this release:
+ ---------------------------------------------------------------
+                         | Windows 2000    |  Linux            |
+                         | wxPython 2.3.3  |  wxPython 2.4.2.4 |
+ --------------------------------------------------------------|
+ - arctest.py            |     OK          |     OK            |
+ - axes_demo.py          |     OK          |     OK            |
+ - color_demo.py         |     OK          |     OK            |
+ - dynamic_demo.py       |     N/A (2)     |     N/A (2)       |
+ - embedding_in_gtk.py   |     N/A (2)     |     N/A (2)       |
+ - embedding_in_wx.py    |     TBC         |     OK            |
+ - errorbar_demo.py      |     OK          |     OK            |
+ - figtext.py            |    FAIL (5)     |    FAIL (5)       |
+ - histogram_demo.py     |     OK          |     OK            |
+ - interactive.py        |     N/A (2)     |     N/A (2)       |
+ - interactive2.py       |     N/A (2)     |     N/A (2)       |
+ - legend_demo.py        |     OK          |     OK            |
+ - line_styles.py        |     OK          |     OK            |
+ - log_demo.py           |     OK          |     OK            |
+ - logo.py               |     OK          |     OK            |
+ - mpl_with_glade.py     |     N/A (2)     |     N/A (2)       |
+ - mri_demo.py           |     OK          |     OK            |
+ - mri_demo_with_eeg.py  |     OK          |     OK            |
+ - multiple_figs_demo.py |     OK          |     OK            |
+ - pcolor_demo.py        |     OK          |     OK            |
+ - scatter_demo.py       |     OK          |     OK            |
+ - simple_plot.py        |     OK          |     OK            |
+ - stock_demo.py         |     OK          |     OK            |
+ - subplot_demo.py       |     OK          |     OK
+ - system_monitor.py     |     N/A (2)     |     N/A (2)       |
+ - text_handles.py       |     OK          |     OK            |
+ - text_themes.py        |     OK          |     OK            |
+ - vline_demo.py         |     OK          |     OK            |
+ ---------------------------------------------------------------
 
----------------------------------------------------------------
-                        | Windows 2000    |  Linux            |
-                        | wxPython 2.3.3  |  wxPython 2.4.2.4 |
---------------------------------------------------------------|
-- arctest.py            |     OK          |
-- axes_demo.py          |     OK  (1)     |
-- color_demo.py         |     OK          |
-- dynamic_demo.py       |     N/A (2)     |
-- embedding_in_gtk.py   |     N/A (2)     |
-- errorbar_demo.py      |     OK          |
-- figtext.py            |     OK          |
-- histogram_demo.py     |     OK          |
-- interactive.py        |     N/A (2)     |
-- interactive2.py       |     N/A (2)     |
-- legend_demo.py        |     OK          |
-- line_styles.py        |     OK          |
-- log_demo.py           |     OK          |
-- logo.py               |    FAIL (3)     |
-- mpl_with_glade.py     |     N/A (2)     |
-- mri_demo.py           |    FAIL (4)     |
-- mri_demo_with_eeg.py  |    FAIL (4)     |
-- multiple_figs_demo.py |     OK          |
-- pcolor_demo.py        |     OK          |
-- scatter_demo.py       |     OK          |
-- simple_plot.py        |     OK          |
-- stock_demo.py         |     OK          |
-- subplot_demo.py       |     OK          |
-- system_monitor.py     |     N/A (2)     |
-- text_handles.py       |     OK          |
-- text_themes.py        |     OK          |
-- vline_demo.py         |     OK          |
----------------------------------------------------------------
-
-(1) - Do not see data in top right axis until zoom approx x5
-      (probably a bug)
-(2) - Script uses GTK-specific features - cannot not run,
-      but wxPython equivalent should be written.
-(3) - Script fails with: No such file or directory:
-      'data/membrane.dat' - get the data file!
-      (probably not a bug)
-(4) - Script fails with: ValueError: string size must be a multiple
-      of element size. (probably not a bug)
-
+ (2) - Script uses GTK-specific features - cannot not run,
+       but wxPython equivalent should be written.
+ (5) - Figure title is not redrawn correctly.
 """
 
-cvs_id = '$id$'
+cvs_id = '$Id: backend_wx.py,v 1.14 2003/11/22 15:35:45 jdh2358 Exp $'
 # Debug level
 _DEBUG = 2
 _DEBUG_lvls = {1 : 'Low ', 2 : 'Med ', 3 : 'High', 4 : 'Error' }
@@ -155,7 +92,7 @@ def DEBUG_MSG(string, lvl=3, o=None):
         print >>sys.stderr, "%s - %s in %s" % (_DEBUG_lvls[lvl], string, cls)
  
 
-import sys, os, os.path
+import sys, os, os.path, math
 
 try:
     from wxPython.wx import *
@@ -166,15 +103,15 @@ except:
 import distutils.sysconfig
 
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, AxisTextBase, _process_text_args, error_msg
-from matplotlib._matlab_helpers import FigureManagerBase, GcfBase
+     FigureBase, AxisTextBase, FigureManagerBase, _process_text_args, \
+	 error_msg, arg_to_rgb
+from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import Artist
+from matplotlib.transforms import Transform, Bound1D, Bound2D
 
 wxapp = wxPySimpleApp()
 
-defaultDPI = 75     # the default dots per inch resolution
-defaultFigSize = (5,4)   # the default canvas size in inches
-
+SCREENDPI = 75           # the default dots per inch resolution
 
 def error_msg_wx(msg, parent=None):
     """
@@ -187,7 +124,6 @@ def error_msg_wx(msg, parent=None):
     dialog.ShowModal()
     dialog.Destroy()
     return None
-
     
 class RendererWx(RendererBase):
     """
@@ -210,10 +146,12 @@ class RendererWx(RendererBase):
         self.win = win
         self.gc = None
     
-    def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0.
+        If faceColor is present, fill the figure in this colour, otherwise 
+        it is not filled.
         """
         DEBUG_MSG("draw_arc()", 1, self)
 		# wxPython requires upper left corner of bounding rectange for ellipse
@@ -221,13 +159,14 @@ class RendererWx(RendererBase):
 		# rounding of arc centre point more accurate in screen co-ordinates
         ulX = x - int(width/2)
         ulY = self.height - int(y + (height/2))
-        if not filled:
-            old_brush = gc.wxDC.GetBrush()
+        if faceColor is not None:
+            r,g,b = self._colour_to_rgb(faceColor)
+            new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
+            gc.wxDC.SetBrush(new_brush)
+        else:
             gc.wxDC.SetBrush(wxTRANSPARENT_BRUSH)
-        gc.wxDC.DrawEllipticArc(int(ulX), int(ulY), int(width), int(height),
+        gc.wxDC.DrawEllipticArc(int(ulX), int(ulY), int(width)+1, int(height)+1,
                                 int(angle1), int(angle2))
-        if not filled:
-            gc.wxDC.SetBrush(old_brush)
     
     def draw_line(self, gc, x1, y1, x2, y2):
         """
@@ -246,21 +185,22 @@ class RendererWx(RendererBase):
         assert len(x) == len(y), "draw_lines() x and y must be of equal length"
         gc.wxDC.DrawLines([wxPoint(int(x[i]), self.height - int(y[i])) for i in range(len(x))])
     
-    def draw_polygon(self, gc, filled, points):
+    def draw_polygon(self, gc, faceColor, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
         """  
         DEBUG_MSG("draw_polygon()", 1, self)
         points = [(int(x), self.height - int(y)) for x,y in points]
-        if not filled:
-            oldBrush = gc.wxDC.GetBrush()
+        if faceColor is not None:
+            r,g,b = self._colour_to_rgb(faceColor)
+            new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
+            gc.wxDC.SetBrush(new_brush)
+        else:
             gc.wxDC.SetBrush(wxTRANSPARENT_BRUSH)
         gc.wxDC.DrawPolygon(points)
-        if not filled:
-            gc.wxDC.SetBrush(oldBrush)
 
-    def draw_rectangle(self, gc, filled, x, y, width, height):
+    def draw_rectangle(self, gc, faceColor, x, y, width, height):
         """
         Draw a rectangle at lower left x,y with width and height
         If filled=True, fill the rectangle with the gc foreground
@@ -268,12 +208,14 @@ class RendererWx(RendererBase):
         """
         # wxPython uses rectangle from TOP left!
         DEBUG_MSG("draw_rectangle()", 1, self)
-        if not filled:
-            oldBrush = gc.wxDC.GetBrush()
+        if faceColor is not None:
+            r,g,b = self._colour_to_rgb(faceColor)
+            new_brush = wxBrush(wxColour(r,g,b), wxSOLID)
+            gc.wxDC.SetBrush(new_brush)
+        else:
             gc.wxDC.SetBrush(wxTRANSPARENT_BRUSH)
-        gc.wxDC.DrawRectangle(int(x), self.height - int(height + y), int(width), int(height))
-        if not filled:
-            gc.wxDC.SetBrush(oldBrush)
+        gc.wxDC.DrawRectangle(int(x), self.height - int(height + y),
+		                      int(math.ceil(width)), int(math.ceil(height)))
 
     def draw_point(self, gc, x, y):
         """
@@ -292,13 +234,13 @@ class RendererWx(RendererBase):
         """
         Draw text at x, y using attributes from gc
         """
-        gc.wxDC.DrawText(t, x, y)
+        gc.wxDC.DrawText(t, int(x), self.height - int(y))
         
     def draw_rotated_text(self, gc, t, x, y, a=90):
         """
         Draw text at (x,y), rotated by a degrees, using attributes from gc
         """
-        gc.wxDC.DrawRotatedText(t, x, y, a)
+        gc.wxDC.DrawRotatedText(t, int(x), self.height - int(y), a)
 
     def new_gc(self, wxDC=None):
         """
@@ -328,6 +270,13 @@ class RendererWx(RendererBase):
             return self.new_gc()
         else:
             return self.gc
+            
+    def _colour_to_rgb(self, colour):
+        """Takes a colour value and returns a tuple (r,g,b) suitable
+        for instantiating a wxColour."""
+        r, g, b = arg_to_rgb(colour)
+        return (int(r * 255), int(g * 255), int(b * 255))
+
 
 class GraphicsContextWx(GraphicsContextBase):
     """
@@ -351,9 +300,10 @@ class GraphicsContextWx(GraphicsContextBase):
                'miter':     wxJOIN_MITER,
                'round':     wxJOIN_ROUND }
 			   
-    _dashd = { 6:           wxSHORT_DASH,
-               3:           wxDOT_DASH,
-               1:           wxDOT }
+    _dashd = { 'solid':     wxSOLID,
+               'dashed':    wxSHORT_DASH,
+               'dashdot':   wxDOT_DASH,
+               'dotted':    wxDOT }
                
     def __init__(self, wxDC, win, drawable):
         GraphicsContextBase.__init__(self)
@@ -373,31 +323,31 @@ class GraphicsContextWx(GraphicsContextBase):
         self.wxDC.SetClippingRegion(int(l), self.drawable.height - int(b+h),
                                     int(w), int(h))
         
-    def set_dashes(self, dashOffset, dashList):
-        """
-        Allows the mark to space ratio of a dashed line to be defined - this
-        is given as an offset into an (even size) list giving on-off
-        information in pixels.
-        """
-        DEBUG_MSG("set_dashes()", 1, self)
-        # TODO: dash specification needs to be more device independent?
-        GraphicsContextBase.set_dashes(self, dashOffset, dashList)
-        # NOTE: this implementation is very dirty, and depends (in an
-        # unacceptable way) on knowledge of the values in Line2D._draw_xxx()
-        # functions - which may change at any time
-        dv = int(dashList[0])
-        try:
-            self._style = GraphicsContextWx._dashd[dv]
-        except KeyError:
-            self._style = wxLONG_DASH # Style not used elsewhere...
-        
-        # On MS Windows platform, only line width of 1 allowed for dash lines
-        if wxPlatform == '__WXMSW__':
-            self.set_linewidth(1)
-            
-        pen = self.wxDC.GetPen()
-        pen.SetStyle(self._style)
-        self.wxDC.SetPen(pen)
+    # def set_dashes(self, dashOffset, dashList):
+        # """
+        # Allows the mark to space ratio of a dashed line to be defined - this
+        # is given as an offset into an (even size) list giving on-off
+        # information in pixels.
+        # """
+        # DEBUG_MSG("set_dashes()", 1, self)
+        # # TODO: dash specification needs to be more device independent?
+        # GraphicsContextBase.set_dashes(self, dashOffset, dashList)
+        # # NOTE: this implementation is very dirty, and depends (in an
+        # # unacceptable way) on knowledge of the values in Line2D._draw_xxx()
+        # # functions - which may change at any time
+        # dv = int(dashList[0])
+        # try:
+            # self._style = GraphicsContextWx._dashd[dv]
+        # except KeyError:
+            # self._style = wxLONG_DASH # Style not used elsewhere...
+        # 
+        # # On MS Windows platform, only line width of 1 allowed for dash lines
+        # if wxPlatform == '__WXMSW__':
+            # self.set_linewidth(1)
+            # 
+        # pen = self.wxDC.GetPen()
+        # pen.SetStyle(self._style)
+        # self.wxDC.SetPen(pen)
 
     def set_foreground(self, fg):
         """
@@ -466,6 +416,24 @@ class GraphicsContextWx(GraphicsContextBase):
         pen.SetJoin(GraphicsContextWx._joind[self._joinstyle])
         self.wxDC.SetPen(pen)
 
+    def set_linestyle(self, ls):
+        """
+        Set the line style to be one of 
+        """
+        GraphicsContextBase.set_linestyle(self, ls)
+        try:
+            self._style = GraphicsContextWx._dashd[ls]
+        except KeyError:
+            self._style = wxLONG_DASH # Style not used elsewhere...
+        
+        # On MS Windows platform, only line width of 1 allowed for dash lines
+        if wxPlatform == '__WXMSW__':
+            self.set_linewidth(1)
+            
+        pen = self.wxDC.GetPen()
+        pen.SetStyle(self._style)
+        self.wxDC.SetPen(pen)
+        
     def get_wxcolour(self):
         """return a wxColour from RGB format"""
         r, g, b = self.get_rgb()
@@ -473,18 +441,18 @@ class GraphicsContextWx(GraphicsContextBase):
         g *= 255
         b *= 255
         return wxColour(red=int(r), green=int(g), blue=int(b))
-
+		
 class FigureWx(FigureBase, wxPanel):
     """
     The figure is the main object -- it contains the Axes and Text,
     which in turn contain lines, patches, and more text.
     
     In the wxPython backend, it is derived from wxPanel, and (usually) lives
-    inside a frame instantiated by a FigureManagerWx. The parent window
+    inside a frame instantiated by a FigureManagerWx. The parent window probably
     implements a wxSizer to control the displayed control size - but we give a
     hint as to our preferred minimum size.
     """
-    def __init__(self, parent, id=-1, figsize=defaultFigSize, dpi=defaultDPI):
+    def __init__(self, parent, id, figsize, dpi):
         """
         Initialise a FigureWx instance.
         
@@ -493,12 +461,13 @@ class FigureWx(FigureBase, wxPanel):
           EVT_SIZE  (Resize event)
           EVT_PAINT (Paint event)
         """
+        dpi = 72.0 / SCREENDPI * dpi
         FigureBase.__init__(self, figsize, dpi)
         DEBUG_MSG("__init__()", 1, self)
 
         # Set preferred window size hint - helps the sizer (if one is connected)
-        w = figsize[0] * dpi  # figsize is in inches
-        h = figsize[1] * dpi
+        w = int(math.ceil(self.bbox.x.interval()))
+        h = int(math.ceil(self.bbox.y.interval()))
         wxPanel.__init__(self, parent, id, size=wxSize(w, h))        
         self.SetSizeHints(minW=w, minH=h)
         
@@ -523,42 +492,60 @@ class FigureWx(FigureBase, wxPanel):
         """
         FigureBase.add_axis(self, a)
         DEBUG_MSG("add_axis()", 1, self)
-        a.set_fig_bgcolor(self._gray)
+        #a.set_fig_bgcolor(self._gray)
         a.set_renderer(self.drawable)
                
-    def draw(self, drawable=None, *args, **kwargs):
+    def draw(self, drawable=None, isPaint=False, *args, **kwargs):
         """
         Render the figure using RendererWx instance drawable, or using a
         previously defined drawable if none is specified.
         """
-
-
         DEBUG_MSG("draw()", 1, self)
         if drawable is None: drawable = self.drawable
         if drawable is None: return
         self.drawable = drawable
         if not self._isRealized: return
+        if isPaint:
+            gc = drawable.new_gc(wxPaintDC(self))
+        else:
+            gc = drawable.new_gc()
 
+        #width, height = self.bbox.x.interval(), self.bbox.y.interval()
         # draw the figure bounding box, perhaps none for white figure
         self._figurePatch.draw(drawable)
         # render the axes
         for a in self.axes:
             a.wash_brushes()
-            a._update_legend_positions()
+            a.resize()
             a.draw(drawable)
         # render the figure text
         for t in self._text:
             t.draw(drawable)
-
     
     def print_figure(self, filename, dpi=300):
         """
         Render the figure to hardcopy using self.drawable as the
         renderer if necessary
         """
-        # TODO: add printing support to print_figure() - currently does nothing
-        DEBUG_MSG("print_figure()", 1, self)
-        pass
+        # # TODO: add printing support to print_figure() - currently does nothing
+        # DEBUG_MSG("print_figure()", 1, self)
+        # renderer = self.drawable
+        # w, h = self.GetClientSizeTuple()
+        # bitmap = wxEmptyBitmap(w, h, 24)
+        # dc = wxMemoryDC()
+        # dc.SelectObject(bitmap)
+        # #dc.BeginDrawing()
+        # #dc.Clear()
+        # renderer.new_gc(dc)
+        # for a in self.axes:
+            # a.wash_brushes()
+            # a.draw(renderer)
+        # # render the figure text
+        # for t in self._text:
+            # t.draw(renderer)
+        # #dc.EndDrawing()
+        # # Now that we have rendered into the bitmap, save it
+        # bitmap.SaveFile(filename, wxBITMAP_TYPE_BMP)
 
     def realize(self):
         """
@@ -583,19 +570,11 @@ class FigureWx(FigureBase, wxPanel):
         the help for Axis text command for the meaning of the other arguments
         """
         DEBUG_MSG("text()", 1, self)
-        def to_display(x,y):
-            """Convert plot co-ordinates to display co-ordinates."""
-            w, h = self.GetClientSize()
-            return w * x, h * y 
-            
-        clip_gc = lambda gc: gc.set_clip_rectangle((0,0,self._width,self._height))
-        scale_disp = lambda x, y: x, y
-
         override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextWx( x=x, y=y, text=s, **override)
-        t.transform_xy_to_display = to_display
-        t.transform_xyscale_to_display = scale_disp
-        t.clip_gc = clip_gc
+        t = AxisTextWx( self.dpi, self.bbox, x=x, y=y, text=s,
+		                transx = Transform(Bound1D(0,1), self.bbox.x),
+						transy = Transform(Bound1D(0,1), self.bbox.y),
+						**override)
         self._text.append(t)
         return t
 
@@ -621,8 +600,7 @@ class FigureWx(FigureBase, wxPanel):
             self.realize()
             
         # Must use wxPaintDC during paint event
-        gc = self.drawable.new_gc(wxPaintDC(self))
-        self.draw()
+        self.draw(isPaint=True)
         evt.Skip()
         
     def _onSize(self, evt):
@@ -641,16 +619,19 @@ class FigureWx(FigureBase, wxPanel):
         if not self._isConfigured:
             self._orig_width, self._orig_height = self._width, self._height
             self._isConfigured = True
+
+        self.bbox.set_bounds(0, 0, self._width, self._height)
         scalew = self._width / self._orig_width
         scaleh = self._height / self._orig_height
-        figsize = self.figsize[0] * scalew, self.figsize[1] * scaleh
+        for a in self.axes: a.resize()
+        for t in self._text: t.resize()
         self._update_renderer()
-        for a in self.axes:
-            a.set_size(figsize, self.dpi)
-        clip_gc = lambda gc: gc.set_clip_rectangle((0, 0, self._width, self._height))
-        for t in self._text:
-            t.clip_gc = clip_gc
-            t.set_size(figsize, self.dpi)
+        #for a in self.axes:
+        #    a.set_size(figsize, self.dpi)
+        #clip_gc = lambda gc: gc.set_clip_rectangle((0, 0, self._width, self._height))
+        #for t in self._text:
+        #    t.clip_gc = clip_gc
+        #    t.set_size(figsize, self.dpi)
         if self._isRealized:
             self.draw()
         evt.Skip()
@@ -704,12 +685,22 @@ class AxisTextWx(AxisTextBase):
                   'Courier'    : wxMODERN,
                   'courier'    : wxMODERN }
                    
-    def __init__(self, x=0, y=0, text='', color='k', verticalalignment='bottom',
-                  horizontalalignment='left', fontname='Sans', fontsize=10,
-                  fontweight='normal', fontangle='normal', rotation=None):
-        AxisTextBase.__init__(self, x, y, text, color, verticalalignment,
-                               horizontalalignment, fontname, fontsize,
-                               fontweight, fontangle, rotation)
+    def __init__(self, dpi, bbox,
+	              x=0, y=0, text='',
+				  color='k',
+				  verticalalignment='bottom',
+                  horizontalalignment='left',
+				  fontname='Sans',
+				  fontsize=10,
+                  fontweight='normal',
+				  fontangle='normal',
+				  rotation=None,
+				  transx = Transform(),
+				  transy = Transform()):
+        AxisTextBase.__init__(self, dpi, bbox, x, y, text, color,
+		                       verticalalignment, horizontalalignment,
+							   fontname, fontsize, fontweight, fontangle,
+							   rotation, transx, transy)
         DEBUG_MSG("__init__()", 1, self)
     
     def _compute_offsets(self):
@@ -731,13 +722,14 @@ class AxisTextWx(AxisTextBase):
             elif self._verticalalignment=='top': offsety = 0
             else: offsety = -h
         else:
-            if self._horizontalalignment=='center': offsetx = -self._width/2
-            elif self._horizontalalignment=='right': offsetx = -self._width
+            h, w = self._height, self._width
+            if self._horizontalalignment=='center': offsetx = -w/2
+            elif self._horizontalalignment=='right': offsetx = -w
             else: offsetx = 0
 
-            if self._verticalalignment=='center': offsety = self._height/2
+            if self._verticalalignment=='center': offsety = h/2
             elif self._verticalalignment=='top': offsety = 0
-            else: offsety = self._height
+            else: offsety = h
 
         return (offsetx, offsety)
     
@@ -750,31 +742,33 @@ class AxisTextWx(AxisTextBase):
         if (drawable is None and self._drawable is None): return 
         if drawable is not None: self._drawable = drawable
 
-        gc = drawable.new_gc()
         if self._text=='': return
+        gc = drawable.new_gc()
         if self._reset:
             self._set_font()
             self._reset = 0
 
-        x, y = self.transform_xy_to_display(self._x, self._y)
+        x = self.transx.positions(self._x)
+        y = self.transy.positions(self._y)
         ox, oy = self._compute_offsets()
         xox = int(x+ox)
-        yoy = drawable.height - int(y+oy)
+        yoy = int(y+oy)
+
+        if self._clipOn:
+            gc.set_clip_rectangle(self.bbox.get_bounds())
+        gc.set_foreground(self._color)
 
         if y+oy<0:
             print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % self._text
         if x+ox<0:
             print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % self._text
-
-        self.clip_gc(gc)
-        gc.set_foreground(self._color)
         
-        if self._rotation=='vertical':            
+        if self._rotation == 'vertical':
             drawable.draw_rotated_text(gc, self._text, xox, yoy)            
         else:            
             drawable.draw_text(gc, self._text, xox, yoy)
          
-    def get_data_extent(self):
+    def get_window_extent(self):
         """
         Return the ink extent of the text as (left, bottom, width, height)
         """
@@ -783,11 +777,16 @@ class AxisTextWx(AxisTextBase):
         try: self._width
         except AttributeError: self._set_font()
         
+        x = self.transx.positions(self._x)
+        y = self.transy.positions(self._y)
+        w = self._width
+        h = self._height
         ox, oy = self._compute_offsets()
+        l, b = x + ox, y + oy - h
         if self._rotation == 'vertical':
-            return (self._x + ox, self._y + oy - self._width, self._height, self._width)
-        else:
-            return (self._x + ox, self._y + oy, self._width, self._height)
+            b = b + h
+            w, h = h, w
+        return Bound2D(l,b,w,h)
     
     def _set_font(self):
         """
@@ -823,13 +822,13 @@ class AxisTextWx(AxisTextBase):
         self._width, self._height = wxDC.GetTextExtent(self._text)
         #return True
         
-    def set_size(self, figsize, dpi):
-        """
-        Perform sizing (or re-sizing) of the text axes
-        """
-        DEBUG_MSG("set_size()", 1, self)
-        Artist.set_size(self, figsize, dpi)
-        self._set_font()
+    #def set_size(self, figsize, dpi):
+    #    """
+    #    Perform sizing (or re-sizing) of the text axes
+    #    """
+    #    DEBUG_MSG("set_size()", 1, self)
+    #    Artist.set_size(self, figsize, dpi)
+    #    self._set_font()
 
 ########################################################################
 #    
@@ -851,7 +850,7 @@ class ShowOn:
         # show all the fig wins
         
         if not ShowOn.show:
-            for figwin in GcfWx.get_all_figwins():
+            for figwin in Gcf.get_all_fig_managers():
                 figwin.figure.realize()
                 figwin.frame.Show()
             
@@ -862,7 +861,6 @@ class ShowOn:
         return ShowOn.show
 
     def realize_windows(self):
-
         DEBUG_MSG("realize()", 1, self)
         self.set(1)
         wxapp.MainLoop()
@@ -891,24 +889,35 @@ def show():
     """
     ShowOn().realize_windows()
 
-class _FigureFrame(wxFrame):
+def new_figure_manager(num, figsize, dpi):
+    """
+    Create a new figure manager instance
+    """
+    frame = FigureFrameWx(figsize, dpi, num)
+    figmgr = frame.get_figure_manager()
+    if ShowOn().get():
+        fig.draw(RendererWx(fig))
+    return figmgr
+
+class FigureFrameWx(wxFrame):
     def __init__(self, figsize, dpi, num):
         wxFrame.__init__(self, parent=None, id=-1, title="Figure %d" % num)
-
         DEBUG_MSG("__init__()", 1, self)
-        self.fig = FigureWx(figsize=figsize, dpi=dpi, parent=self)
-        self.statusbar = StatusBarWx(self)
-        self.SetStatusBar(self.statusbar)
-        self.toolbar = NavigationToolbarWx(self.fig, self)
+        self.fig = FigureWx(self, -1, figsize, dpi)
+        self.SetStatusBar(StatusBarWx(self))
         self.sizer = wxBoxSizer(wxVERTICAL)
-        self.sizer.Add(self.fig, 0, wxTOP | wxLEFT)
+        self.sizer.Add(self.fig, 0, wxTOP | wxLEFT | wxEXPAND)
         # By adding toolbar in sizer, we are able to put it at the bottom
         # of the frame - so appearance is closer to GTK version
-        self.sizer.Add(self.toolbar, 0, wxLEFT)
+        self.toolbar = NavigationToolbarWx(self.fig, True)
+        self.toolbar.Realize()
+        self.sizer.Add(self.toolbar, 1, wxLEFT | wxEXPAND)
         self.SetSizer(self.sizer)
         self.Fit()
+        # By adding toolbar in sizer, we are able to put it at the bottom
+        # of the frame - so appearance is closer to GTK version
         self.figmgr = FigureManagerWx(self.fig, num, self)
-        self.fig.draw(RendererWx(self.fig))
+        #self.fig.draw(RendererWx(self.fig))
         # Event handlers
         EVT_CLOSE(self, self._onClose)
         
@@ -922,45 +931,7 @@ class _FigureFrame(wxFrame):
     def GetToolBar(self):
         """Override wxFrame::GetToolBar as we don't have managed toolbar"""
         return self.toolbar
-
-class GcfWx(GcfBase):
-    """
-    This class wraps all of the FigureWx instances which have been
-    instantiated, and provides methods by which they may be managed.
     
-    If there is no figure in existance, a new one is created.
-    
-    NB: GcfBase is found in _matlab_helpers.
-    """
-    def __init__(self, num=None, figsize=(5,4), dpi=150):
-        GcfBase.__init__(self, num, figsize, dpi)
-        DEBUG_MSG("__init__()", 1, self)
-		
-    def destroy(num):
-        if not GcfBase.has_fignum(num): return        
-        GcfWx.figs[num].figure.drawable = None
-        GcfBase.destroy(num)
-        # TODO: deal with case where no more figures after destroy?
-        # - this is handled in the GTK version - see for inspiration!
-    destroy = staticmethod(destroy)
-        
-    def newfig(self, num=None, figsize=defaultFigSize, dpi=defaultDPI):
-        """
-        Add a new figure num (default autoincrement).
-        
-        For now, the new figure is created in a wxFrame, and has size
-        managed by a wxSizer.
-        """
-        DEBUG_MSG("newfig()", 1, self)
-        if num is None:
-            if len(self.figs)>0:
-                num = max(self.figs.keys())+1
-            else:
-                num = 1
-        frame = _FigureFrame(figsize, dpi, num)        
-        self.figs[num] = frame.get_figure_manager()
-        return self.figs[num]
-
 class FigureManagerWx(FigureManagerBase):
     """
     This class manages the axes and subplots within a single figure.
@@ -1009,7 +980,6 @@ _NTB_Y_PAN_UP        = wxNewId()
 _NTB_Y_PAN_DOWN      = wxNewId()
 _NTB_Y_ZOOMIN        = wxNewId()
 _NTB_Y_ZOOMOUT       = wxNewId()
-_NTB_REDRWAW         = wxNewId()
 _NTB_SAVE            = wxNewId()
 _NTB_CLOSE           = wxNewId()
 
@@ -1040,7 +1010,7 @@ class MenuButtonWx(wxButton):
     in the toolbar, and managing this as though it were a menu.
     """
     def __init__(self, parent):
-        wxButton.__init__(self, parent, _NTB_AXISMENU_BUTTON, "Axis Menu",
+        wxButton.__init__(self, parent, _NTB_AXISMENU_BUTTON, "Axes:        ",
                           style=wxBU_EXACTFIT)
         self._toolbar = parent
         self._menu = wxMenu()
@@ -1063,9 +1033,9 @@ class MenuButtonWx(wxButton):
         """Handle menu button pressed."""
         x, y = self.GetPositionTuple()
         w, h = self.GetSizeTuple()
-        # Need below to ensure that axes active first time menu activated
-        self._toolbar.set_active(self.getActiveAxes())
         self.PopupMenuXY(self._menu, x, y+h-4)
+		# When menu returned, indicate selection in button
+        evt.Skip()
 
     def _handleSelectAllAxes(self, evt):
         """Called when the 'select all axes' menu item is selected."""
@@ -1105,7 +1075,7 @@ class MenuButtonWx(wxButton):
                 self._menu.Append(menuId, "Axis %d" % i, "Select axis %d" % i, True)
                 self._menu.Check(menuId, True)
                 EVT_MENU(self, menuId, self._onMenuItemSelected)
-        self._toolbar.set_active(self.getActiveAxes())
+        self._toolbar.set_active(range(len(self._axisId)))
         
     def getActiveAxes(self):
         """Return a list of the selected axes."""
@@ -1114,23 +1084,71 @@ class MenuButtonWx(wxButton):
             if self._menu.IsChecked(self._axisId[i]):
                 active.append(i)
         return active
+        
+    def updateButtonText(self, lst):
+        """Update the list of selected axes in the menu button"""
+        axis_txt = ''
+        for e in lst:
+            axis_txt += '%d,' % (e+1)
+        # remove trailing ',' and add to button string
+        self.SetLabel("Axes: %s" % axis_txt[:-1])
 
+class _ButtonWithWheelEventWx(wxBitmapButton):
+    """
+    The GTK backend implements buttons which intercept mousewheel events while
+    the mouse is over them as a means of controlling navigation.
+    
+    This class implements a bitmap button which intercepts mouse position, and
+    sets a (supplied) variable when the window is entered. 
+    """
+    # Dictionary used to identify the function to call when mouse on a button
+    # and the mousewheel is activated - this is a work-around for the fact that
+    # if you define a mousewheel handler for a button, it only receives events
+    # when the button is focussed - which is not what we want at all...
+
+    def __init__(self, parent, win_id, bmp_file, enter_fn, leave_fn):
+        wxBitmapButton.__init__(self, parent, win_id, _load_bitmap(bmp_file))
+        self._enterFn = enter_fn
+        self._leaveFn = leave_fn
+        self._winId   = win_id
+        EVT_TOOL_ENTER(self, win_id, self._onEnter)
+        #EVT_ENTER_WINDOW(self, self._onEnter)
+        #EVT_LEAVE_WINDOW(self, self._onLeave)
+        
+    def _onEnter(self, evt):
+        print >>sys.stderr, "Mouse"
+        self._enterFn(self._winId)
+        evt.Skip()
+        
+    def _onLeave(self, evt):
+        self._leaveFn(self._winId)
+        evt.Skip()
+                
 class NavigationToolbarWx(wxToolBar):
-    def __init__(self, figure, parent):
+    def __init__(self, figure, can_kill=False):
         """
         figure is the Figure instance that the toolboar controls
 
         win, if not None, is the wxWindow the Figure is embedded in
         """
-        wxToolBar.__init__(self, parent, -1)
+        wxToolBar.__init__(self, figure.GetParent(), -1)
         DEBUG_MSG("__init__()", 1, self)
         self.figure = figure
         self._lastControl = None
-        self._parent = parent
+        self._mouseOnButton = None
+        self._parent = figure.GetParent()
+        self._NTB_BUTTON_HANDLER = {
+            _NTB_X_PAN_LEFT  : self.panx,
+            _NTB_X_PAN_RIGHT : self.panx,
+            _NTB_X_ZOOMIN    : self.zoomx,
+            _NTB_X_ZOOMOUT   : self.zoomy,
+            _NTB_Y_PAN_UP    : self.pany,
+            _NTB_Y_PAN_DOWN  : self.pany,
+            _NTB_Y_ZOOMIN    : self.zoomy,
+            _NTB_Y_ZOOMOUT   : self.zoomy }
         self._create_menu()
-        self._create_controls()
+        self._create_controls(can_kill)
         self.Realize()
-
         
     def _create_menu(self):
         """
@@ -1142,52 +1160,79 @@ class NavigationToolbarWx(wxToolBar):
         self.AddControl(self._menu)
         self.AddSeparator()
         
-    def _create_controls(self):
+    def _create_controls(self, can_kill):
         """
         Creates the button controls, and links them to event handlers
         """
         DEBUG_MSG("_create_controls()", 1, self)
         # Need the following line as Windows toolbars default to 15x16
-        self.SetToolBitmapSize(wxSize(16,16))
-        self.AddSimpleTool(_NTB_X_PAN_LEFT, _load_bitmap('stock_left.xpm'),
-                           'Left', 'Scroll left')
-        self.AddSimpleTool(_NTB_X_PAN_RIGHT, _load_bitmap('stock_right.xpm'),
-                           'Right', 'Scroll right')
-        self.AddSimpleTool(_NTB_X_ZOOMIN, _load_bitmap('stock_zoom-in.xpm'),
-                           'Zoom in', 'Increase X axis magnification')
-        self.AddSimpleTool(_NTB_X_ZOOMOUT, _load_bitmap('stock_zoom-out.xpm'),
-                           'Zoom out', 'Decrease X axis magnification')
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_X_PAN_LEFT,
+                                                'stock_left.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_X_PAN_RIGHT, 
+                                                'stock_right.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self, 
+                                                _NTB_X_ZOOMIN,
+                                                'stock_zoom-in.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_X_ZOOMOUT, 
+                                                'stock_zoom-out.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
         self.AddSeparator()
-        self.AddSimpleTool(_NTB_Y_PAN_UP,_load_bitmap('stock_up.xpm'),
-                           'Up', 'Scroll up')
-        self.AddSimpleTool(_NTB_Y_PAN_DOWN, _load_bitmap('stock_down.xpm'),
-                           'Down', 'Scroll down')
-        self.AddSimpleTool(_NTB_Y_ZOOMIN, _load_bitmap('stock_zoom-in.xpm'),
-                           'Zoom in', 'Increase Y axis magnification')
-        self.AddSimpleTool(_NTB_Y_ZOOMOUT, _load_bitmap('stock_zoom-out.xpm'),
-                           'Zoom out', 'Decrease Y axis magnification')
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_Y_PAN_UP,
+                                                'stock_up.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_Y_PAN_DOWN,
+                                                'stock_down.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_Y_ZOOMIN,
+                                                'stock_zoom-in.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_Y_ZOOMOUT,
+                                                'stock_zoom-out.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
         self.AddSeparator()
-        self.AddSimpleTool(_NTB_REDRWAW, _load_bitmap('stock_refresh.xpm'),
-                           'Redraw', 'Redraw plot window')
-        self.AddSimpleTool(_NTB_SAVE, _load_bitmap('stock_save_as.xpm'),
-                           'Save', 'Save plot contents as images')
+        self.AddControl(_ButtonWithWheelEventWx(self,
+                                                _NTB_SAVE,
+                                                'stock_save_as.xpm',
+                                                self._onMouseEnterButton,
+                                                self._onMouseLeaveButton))
         self.AddSeparator()
-        self.AddSimpleTool(_NTB_CLOSE, _load_bitmap('stock_close.xpm'),
-                           'Close', 'Close plot window')
-        self.AddSeparator()
-        # TODO: Add traps for mouse wheel events on the tool buttons
+        if can_kill:
+            self.AddControl(_ButtonWithWheelEventWx(self,
+                                                    _NTB_CLOSE,
+                                                    'stock_close.xpm',
+                                                    self._onMouseEnterButton,
+                                                    self._onMouseLeaveButton))
         # Events:
-        EVT_TOOL(self, _NTB_X_PAN_LEFT, self._onLeftScroll)
-        EVT_TOOL(self, _NTB_X_PAN_RIGHT, self._onRightScroll)
-        EVT_TOOL(self, _NTB_X_ZOOMIN, self._onXZoomIn)
-        EVT_TOOL(self, _NTB_X_ZOOMOUT, self._onXZoomOut)
-        EVT_TOOL(self, _NTB_Y_PAN_UP, self._onUpScroll)
-        EVT_TOOL(self, _NTB_Y_PAN_DOWN, self._onDownScroll)
-        EVT_TOOL(self, _NTB_Y_ZOOMIN, self._onYZoomIn)
-        EVT_TOOL(self, _NTB_Y_ZOOMOUT, self._onYZoomOut)
-        EVT_TOOL(self, _NTB_REDRWAW, self._onRedraw)
-        EVT_TOOL(self, _NTB_SAVE, self._onSave)
-        EVT_TOOL(self, _NTB_CLOSE, self._onClose)
+        EVT_BUTTON(self, _NTB_X_PAN_LEFT, self._onLeftScroll)
+        EVT_BUTTON(self, _NTB_X_PAN_RIGHT, self._onRightScroll)
+        EVT_BUTTON(self, _NTB_X_ZOOMIN, self._onXZoomIn)
+        EVT_BUTTON(self, _NTB_X_ZOOMOUT, self._onXZoomOut)
+        EVT_BUTTON(self, _NTB_Y_PAN_UP, self._onUpScroll)
+        EVT_BUTTON(self, _NTB_Y_PAN_DOWN, self._onDownScroll)
+        EVT_BUTTON(self, _NTB_Y_ZOOMIN, self._onYZoomIn)
+        EVT_BUTTON(self, _NTB_Y_ZOOMOUT, self._onYZoomOut)
+        EVT_BUTTON(self, _NTB_SAVE, self._onSave)
+        EVT_TOOL_ENTER(self, _NTB_X_PAN_LEFT, self._onEnterLeftScroll)
+        if can_kill:
+            EVT_BUTTON(self, _NTB_CLOSE, self._onClose)
         EVT_MOUSEWHEEL(self, self._onMouseWheel)
         
     def set_active(self, ind):
@@ -1200,6 +1245,8 @@ class NavigationToolbarWx(wxToolBar):
             self._active = [ self._axes[i] for i in self._ind ]
         else:
             self._active = []
+        # Now update button text wit active axes
+        self._menu.updateButtonText(ind)
             
     def get_last_control(self):
         """Returns the identity of the last toolbar button pressed."""
@@ -1233,60 +1280,67 @@ class NavigationToolbarWx(wxToolBar):
         """
         Update the toolbar menu - called when (e.g.) a new subplot or axes are added
         """
-        # TODO: Implement toolbar menu update mechanism
         DEBUG_MSG("update()", 1, self)
         self._axes = self.figure.get_axes()
         self._menu.updateAxes(len(self._axes))
-        active = self._menu.updateAxes(len(self._axes))
-        self.set_active(active)
+        
+    def _do_nothing(self, d):
+        """A NULL event handler - does nothing whatsoever"""
+        pass
         
     # Local event handlers - mainly supply parameters to pan/scroll functions
+    def _onEnterLeftScroll(self, evt):
+        print >>sys.stderr, "Enter"
+        
     def _onLeftScroll(self, evt):
         self.panx(-1)
-        self._lastControl = 'panx'
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onRightScroll(self, evt):
         self.panx(1)
-        self._lastControl = 'panx'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onXZoomIn(self, evt):
         self.zoomx(1)
-        self._lastControl = 'zoomx'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onXZoomOut(self, evt):
         self.zoomx(-1)
-        self._lastControl = 'zoomx'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onUpScroll(self, evt):
         self.pany(1)
-        self._lastControl = 'pany'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
 
     def _onDownScroll(self, evt):
         self.pany(-1)
-        self._lastControl = 'pany'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onYZoomIn(self, evt):
         self.zoomy(1)
-        self._lastControl = 'zoomy'        
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
         
     def _onYZoomOut(self, evt):
         self.zoomy(-1)
-        self._lastControl = 'zoomy'
-        self._parent.statusbar.set_function(self._lastControl)
+        evt.Skip()
 
+    def _onMouseEnterButton(self, button):
+        self._mouseOnButton = button
+        
+    def _onMouseLeaveButton(self, button):
+        if self._mouseOnButton == button:
+            self._mouseOnButton = None
+        
     def _onMouseWheel(self, evt):
+        try:
+            button_fn = self._NTB_BUTTON_HANDLER[self._mouseOnButton]
+        except KeyError:
+            button_fn = self._do_nothing
         if evt.GetWheelRotation() > 0:
             direction = 1
         else:
             direction = -1
-        getattr(self, self._lastControl)(direction)
+        button_fn(direction)
         
     def _onRedraw(self, evt):
         for a in self.figure.axes:
@@ -1294,8 +1348,8 @@ class NavigationToolbarWx(wxToolBar):
         self.figure.draw()
 
     def _onSave(self, evt):
-        # TODO: add file save action
-        pass
+        self.figure.print_figure('blah.bmp')
+        
     def _onClose(self, evt):
         self.GetParent().Destroy()
 
@@ -1324,9 +1378,8 @@ class StatusBarWx(wxStatusBar):
 # 
 ########################################################################
 
-Gcf = GcfWx
-FigureManager = FigureManagerWx
 AxisText = AxisTextWx
 Figure = FigureWx
+Toolbar = NavigationToolbarWx
+FigureManager = FigureManagerBase
 error_msg = error_msg_wx
-         

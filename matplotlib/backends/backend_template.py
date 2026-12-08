@@ -52,15 +52,13 @@ REQUIREMENTS
 """
 
 import sys
-
+from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, AxisTextBase, _process_text_args, error_msg
-from matplotlib._matlab_helpers import FigureManagerBase, GcfBase
+     FigureBase, FigureManagerBase, AxisTextBase, _process_text_args, error_msg
 
-defaultDPI =     150     # the default dots per inch resolution
-defaultFigSize = (7,5)   # the default canvas size in inches
-
-
+from matplotlib.cbook import True, False
+from matplotlib.transforms import Bound1D, Bound2D, Transform
+from matplotlib.artist import DPI
 
 def error_msg_template(msg, *args):
     """
@@ -75,10 +73,13 @@ class RendererTemplate(RendererBase):
     context instance that controls the colors/styles
     """
     
-    def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
-        from 0.0 to 360.0
+        from 0.0 to 360.0.
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
         """
         pass
     
@@ -95,18 +96,22 @@ class RendererTemplate(RendererBase):
         """
         pass
     
-    def draw_polygon(self, gc, filled, points):
+    def draw_polygon(self, gcEdge, faceColor, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
-        giving the x,y coords a vertex
+        giving the x,y coords a vertex.
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
         """  
         pass
 
-    def draw_rectangle(self, gc, filled, x, y, width, height):
+    def draw_rectangle(self, gcEdge, faceColor, x, y, width, height):
         """
-        Draw a rectangle at lower left x,y with width and height
-        If filled=True, fill the rectangle with the gc foreground
-        gc is a GraphicsContext instance
+        Draw a rectangle at lower left x,y with width and height.
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
         """
         pass
 
@@ -156,10 +161,10 @@ class FigureTemplate(FigureBase):
     backend_gtk.py for examples of handling events with respect to
     matplotlib.
     """
-    def __init__(self, figsize=defaultFigSize, dpi=defaultDPI):
+    def __init__(self, figsize, dpi):
         FigureBase.__init__(self, figsize, dpi)
         self._isRealized = False
-               
+        
     def draw(self, drawable=None, *args, **kwargs):
         """
         Render the figure using RendererTemplate instance drawable
@@ -169,6 +174,7 @@ class FigureTemplate(FigureBase):
         # the drawable instance is saved so that redraws can be qued
         # and the print_figure instance has access to the last
         # drawable
+
         if drawable is not None: self.drawable = drawable
         else: drawable=self.drawable
         if drawable is None: return
@@ -198,29 +204,24 @@ class FigureTemplate(FigureBase):
         eg when a GUI window is realized
         """
         self._isRealized = True  
-            
+        drawable = RendererTemplate()
+        self.draw(drawable)
+
     def text(self, x, y, s, *args, **kwargs):
         """
         Add text to figure at location x,y (relative 0-1 coords) See
-        the help for matlab text command for the meaning of the other arguments
+        the help for Axis text for the meaning of the other arguments
         """
-        # Something like the following
-
-        def to_display(x,y):
-            # your actual conversion func to display coords here
-            return self._width*x, self._height*y 
-
-        def clip_gc(gc):
-            # your actual gc clip func here
-            gc.set_clip_rectangle( (0, 0, self._width, self._height) )
 
         override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextTemplate( x=x, y=y, text=s, **override)
-        t.transform_xy_to_display = to_display
-        t.clip_gc = clip_gc
+        t = AxisTextTemplate(
+            self.dpi, self.bbox,
+            x=x, y=y, text=s,
+            transx = Transform(Bound1D(0,1), self.bbox.x),
+            transy = Transform(Bound1D(0,1), self.bbox.y),
+            **override)
         self._text.append(t)
         return t
-
 
 class AxisTextTemplate(AxisTextBase):    
     """
@@ -229,7 +230,6 @@ class AxisTextTemplate(AxisTextBase):
 
     def __init__(self, *args, **kwargs):
         AxisTextBase.__init__(self, *args, **kwargs)
-        pass
     
     def _compute_offsets(self):
         """
@@ -244,18 +244,19 @@ class AxisTextTemplate(AxisTextBase):
         """
         pass
          
-    def get_data_extent(self):
+    def get_window_extent(self):
         """
-        Return the ink extent of the text as (lower, bottom, width, height)
+        Return the ink extent of the text as Bound2D instance
         """
-        return (0,0,0,0)  # your actual extent here
+        return Bound2D(0,0,1,1)  # your actual extent here
     
     def _set_font(self):
         """
         Update any font information; this function will be called if
         font state (eg, fontsize, fontweight) has been changed
         """
-        pass
+        # update font info then turn off reset
+        self._reset = False
         
 ########################################################################
 #    
@@ -279,50 +280,22 @@ def show():
     a do nothing func.  See the GTK backend for an example of how to
     handle interactive versus batch mode
     """
-    for figwin in GcfTemplate.get_all_figwins():
-        figwin.figure.realize()
+    for manager in Gcf.get_all_fig_managers():
+        manager.figure.realize()
 
 
-class GcfTemplate(GcfBase):
+def new_figure_manager(num, figsize, dpi):
     """
-    GCF = Get Current Figure
-
-    This class wraps the current figure instance and instantiates new
-    figures if none are current
+    Create a new figure manager instance
     """
-    def __init__(self, num=None, pagesize=(7,5), dpi=300):
-        GcfBase.__init__(
-            self, num, defaultFigSize, defaultDPI)
+    thisFig = FigureTemplate(figsize, dpi)
+    manager = FigureManagerTemplate(thisFig, num)
+    return manager
 
-        
-    def newfig(self, num=None, figsize=defaultFigSize, dpi=defaultDPI):
-        """
-        Add a new figure num (default autoincrement).  For GUI
-        backends, you'll need to instantiate a new window and embed
-        the figure in it.
-        """
-        if num is None:
-            if len(self.figs)>0:
-                num = max(self.figs.keys())+1
-            else:
-                num = 1
-        
-        thisFig = FigureTemplate(figsize=figsize, dpi=dpi)
-        figwin = FigureManagerTemplate(thisFig, num)
-        self.figs[num] = figwin
-        return figwin
 
 class FigureManagerTemplate(FigureManagerBase):
-    """
-    This class manages all the figures for matlab mode.
-
-    For a GUI, you will want this to contain the the Figure class, as
-    well as the GUI window and any toolbars associated with the
-    figure.  See backends/backend_gtk.py FigureManagerGTk for an
-    example.
-    """
+    'GUIs need to override'
     pass
-
 
 
 ########################################################################
@@ -331,7 +304,7 @@ class FigureManagerTemplate(FigureManagerBase):
 # 
 ########################################################################
 
-Gcf = GcfTemplate
+
 FigureManager = FigureManagerTemplate
 AxisText = AxisTextTemplate
 Figure = FigureTemplate

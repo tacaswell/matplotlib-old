@@ -1,20 +1,44 @@
+from __future__ import division
+import sys
+from cbook import True, False
+from transforms import RWRef
 
+class DPI(RWRef):
+    'DPI as a read/write reference'
+    pass
+    
+    
 class Artist:
-    "Abstract base class for someone who renders into a Figure"
+    """
+    Abstract base class for someone who renders into a Figure
 
-    def __init__(self):
+    Public attributes
+      dpi  : a DPI instance
+      bbox : a Bound2D instance in display coords
+      transform : a Transform instance
+    """
+
+    aname = 'Artist'
+    def __init__(self, dpi, bbox, clipOn=True):        
         self._drawable = None
-        self._lod = 0
-        self._dpi = 72
-        
-    def clip_gc(self, gc):
-        "The gc clipping function; no clip by default"        
-        #print 'artist do nothing'
-        pass
+        self._lod = False
+        self.dpi = dpi
+        self.bbox = bbox
+        self._clipOn = True
 
-    def set_dpi(self, dpi):
-        self._dpi = dpi
+
+    def set_clip_on(self, b):
+        'Set whether artist is clipped to bbox'        
+        self.set_child_attr('_clipOn', b)
+
+
+    def set_transform(self, transform):
+        """
+        Set the artist transform for self and all children
+        """
+        self.set_child_attr('transform', transform)
         
+
     def set_child_attr(self, attr, val):
         """
         Set attribute attr for self, and all child artists
@@ -27,52 +51,10 @@ class Artist:
         'Return all artists contained in self'
         return []
 
-
     def get_window_extent(self):
-        """
-        Return the bounding box as left, bottom, width, height in
-        window coords
-        """
-        l, b, w, h = self.get_data_extent()
-        w, h = self.transform_xyscale_to_display(w, h)
-        l, b = self.transform_xy_to_display(l, b)
-        return l, b, w, h
-         
+        'Return the window extent of the Artist as a Bound2D instance'
+        raise NotImplementedError('Derived must override')
 
-    def get_data_extent(self):
-        """
-        Return the bounding box as left, bottom, width, height in
-        data coords of the area
-        """
-        raise NotImplementedError, "Derived must override"
-
-    def transform_xy_to_display(self, x, y):
-        """
-        Transform the points x, y to window coords. Default is convert
-        to int
-        """
-        return x,y
-
-    def transform_xyscale_to_display(self, xscale, yscale):
-        """
-        Transform the xscale, yscale to window coords. Default is
-        convert to int
-        """
-        return xscale, yscale
-
-    def transform_xy_to_user(self, x, y):
-        """
-        Transform the points x, y to user coords from window. Default
-        is convert to int
-        """
-        return x,y
-
-    def transform_xyscale_to_user(self, xscale, yscale):
-        """
-        Transform the xscale, yscale to user coords from window
-        coords. Default is convert to int
-        """
-        return xscale, yscale
 
     def get_dpi(self):
         """
@@ -80,16 +62,6 @@ class Artist:
         """
         return self._dpi
 
-
-    def set_size(self, figsize, dpi):
-        """
-        Set the figsize and dpi
-        """
-        self._figsize = figsize
-        self._dpi = dpi
-
-        for a in self.get_child_artists():
-            a.set_size(figsize, dpi)
 
     def draw(self, drawable=None, *args, **kwargs):
         'Derived classes drawing method'
@@ -123,3 +95,4 @@ class Artist:
             artist.wash_brushes()
 
             
+

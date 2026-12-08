@@ -1,7 +1,16 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.8 2003/10/23 15:42:43 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.11 2003/11/19 16:45:09 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.11  2003/11/19 16:45:09  jdh2358
+# updated plotting commands list
+#
+# Revision 1.10  2003/11/14 00:07:29  jdh2358
+# added log transforms to new API
+#
+# Revision 1.9  2003/11/06 23:09:53  jdh2358
+# fixed some problems with the file release system
+#
 # Revision 1.8  2003/10/23 15:42:43  jdh2358
 # fixed figure text clip bug
 #
@@ -35,8 +44,11 @@ DISTFILES = INSTALL README TODO LICENSE CHANGELOG Makefile GOALS INTERACTIVE \
 MODULES = matplotlib.afm matplotlib.axes matplotlib.artist		\
 	matplotlib.backend_bases matplotlib.cbook matplotlib.lines	\
 	matplotlib.patches matplotlib.matlab matplotlib.mlab		\
+	matplotlib.transforms		\
 	matplotlib.backends.backend_gtk matplotlib.backends.backend_gd	\
-	matplotlib.backends.backend_ps 	matplotlib.backends.backend_template
+	matplotlib.backends.backend_ps 	matplotlib.backends.backend_template \
+        matplotlib.backends.backend_wx
+
 RELEASE = matplotlib-${VERSION}
 
 
@@ -59,6 +71,10 @@ htmldocs:
 	tar cfz site.tar.gz *.html screenshots tut examples
 
 release: ${DISTFILES}
-	python setup.py sdist --formats=gztar,zip;\
-	python setup.py bdist_wininst;
+	${PYTHON} license.py ${VERSION};\
+	${PYTHON} setup.py sdist --formats=gztar,zip;\
+	${PYTHON} setup.py bdist_wininst;
 
+
+pyback: 
+	tar cvfz pyback.tar.gz *.py matplotlib/*.py examples/*.py matplotlib/backends/*.py unit/*.py

@@ -10,28 +10,25 @@ import distutils.sysconfig
 
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, AxisTextBase, _process_text_args
-from matplotlib._matlab_helpers import FigureManagerBase, GcfBase
+     AxisTextBase, FigureBase, FigureManagerBase, _process_text_args,\
+     arg_to_rgb
+from matplotlib._matlab_helpers import Gcf
 
 from matplotlib.afm import AFM
-from matplotlib.cbook import is_string_like, get_recursive_filelist
+from matplotlib.cbook import is_string_like, get_recursive_filelist, True, False
+from matplotlib.transforms import Bound1D, Bound2D, Transform
 
-defaultDPI = 72
-defaultFigSize = 7,5
 defaultPaperSize = 8.5,11
-
-True = 1
-False = 0
 
 def error_msg_ps(msg, *args):
     print >>sys.stderr, 'Error:', msg
     sys.exit()
 
 
-def _nums_to_str(seq, fmt='%1.5f'):
+def _nums_to_str(seq, fmt='%1.3f'):
     return ' '.join([_int_or_float(val, fmt) for val in seq])
 
-def _int_or_float(val, fmt='%1.5f'):
+def _int_or_float(val, fmt='%1.3f'):
     "return val as %d if it's equal to an int, otherwise return fmt%val"
     if is_string_like(val): return val
     ival = int(val)
@@ -45,21 +42,17 @@ class RendererPS(RendererBase):
     def draw_postscript(self, ps):
         self._pswriter.write(ps)
         
-    def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
 
-        #if width!=height: # todo
-        #    raise RuntimeError, 'not ready for ellipses yet'
-
-
-        ps = 'newpath %s ellipse' % _nums_to_str( (x,y,width,height,angle1,angle2))
-        self._draw_ps(ps, gc, filled)
+        ps = 'newpath %s ellipse' % _nums_to_str( (x,y,0.5*width,0.5*height,angle1,angle2))
+        self._draw_ps(ps, gc, faceColor)
         
     def draw_line(self, gc, x1, y1, x2, y2):
         """
         Draw a single line from x1,y1 to x2,y2
         """
         ps = '%s l' % _nums_to_str( (x1,y1,x2,y2) )
-        self._draw_ps(ps, gc, False)
+        self._draw_ps(ps, gc, None)
 
     def draw_lines(self, gc, x, y):
         if len(x)==0: return
@@ -68,18 +61,18 @@ class RendererPS(RendererBase):
         ps.append('newpath %s moveto' % _nums_to_str((x[0], y[0])))
         for tup in zip(x[1:], y[1:]):
             ps.append('%s lineto' % _nums_to_str(tup))
-        self._draw_ps('\n'.join(ps), gc, False)
+        self._draw_ps('\n'.join(ps), gc, None)
         
-    def draw_rectangle(self, gc, filled, x, y, width, height):
+    def draw_rectangle(self, gc, faceColor, x, y, width, height):
         ps = '%s box' % _nums_to_str( (x, y, width, height) )
-        self._draw_ps(ps, gc, filled)
+        self._draw_ps(ps, gc, faceColor)
 
 
-    def draw_polygon(self, gc, filled, points):
+    def draw_polygon(self, gc, faceColor, points):
         verts = [_nums_to_str(xy) for xy in points]
         # build a 2D postscript array
         ps = 'newpath [ [ %s ] ] make-polygon' % ' ] [  '.join(verts)
-        self._draw_ps(ps, gc, filled)
+        self._draw_ps(ps, gc, faceColor)
 
     def draw_point(self, gc, x, y):
         # todo: is there a better way to draw points in postscript?
@@ -95,17 +88,19 @@ class RendererPS(RendererBase):
     def new_gc(self):
         return GraphicsContextPS()
 
-    def _draw_ps(self, ps, gc, filled):
-        if filled: brush= 'fill'
-        else: brush = 'stroke'
+    def _draw_ps(self, ps, gc, faceColor):
+        if faceColor is not None:
+            fill = '%1.3f %1.3f %1.3f setrgbcolor fill' % arg_to_rgb(faceColor)
+        else: fill = ''
         gcprops = self._get_gc_props_ps(gc)
         clip = self._get_gc_clip_ps(gc)
         s = """
 gsave
-  %(clip)s
-  %(ps)s
-  %(gcprops)s
-  %(brush)s
+ %(clip)s
+ %(ps)s
+ %(gcprops)s
+ gsr
+ %(fill)s
 grestore
 """ % locals()
         self._pswriter.write(s)
@@ -119,7 +114,7 @@ grestore
         return ''
         
     def _get_gc_props_ps(self, gc):
-        setcolor = '%1.5f %1.5f %1.5f setrgbcolor' % gc.get_rgb()
+        setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
         linewidth  = '%1.5f setlinewidth' % gc.get_linewidth()
 
         jint = {'miter':0, 'round':1, 'bevel':2}[gc.get_joinstyle()]
@@ -139,7 +134,12 @@ grestore
 
 
 class GraphicsContextPS(GraphicsContextBase):
-    pass
+
+    def set_linestyle(self, style):
+        GraphicsContextBase.set_linestyle(self, style)
+        offset, dashes = self._dashd[style]
+        self.set_dashes(offset, dashes)
+
               
 class FigurePS(FigureBase):
     
@@ -149,11 +149,9 @@ class FigurePS(FigureBase):
         self._figurePatch.set_edgecolor('w')
         self._pswriter = StringIO()
         self._pswriter.write(_psHeader)
-
                
     def add_axis(self, a):
         FigureBase.add_axis(self, a)
-        a.set_size(self.figsize, self.dpi)
 
     def draw(self, drawable=None, *args, **kwargs):
         if drawable is None: drawable=self.drawable
@@ -162,21 +160,21 @@ class FigurePS(FigureBase):
         self._figurePatch.draw(drawable)
 
         for a in self.axes:
-            a.set_size(self.figsize, self.dpi)
+            a.resize()
             a.draw(drawable)
+
         for t in self._text:
-            t.set_size(self.figsize, self.dpi)
             t.draw(drawable)
 
         self._drawable = drawable
 
-    def print_figure(self, filename, dpi=72):
-
+    def print_figure(self, filename, dpi):
+        'dpi is ignored for PS output, it is set depends on the output device'
         # ignore dpi for ps
-        xo = self.dpi*0.5*(defaultPaperSize[0] - self.figsize[0])
-        yo = self.dpi*0.5*(defaultPaperSize[1] - self.figsize[1])
+        xo = self.dpi.get()*0.5*(defaultPaperSize[0] - self.figsize[0])
+        yo = self.dpi.get()*0.5*(defaultPaperSize[1] - self.figsize[1])
 
-        self._pswriter.write('%1.5f %1.5f translate\n' % (xo,yo))
+        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
         self.drawable = RendererPS(self._pswriter)
         self.draw(self.drawable)
         self.drawable.finish()
@@ -192,40 +190,23 @@ class FigurePS(FigureBase):
 
     def realize(self, *args):
         pass
-    
+
     def text(self, x, y, s, *args, **kwargs):
         """
         Add text to figure at location x,y (relative 0-1 coords) See
         the help for Axis text for the meaning of the other arguments
-
         """
-
-        
-        def to_display(x,y):
-            return self._width*x, self._height*y
-
-        def identity(x,y):
-            return x,y
-
-        def clip_gc(gc):
-            gc.set_clip_rectangle( (0, 0, self._width, self._height) )
-
-
 
         override = _process_text_args({}, *args, **kwargs)
         t = AxisTextPS(
+            self.dpi, self.bbox,
             x=x, y=y, text=s,
+            transx = Transform(Bound1D(0,1), self.bbox.x),
+            transy = Transform(Bound1D(0,1), self.bbox.y),
             **override)
-        # todo: still correct?
-        t.transform_xy_to_display = to_display
-        t.transform_xyscale_to_display = identity
-        t.clip_gc = clip_gc
-
-
         self._text.append(t)
         return t
 
-    
 
 def draw_if_interactive():
     pass
@@ -236,29 +217,14 @@ def show():
 
     This should be the last line of your script
     """
-    for figwin in GcfPS.get_all_figwins():
-        figwin.figure.realize()
+    for manager in Gcf.get_all_fig_managers():
+        manager.figure.realize()
 
 
-
-class GcfPS(GcfBase):
-
-    def __init__(self, num=None, pagesize=defaultFigSize, dpi=defaultDPI):
-        GcfBase.__init__(
-            self, num, defaultFigSize, defaultDPI)
-
-        
-    def newfig(self, num=None, figsize=defaultFigSize, dpi=defaultDPI):
-        if num is None:
-            if len(self.figs)>0:
-                num = max(self.figs.keys())+1
-            else:
-                num = 1
-        
-        thisFig = FigurePS(figsize=figsize, dpi=dpi)
-        figwin = FigureManagerPS(thisFig, num)
-        self.figs[num] = figwin
-        return figwin
+def new_figure_manager(num, figsize, dpi):
+    thisFig = FigurePS(figsize, 72)
+    figwin = FigureManagerPS(thisFig, num)
+    return figwin
 
 class FigureManagerPS(FigureManagerBase):
     pass
@@ -275,15 +241,14 @@ class AxisTextPS(AxisTextBase):
             self._fontname,
             self._fontweight,
             self._fontangle)
-        #print(self._fontname, self._fontweight, self._fontangle)
-        #print self._afm.get_fontname()
 
     def _compute_offsets(self):
         """
         Return the (x,y) offsets to adjust for the alignment
         specifications
         """
-        w, h = self._afm.string_width_height(self._text)
+        #w, h = self._afm.string_width_height(self._text)
+        l, b, w, h = self._afm.get_str_bbox(self._text)        
         w *= 0.001*self._fontsize
         h *= 0.001*self._fontsize
 
@@ -315,12 +280,8 @@ class AxisTextPS(AxisTextBase):
         if self._text=='': return
         if self._reset: self._set_font()
 
-        x, y = self.transform_xy_to_display(self._x, self._y)
-        w, h = self._afm.string_width_height(self._text)
-        w *= 0.001*self._fontsize
-        h *= 0.001*self._fontsize
+        x, y = self._get_xy_display()
         ox, oy = self._compute_offsets()
-        #print x,ox,y,oy,w,h
         fontsize = _int_or_float(self._fontsize)
         pos = _nums_to_str((x+ox,y+oy))
 
@@ -335,7 +296,7 @@ class AxisTextPS(AxisTextBase):
 
         gc = drawable.new_gc()
         gc.set_foreground(self._color)        
-        setcolor = '%1.5f %1.5f %1.5f setrgbcolor' % gc.get_rgb()
+        setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
             
         ps = """\
 gsave
@@ -360,27 +321,33 @@ grestore
         pass
 
     def get_window_extent(self):
-        w, h = self._afm.string_width_height(self._text)
-        bbox = self._afm.get_bbox_font()
-        h = bbox[3]-bbox[1]
+        x, y = self._get_xy_display()
+        l,b,w,h = self._afm.get_str_bbox(self._text)
+
+        b *= 0.001*self._fontsize
         w *= 0.001*self._fontsize
         h *= 0.001*self._fontsize
         ox, oy = self._compute_offsets()
-        return self._x+ox, self._y+oy, w, h
-        
-    def get_data_extent(self):
-        
-        w, h = self._afm.string_width_height(self._text)
-        bbox = self._afm.get_bbox_font()
-        h = bbox[3]-bbox[1]
+        left = x+ox+l
+        bottom = y+oy+b
+        if self._rotation=='vertical':
+            l -= h
+            w,h = h,w
+        return Bound2D(left, bottom, w, h)
+
+    def _get_window_extent(self):
+        x, y = self._get_xy_display()
+        l,b,w,h = self._afm.get_bbox_str(self._text).get_bounds()
         w *= 0.001*self._fontsize
         h *= 0.001*self._fontsize
-
-        w,h = self.transform_xyscale_to_user(w,h)
         ox, oy = self._compute_offsets()
-
-        # todo: this is a bad mix of win and data coords!
-        return self._x+ox, self._y+oy, w, h
+        l = x+ox
+        b = y+oy
+        if self._rotation=='vertical':
+            l -= h
+            w,h = h,w
+        return Bound2D(l, b, w, h)
+        
     
     def _set_font(self):
         "Update the font object"
@@ -388,14 +355,13 @@ grestore
             self._fontname,
             self._fontweight,
             self._fontangle)
+        self._reset = False
 
 
 
 
 
 
-
-Gcf = GcfPS
 FigureManager = FigureManagerPS
 AxisText = AxisTextPS
 Figure = FigurePS
@@ -545,6 +511,7 @@ _psHeader = """\
 %% Created by matplotlib http://matplotlib.sourceforge.net
 
 /inch {72 mul} def      % Convert inches->points (1/72 inch)
+/gsr {gsave stroke grestore} def
 
 /l { newpath moveto lineto } def
 

@@ -6,24 +6,69 @@ graphics contexts must implement to serve as a matplotlib backend
 
 from __future__ import division
 import sys
-from artist import Artist
+from Numeric import array
+from artist import Artist, DPI
 from patches import Rectangle
-from cbook import is_string_like, enumerate
+from cbook import is_string_like, enumerate, True, False
+from transforms import Bound1D, Bound2D, Transform, BinOp
+import axes
 
 
-# emulate booleans for python<2.3
-major, minor1, minor2, s, tmp = sys.version_info
-if major<2 or (major==2 and minor1<3):
-    True = 1
-    False = 0
+colors = {
+    'b' : (0.0, 0.0, 1.0),
+    'g' : (0.0, 0.5, 0.0),
+    'r' : (1.0, 0.0, 0.0),
+    'c' : (0.0, 0.75, 0.75),
+    'm' : (0.75, 0, 0.75),
+    'y' : (0.75, 0.75, 0),
+    'k' : (0.0, 0.0, 0.0),
+    'w' : (1.0, 1.0, 1.0),
+    }
+
+
+def arg_to_rgb(arg):
+    """
+    returns a tuple of three floats from 0-1.  arg can be a
+    matlab format string, a html hex color string, an rgb tuple,
+    or a float between 0 and 1.  In the latter case, grayscale is
+    used
+    """
+
+    def looks_like_rgb():
+        try: float(arg[2])
+        except: return 0
+        else: return 1
+
+
+    if looks_like_rgb():
+        return arg
+
+    try: float(arg)
+    except: 
+        if is_string_like(arg) and len(arg)==7 and arg[0]=='#':
+            #print 'hex string:', arg
+            return  hex2color(arg)
+        else: 
+            return colors.get(arg, (0.0, 0.0, 0.0))
+    else:
+        if arg>=0 and arg<=1:
+            return (arg,arg,arg)
+        else:
+            msg = 'Floating point color arg must be between 0 and 1\n' +\
+                  'Found %1.2f' % arg
+            error_msg(msg)
+
 
 
 class RendererBase:
 
-    def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
         """
         pass  # derived must override
 
@@ -46,18 +91,23 @@ class RendererBase:
         """
         pass  # derived must override
 
-    def draw_polygon(self, gc, filled, points):
+    def draw_polygon(self, gcEdge, faceColor, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
+
         """  
         pass # derived must override
 
-    def draw_rectangle(self, gc, filled, x, y, width, height):
+    def draw_rectangle(self, gcEdge, faceColor, x, y, width, height):
         """
-        Draw a rectangle with lower left at x,y with width and height If
-        filled=True, fill the rectangle with the gc foreground gc is a
-        GraphicsContext instance
+        Draw a rectangle with lower left at x,y with width and height.
+
+        If faceColor is not None, fill the rectangle with it.  gcEdge
+        is a GraphicsContext instance
         """
         pass # derived must override
 
@@ -71,24 +121,19 @@ class RendererBase:
 def hex2color(s):
     "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"
     if s.find('#')!=0 or len(s)!=7:
-        raise ValueError, 's must be a hex string like "#efefef#'
+        raise ValueError('s must be a hex string like "#efefef#')
     r,g,b = map(lambda x: int('0x' + x, 16)/256.0, (s[1:3], s[3:5], s[5:7]))
     return r,g,b
 
-class GraphicsContextBase:
+class GraphicsContextBase:    
 
-    colors = {
-        'b' : (0.0, 0.0, 1.0),
-        'g' : (0.0, 0.5, 0.0),
-        'r' : (1.0, 0.0, 0.0),
-        'c' : (0.0, 0.75, 0.75),
-        'm' : (0.75, 0, 0.75),
-        'y' : (0.75, 0.75, 0),
-        'k' : (0.0, 0.0, 0.0),
-        'w' : (1.0, 1.0, 1.0),
-        }
-
-    
+    # a mapping from dash styles to suggested offset, dash pairs
+    _dashd = {
+        'solid'   : (None, None),
+        'dashed'  : (0, array([6.0, 6.0])),
+        'dashdot' : (0, array([3.0, 5.0, 1.0, 5.0])),
+        'dotted'  : (0, array([1.0, 2.0]))
+              }
 
     def __init__(self):
         self._rgb = (0.0, 0.0, 0.0)
@@ -97,41 +142,7 @@ class GraphicsContextBase:
         self._joinstyle = 'miter'
         self._dashes = None, None
         self._cliprect = None
-        
-    def _arg_to_rgb(self, arg):
-        """
-        returns a tuple of three floats from 0-1.  arg can be a
-        matlab format string, a html hex color string, an rgb tuple,
-        or a float between 0 and 1.  In the latter case, grayscale is
-        used
-        """
-
-        def looks_like_rgb():
-            try: float(arg[2])
-            except: return 0
-            else: return 1
-
-
-        if looks_like_rgb():
-            return arg
-
-        try: float(arg)
-        except: 
-            if is_string_like(arg) and len(arg)==7 and arg[0]=='#':
-                #print 'hex string:', arg
-                return  hex2color(arg)
-            else: 
-                return self.colors.get(arg, (0.0, 0.0, 0.0))
-        else:
-            if arg>=0 and arg<=1:
-                print 1
-                return (arg,arg,arg)
-            else:
-                print 2
-                msg = 'Floating point color arg must be between 0 and 1\n' +\
-                      'Found %1.2f' % arg
-                error_msg(msg)
-
+        self._linestyle = 'solid'
 
 
     def get_clip_rectangle(self):
@@ -162,6 +173,13 @@ class GraphicsContextBase:
         """
         return self._joinstyle
 
+    def get_linestyle(self, style):
+        """
+        Return the linestyle: one of ('solid', 'dashed', 'dashdot',
+        'dotted').  
+        """
+        return self._linestyle
+
     def get_rgb(self):
         """
         returns a tuple of three floats from 0-1.  color can be a
@@ -174,6 +192,17 @@ class GraphicsContextBase:
         Set the clip rectangle with sequence (left, bottom, width, height)
         """
         self._cliprect = rectangle
+
+
+    def set_linestyle(self, style):
+        """
+        Set the linestyle to be one of ('solid', 'dashed', 'dashdot',
+        'dotted').  
+        """
+        if style not in ('solid', 'dashed', 'dashdot', 'dotted'):
+            error_msg('Unrecognized linestyle.  Found %s' % js)
+            return
+        self._linestyle = style
 
     def set_dashes(self, dash_offset, dash_list):
         """
@@ -189,7 +218,7 @@ class GraphicsContextBase:
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
         """
-        self._rgb = self._arg_to_rgb(fg)
+        self._rgb = arg_to_rgb(fg)
 
     def set_graylevel(self, frac):
         """
@@ -228,9 +257,26 @@ class GraphicsContextBase:
         """
         return self._linewidth
 
+    def copy_properties(self, gc):
+        'Copy properties from gc to self'
+        self._rgb = gc._rgb
+        self._linewidth = gc._linewidth
+        self._capstyle = gc._capstyle
+        self._joinstyle = gc._joinstyle
+        self._dashes = gc._dashes
+        self._cliprect = gc._cliprect
+        
+        
 class AxisTextBase(Artist):
     """
     Handle storing and drawing of text in window or data coordinates
+
+    Publicly accessible attributes
+      dpi     : a DPI instance
+      bbox    : the display bounding box Bound2D instance
+      transx : the transform of the x data
+      transy : the transform of the y data
+
     """
     fontweights = {'normal' : None,  # set these constants as app for backend
                    'bold' : None,
@@ -245,7 +291,10 @@ class AxisTextBase(Artist):
         'oblique' : None,
         }
 
-    def __init__(self, x=0, y=0, text='',
+    def __init__(self,
+                 dpi,
+                 bbox,
+                 x=0, y=0, text='',
                  color='k',
                  verticalalignment='bottom',
                  horizontalalignment='left',
@@ -254,10 +303,15 @@ class AxisTextBase(Artist):
                  fontweight='normal',
                  fontangle='normal',
                  rotation=None,
+                 transx=Transform(), 
+                 transy=Transform(),
                  ):
-        Artist.__init__(self)
+        
+        Artist.__init__(self, dpi, bbox)
+        self.transx = transx
+        self.transy = transy
         self._x, self._y = x, y
-
+        
         self._color = color
         self._text = text
         self._verticalalignment = verticalalignment
@@ -267,9 +321,9 @@ class AxisTextBase(Artist):
         self._fontsize = fontsize
         self._fontweight = fontweight
         self._fontangle = fontangle
-        self._reset=1
+        self._reset = True
         self._eraseImg = None
-
+        self._lastDPI = self.dpi.get()  # watch for changes in dpi
         
     def _compute_offsets(self):
         """
@@ -278,20 +332,10 @@ class AxisTextBase(Artist):
         """
         return 0,0  # derived must override
 
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text to the drawable 
-        """
-        pass # derived must override
-
+            
     def erase(self):
         pass # derived must override (optional)
 
-    def get_data_extent(self):
-        """
-        Return the ink extent of the text as (lower, bottom, width, height)
-        """
-        return 0,0,0,0  # derived must override
 
     def get_fontname(self):
         "Return the font name as string"
@@ -314,8 +358,9 @@ class AxisTextBase(Artist):
         return self._horizontalalignment
 
     def get_position(self):
+        "Return x, y as tuple"
         return self._x, self._y
-    
+
     def get_text(self):
         "Get the text as string"
         return self._text
@@ -324,22 +369,14 @@ class AxisTextBase(Artist):
         "Return the vertical alignment as string"
         return self._verticalalignment
 
-    def get_left_right(self):
-        "get the left, right boundaries of the text in in win coords"
-        ox,oy = self._compute_offsets()
-        return self._x + ox, self._x + ox + self._width
+    def _get_xy_display(self):
+        try: x = self._x.get()
+        except AttributeError: x = self._x
+        try: y = self._y.get()
+        except AttributeError: y = self._y
 
-    def get_bottom_top(self):
-        "get the  bottom, top boundaries of the text in win coords"
-
-        ox,oy = self._compute_offsets()
-        return self._y + oy + self._height, self._y
-
-    def get_position(self):
-        "Return x, y as tuple"
-        return self._x, self._y
-
-
+        return self.transx.positions(x), self.transy.positions(y)
+        
     def wash_brushes(self):
         "Flush all state vars and prepare for a clean redraw"
         self._reset = 1
@@ -365,8 +402,7 @@ class AxisTextBase(Artist):
         """
         legal = ('center', 'right', 'left')
         if align not in legal:
-            raise ValueError,\
-                  'Horizontal alignment must be one of %s' % legal
+            raise ValueError('Horizontal alignment must be one of %s' % legal)
         if self._horizontalalignment == align: return     
         self._state_change()
         self._horizontalalignment = align
@@ -376,6 +412,10 @@ class AxisTextBase(Artist):
         "Update the font object"
         pass # derived must override
 
+    def _set_font_on_dpi_change(self):
+        if self.dpi.get() != self._lastDPI:
+            self._set_font()
+            
     def set_fontname(self, fontname):
         """
         Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
@@ -414,9 +454,21 @@ class AxisTextBase(Artist):
         
         
     def set_position(self, xy):
-        if xy == (self._x, self._y): return
+        self.set_x(xy[0])
+        self.set_y(xy[1])
+
+    def set_x(self, x):        
+        if x == self._x: return
         self._state_change()
-        self._x, self._y = xy        
+        try: self._x.set(x)
+        except AttributeError: self._x = x
+
+
+    def set_y(self, y):
+        if y == self._y: return
+        self._state_change()
+        try: self._y.set(y)
+        except AttributeError: self._y = y
         
     def set_rotation(self, s):
         "Currently only s='vertical', or s='horizontal' are supported"
@@ -433,22 +485,13 @@ class AxisTextBase(Artist):
 
         legal = ('top', 'bottom', 'center')
         if align not in legal:
-            raise ValueError,\
-                  'Vertical alignment must be one of %s' % legal
+            raise ValueError('Vertical alignment must be one of %s' % legal)
 
         if self._verticalalignment == align: return
         self._state_change()
         self._verticalalignment = align
         
         
-    def set_drawing_area(self, da):
-        "Update the drawing area the widget renders into"
-        # todo: get rid of set drawing area 
-        #print 'Setting da for', self._text
-        Artist.set_drawing_area(self, da)
-
-        self._state_change()
-
     def set_text(self, text):
         "Set the text"
         if self._text == text: return
@@ -468,8 +511,8 @@ class AxisTextBase(Artist):
                  'fontangle', 'rotation')
         for k,v in d.items():
             if k not in legal:
-                raise ValueError, 'Illegal key %s.  Legal values are %s' % (
-                    k, legal)
+                raise ValueError('Illegal key %s.  Legal values are %s' % (
+                    k, legal))
             self.__dict__['_' + k] = v
             #print self.__dict__
         self._state_change()
@@ -485,22 +528,24 @@ class FigureBase:
         DPI is dots per inch 
         """
         self.figsize = figsize
-        self.dpi = dpi
+        self.bbox = Bound2D(0, 0, figsize[0]*dpi, figsize[1]*dpi)
+        self.dpi = DPI(dpi)
         self.axes = []
         self.drawable = None
         self._text=[]
-        self._width = figsize[0]*dpi
-        self._height = figsize[1]*dpi
         
         self._figurePatch = Rectangle(
-            (0,0), self._width, self._height,
-            facecolor=facecolor, edgecolor=edgecolor)
+            self.dpi, self.bbox, 
+            (0,0), 1, 1,
+            facecolor=facecolor, edgecolor=edgecolor,
+            transx = Transform( Bound1D(0,1), self.bbox.x),
+            transy = Transform( Bound1D(0,1), self.bbox.y),
+            )
         
 
     def add_axis(self, a):
         self.axes.append(a)
-        a.set_size(self.figsize, self.dpi)
-                
+        a.set_clip_on(False)
     def clear(self):
         self.axes = []
         self.draw()
@@ -514,31 +559,84 @@ class FigureBase:
     def get_axes(self):
         return self.axes
 
+
+
     def realize(self, *args):
         """
         This method will be called when the system is ready to draw,
         eg when a GUI window is realized
         """
         pass   # derived must override
-    
-    def text(self, x, y, text, *args, **kwargs):
+
+
+    def text(self, x, y, s, *args, **kwargs):
         """
         Add text to figure at location x,y (relative 0-1 coords) See
         the help for Axis text for the meaning of the other arguments
         """
         pass
 
-def _process_text_args(override, *args, **kwargs):
+class FigureManagerBase:
+    def __init__(self, figure, num):
+        self.figure = figure
+        self.num = num
+        self.axes = {}
+
+    def add_subplot(self, *args, **kwargs):
+        """
+        Add a subplot to the current figure
+        """
+        if self.axes.has_key(args):
+            self.currentAxis = self.axes[args]
+        else:
+            a = axes.Subplot(self.figure, *args, **kwargs)
+            self.figure.add_axis(a)
+            self.axes[args] = a
+            self.currentAxis = a
+            return a
+        
+    def add_axes(self, rect, axisbg):
+        """
+        Add an axes to the current figure
+        """
+        rect = tuple(rect)
+        if self.axes.has_key(rect):
+            self.currentAxis = self.axes[rect]
+            return self.currentAxis
+        else:
+            a = axes.Axes(self.figure, position=rect, axisbg=axisbg)
+            self.figure.add_axis(a)
+            self.axes[rect] = a
+            self.currentAxis = a
+            return a
+
+    def get_current_axis(self):
+        """
+        Return the current axes
+        """
+        try:
+            return self.currentAxis
+        except AttributeError:
+            self.add_subplot(111)
+            return self.currentAxis
+
+    def set_current_axes(self, a):
+        """
+        Set the current axes to be a
+        """
+        if a not in self.axes.values():
+            error_msg('Axes is not in current figure')
+        self.currentAxis = a
+
+    def destroy(self):
+        pass
+
+def _process_text_args(override, fontdict=None, **kwargs):
     "Return an override dict.  See 'text' docstring for info"
 
-    if len(args)>1:
-        raise ValueError, 'Only a single optional arg can be supplied to text'
-    if len(args)==1:
-        if not isinstance(args[0], dict):
-            msg = 'The optional nonkeyword argument to text must be a dict'
-            raise TypeError, msg
+    if fontdict is not None:
+        override.update(fontdict)
 
-        override.update(args[0])
     override.update(kwargs)
     return override
 

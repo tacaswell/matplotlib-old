@@ -1,5 +1,19 @@
+"""
+A collection of utility functions and classes.  Many (but not all)
+from the Python Cookbook -- hence the name cbook
+"""
 from __future__ import generators
 import re, os, errno, sys
+
+
+major, minor1, minor2, s, tmp = sys.version_info
+if major<2 or (major==2 and minor1<3):
+    True = 1
+    False = 0
+else:
+    True = True
+    False = False
+
 
 class Bunch:
    """
@@ -18,39 +32,39 @@ class Bunch:
       self.__dict__.update(kwds)
 
 def iterable(obj):
-   try: iter(obj)
-   except: return 0
-   return 1
+    try: len(obj)
+    except: return 0
+    return 1
       
 
 def is_string_like(obj):
-   try: obj + ''
-   except (TypeError, ValueError): return 0
-   return 1
+    try: obj + ''
+    except (TypeError, ValueError): return 0
+    return 1
 
 def is_scalar(obj):
-   return is_string_like(obj) or not iterable(obj)
+    return is_string_like(obj) or not iterable(obj)
 
 def flatten(seq, scalarp=is_scalar):
-   """
-   this generator flattens nested containers such as
+    """
+    this generator flattens nested containers such as
 
-   >>> l=( ('John', 'Hunter'), (1,23), [[[[42,(5,23)]]]])
+    >>> l=( ('John', 'Hunter'), (1,23), [[[[42,(5,23)]]]])
 
-   so that
+    so that
 
-   >>> for i in flatten(l): print i,
-   John Hunter 1 23 42 5 23
+    >>> for i in flatten(l): print i,
+    John Hunter 1 23 42 5 23
 
-   By: Composite of Holger Krekel and Luther Blissett
-   From: http://aspn.activestate.com/ASPN/Cookbook/Python/Recipe/121294
-   and Recipe 1.12 in cookbook
-   """
-   for item in seq:
-      if scalarp(item): yield item
-      else:
-         for subitem in flatten(item, scalarp):
-            yield subitem
+    By: Composite of Holger Krekel and Luther Blissett
+    From: http://aspn.activestate.com/ASPN/Cookbook/Python/Recipe/121294
+    and Recipe 1.12 in cookbook
+    """
+    for item in seq:
+        if scalarp(item): yield item
+        else:
+            for subitem in flatten(item, scalarp):
+               yield subitem
 
 
 
@@ -312,3 +326,5 @@ def get_recursive_filelist(args):
             files.extend(newfiles)
 
     return [f for f in files if not os.path.islink(f)]
+
+

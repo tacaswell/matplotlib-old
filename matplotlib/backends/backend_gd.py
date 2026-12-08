@@ -2,6 +2,7 @@
 A gd backend http://newcenturycomputers.net/projects/gdmodule.html
 """
 
+from __future__ import division
 import sys, os, math
 import distutils.sysconfig
 
@@ -9,14 +10,14 @@ try: import gd
 except ImportError:
     print >>sys.stderr, 'You must first install the gd module http://newcenturycomputers.net/projects/gdmodule.html'
 
-from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, AxisTextBase, _process_text_args, error_msg
-from matplotlib._matlab_helpers import FigureManagerBase, GcfBase
+from matplotlib.backend_bases import RendererBase, \
+     GraphicsContextBase, FigureBase, FigureManagerBase,\
+     AxisTextBase, _process_text_args, error_msg, arg_to_rgb
 
-defaultDPI =     150     # the default dots per inch resolution
-defaultFigSize = (7,5)   # the default canvas size in inches
-#defaultFigSize = (10,10)
+from matplotlib._matlab_helpers import Gcf
+from matplotlib.transforms import Bound1D, Bound2D, Transform
 
+SCREENDPI = 75  # constant GD uses for screen DPI
 
 def error_msg_template(msg, *args):
     """
@@ -33,26 +34,29 @@ class RendererGD(RendererBase):
     """
 
     # todo: can gd support cap and join styles?
-    def __init__(self, im):
+    def __init__(self, im, dpi):
         "Initialize the renderer with a gd image instance"
         self.im = im
         self._cached = {}  # a map from get_color args to colors
 
         self.width, self.height = im.size()
-        
-    def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
+        self.dpi = dpi
+    def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0
         """
         # todo: are angles in degrees or radians?
-        color = self.get_gd_color(gc)
+        color = self.get_gd_color( gc.get_rgb() )
         center = int(x), self.height-int(y)
         wh = int(width), int(height)
+        a1, a2 = int(angle1), int(angle2)
+        
+        self.im.arc(center, wh, a1, a2, color)
 
-        #print angle1, angle2
-        self.im.arc(center, wh, int(angle1), int(angle2), color)
-        if filled: self.im.fill( center, color)
+        if faceColor is not None:
+            color = self.get_gd_color( arg_to_rgb(faceColor) )
+            self.im.fill( center, color )
 
     def draw_line(self, gc, x1, y1, x2, y2):
         """
@@ -74,24 +78,25 @@ class RendererGD(RendererBase):
         self.im.lines(points, gd.gdStyled)
 
     
-    def draw_polygon(self, gc, filled, points):
+    def draw_polygon(self, gc, faceColor, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
         """
 
-        color = self.get_gd_color(gc)
+        color = self.get_gd_color( gc.get_rgb() )
 
         points = [(int(x), self.height-int(y)) for x,y in points]
 
-        if filled:
-            self.im.filledPolygon(points, color)
-        else:
+
+        if faceColor is not None:
+            faceColor = self.get_gd_color( arg_to_rgb(faceColor) )
+            self.im.filledPolygon(points, faceColor)
+
+        if color != faceColor:
             self.im.polygon(points, color)
-
-        
-
-    def draw_rectangle(self, gc, filled, x, y, width, height):
+            
+    def draw_rectangle(self, gc, faceColor, x, y, width, height):
         """
         Draw a rectangle at lower left x,y with width and height
         If filled=True, fill the rectangle with the gc foreground
@@ -100,18 +105,24 @@ class RendererGD(RendererBase):
 
         lb = int(x), self.height-int(y)
         ur = int(x+width), self.height-int((y+height))
-        color = self.get_gd_color(gc)
-        if filled:
-            self.im.filledRectangle(ur, lb, color)
-        else:
+        color = self.get_gd_color( gc.get_rgb() )
+
+        
+        if faceColor is not None:
+            faceColor = self.get_gd_color( arg_to_rgb(faceColor) )
+            self.im.filledRectangle(ur, lb, faceColor)
+
+        if color != faceColor:
             self.im.rectangle(ur, lb, color)
+
+
 
     def draw_point(self, gc, x, y):
         """
         Draw a single point at x,y
         """
         self.im.setPixel((int(x),self.height-int(y)),
-                         self.get_gd_color(gc))
+                         self.get_gd_color( gc.get_rgb() ))
 
 
     def finish(self):
@@ -126,13 +137,11 @@ class RendererGD(RendererBase):
         #return GraphicsContextGD( gd.image(size) )
         return GraphicsContextGD( self.im )
 
-    def get_gd_color(self, gc):
+    def get_gd_color(self, rgb):
         """
         RGB is a unit RGB tuple, return a gd color
         """
 
-
-        rgb = gc.get_rgb()
         try: return self._cached[rgb]
         except KeyError: pass
         
@@ -152,10 +161,11 @@ class RendererGD(RendererBase):
         return color
 
     def _set_gd_style(self, gc):
-        color = self.get_gd_color(gc)
+        color = self.get_gd_color( gc.get_rgb() )
         offset, dashes = gc.get_dashes()
 
         if dashes is not None:
+            dashes = self.dpi.get()/72.0*dashes
             style = []
             for on, off in zip(dashes[:-1], dashes[1:]):
                 style.extend([color]*int(on))
@@ -177,6 +187,11 @@ class GraphicsContextGD(GraphicsContextBase):
         GraphicsContextBase.__init__(self)
         self.im = im
         
+    def set_linestyle(self, style):
+        GraphicsContextBase.set_linestyle(self, style)
+        offset, dashes = self._dashd[style]
+        self.set_dashes(offset, dashes)
+
               
 class FigureGD(FigureBase):
     """
@@ -184,14 +199,14 @@ class FigureGD(FigureBase):
     which in turn contain lines, patches, and more text
     """
     def __init__(self, figsize, dpi, facecolor='w', edgecolor='w'):
+        dpi = 72.0/SCREENDPI*dpi
         FigureBase.__init__(self, figsize, dpi, facecolor, edgecolor)
         self._isRealized = False
-        self._width = int(self._width)
-        self._height = int(self._height)
 
         white = 1,1,1
         self._figurePatch.set_facecolor( white )
         self._figurePatch.set_edgecolor( white)
+
     def draw(self, drawable, *args, **kwargs):
         """
         Render the figure using RendererGD instance drawable
@@ -216,23 +231,25 @@ class FigureGD(FigureBase):
 
         # todo -- how should we handle dpi?
         """
-
-        self.dpi = dpi
-        self._width, self._height = self.figsize[0]*dpi, self.figsize[1]*dpi
-
-        self._figurePatch.set_width(self._width)
-        self._figurePatch.set_height(self._height)
-        im = gd.image((int(self._width), int(self._height)))
-        drawable = RendererGD(im)
+        dpi = 72.0/SCREENDPI*dpi
+        oldDPI = self.dpi.get()
+        scale = dpi/oldDPI
+        xmax = self.bbox.x.max()
+        ymax = self.bbox.y.max()
+        self.bbox.x.set_max(scale*xmax)
+        self.bbox.y.set_max(scale*ymax)
+        
+        self.dpi.set(dpi)
+        left, bottom, width, height = self.bbox.get_bounds()
+        im = gd.image((int(width), int(height)))
+        drawable = RendererGD(im, self.dpi)
         for a in self.axes:
             a.set_child_attr('_im', im)
-            a.set_size(self.figsize, dpi) # todo redundant
+            a.resize()
 
         for t in self._text:
             t.set_child_attr('_im', im)
-            t.set_size(self.figsize, dpi) # todo redundant
-
-
+            
         self.draw(drawable)
         drawable.finish()
 
@@ -240,35 +257,22 @@ class FigureGD(FigureBase):
         if not len(ext): filename += '.png'
         im.writePng( file(filename, 'w') )
         # todo allow write jpg based on identified extension
+        # allow write to ps based on extension
 
 
-    def realize(self, *args):
-        """
-        This method will be called when the system is ready to draw,
-        eg when a GUI window is realized
-        """
-        # nothing to do cause we have no display
-        pass
-    
     def text(self, x, y, s, *args, **kwargs):
         """
         Add text to figure at location x,y (relative 0-1 coords) See
-        the help for matlab text command for the meaning of the other arguments
+        the help for Axis text for the meaning of the other arguments
         """
-        # Something like the following
-
-        def to_display(x,y):
-            # your actual conversion func to display coords here
-            return self._width*x, self._height*y 
-
-        def clip_gc(gc):
-            # your actual gc clip func here
-            gc.set_clip_rectangle( (0, 0, self._width, self._height) )
 
         override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextGD( x=x, y=y, text=s, **override)
-        t.transform_xy_to_display = to_display
-        t.clip_gc = clip_gc
+        t = AxisTextGD(
+            self.dpi, self.bbox,
+            x=x, y=y, text=s,
+            transx = Transform(Bound1D(0,1), self.bbox.x),
+            transy = Transform(Bound1D(0,1), self.bbox.y),
+            **override)
         self._text.append(t)
         return t
 
@@ -280,31 +284,17 @@ class AxisTextGD(AxisTextBase):
     Handle storing and drawing of text
     """
 
-    def __init__(self, x=0, y=0, text='',
-                 color='k',
-                 verticalalignment='bottom',
-                 horizontalalignment='left',
-                 fontname='Vera',
-                 fontsize=10,
-                 fontweight='normal',
-                 fontangle='normal',
-                 rotation=None,
-                 ):
-        AxisTextBase.__init__(
-            self, x, y, text, color,
-            verticalalignment, horizontalalignment,
-            fontname, fontsize, fontweight, fontangle,
-            rotation)
-        #print self._fontname
-        self._font = fontManager.findfont(fontname, fontweight, fontangle)
+    def __init__(self, *args, **kwargs):                                  
+        AxisTextBase.__init__(self, *args, **kwargs)
+        self._font = fontManager.findfont(
+            self._fontname, self._fontweight, self._fontangle)
         
     def _compute_offsets(self):
         """
         Return the (x,y) offsets to adjust for the alignment
         specifications
         """
-        scale = self._dpi/96.0
-        #scale = 1.0
+        scale = self.dpi.get()/72.0
         try:
             llx, lly, lrx, lry, urx, ury, ulx, uly = \
                  self._im.get_bounding_rect(
@@ -313,13 +303,14 @@ class AxisTextGD(AxisTextBase):
             error_msg('Could not load font %s.  Try setting GDFONTPATH to include this font' % self._font)
             
         w = lrx - llx
-        h = lry - ury
+        h = lly - uly
+
         #print self._text, llx, lrx, lry, ury
         if self._rotation=='vertical':
             w, h = h, w
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
+            if self._horizontalalignment=='center': offsetx = w/2
+            elif self._horizontalalignment=='right': offsetx = 0
+            else: offsetx = w
 
             if self._verticalalignment=='center': offsety = -h/2
             elif self._verticalalignment=='top': offsety = -h
@@ -333,49 +324,52 @@ class AxisTextGD(AxisTextBase):
             elif self._verticalalignment=='top': offsety = -h
             else: offsety = 0
 
-        #print self._text, (offsetx, offsety) 
         return (offsetx, offsety)
 
     def _draw(self, drawable, *args, **kwargs):
         """
         Render the text using the RendererGD instance
         """
-
-        if self._reset: self._set_font()
-        x, y = self.transform_xy_to_display(self._x, self._y)
-        ox, oy = self._compute_offsets()
-
-        pos = int(x+ox), drawable.height-int(y+oy)
+        x,y = self._get_xy_pos()
+        y = drawable.height - y
+        
         gc = drawable.new_gc()
-        self.clip_gc(gc)
         gc.set_foreground(self._color)
-        color = drawable.get_gd_color(gc)
+        color = drawable.get_gd_color( gc.get_rgb() )
 
         if self._rotation=='vertical': angle=math.pi/2.0
         else: angle = 0
 
-        scale = self._dpi/96.0
-        #print self._text, self._font, self._fontsize, self._font
+        scale = self.dpi.get()/SCREENDPI
         self._im.string_ft(self._font, scale*self._fontsize, angle,
-                            pos, self._text, color)
+                            (x,y), self._text, color)
 
-        #self._im.string(2, pos, self._text, color)
         self._drawable = drawable
          
-    def get_data_extent(self):
-        """
-        Return the ink extent of the text as (lower, bottom, width, height)
-        """
-        scale = self._dpi/96.0
-        #scale = 1.0
-        x, y = self.transform_xy_to_display(self._x, self._y)
+    def _get_xy_pos(self):
+        if self._reset: self._set_font()
+        x, y = self._get_xy_display()
         ox, oy = self._compute_offsets()
-        llx, lly, lrx, lry, urx, ury, ulx, uly = \
-             self._im.get_bounding_rect(
-            self._font, scale*self._fontsize, 0.0, (0,0), self._text)
-        
-        return (int(x+ox), int(y+oy), lrx-llx, lly-uly)
+        pos = int(x+ox), int(y+oy)
+        return pos
     
+    def get_window_extent(self):
+
+        # there is a very small error in the x window extent.  Don't
+        # know where it is coming from right now
+        x,y = self._get_xy_pos()
+        scale = self.dpi.get()/SCREENDPI
+        llx, lly, lrx, lry, urx, ury, ulx, uly = self._im.get_bounding_rect(
+            self._font, scale*self._fontsize, 0.0, (x,y), self._text) 
+        w = lrx - llx
+        h = lly - uly
+        if self._rotation=='vertical':
+            w,h = h,w
+            x = x - w
+        bbox = Bound2D(x, y, w, h)
+        return bbox
+    
+
     def _set_font(self):
         """
         Update any font information; this function will be called if
@@ -391,50 +385,20 @@ class AxisTextGD(AxisTextBase):
 #
 ########################################################################
 
-def draw_if_interactive():
-    """
-    This should be overriden in a windowing environment if drawing
-    should be done in interactive python mode
-    """
-    pass
+def draw_if_interactive():  pass
 
-def show():
-    """
-    This is usually the last line of a matlab script and tells the
-    backend that it is time to draw.  In interactive mode, this may be
-    a do nothing func.  See the GTK backend for an example of how to
-    handle interactive versus batch mode
-    """
-    for figwin in GcfGD.get_all_figwins():
-        figwin.figure.realize()
+def show(): pass
 
-
-class GcfGD(GcfBase):
+def new_figure_manager(num, figsize, dpi):
     """
-    This class wraps the current figure instance and instantiates new
-    figures if noe are current
+    Add a new figure num (default autoincrement).  For GUI
+    backends, you'll need to instantiate a new window and embed
+    the figure in it.
     """
-    def __init__(self, num=None, pagesize=(7,5), dpi=300):
-        GcfBase.__init__(
-            self, num, defaultFigSize, defaultDPI)
+    thisFig = FigureGD(figsize, dpi)
+    figwin = FigureManagerGD(thisFig, num)
+    return figwin
 
-        
-    def newfig(self, num=None, figsize=defaultFigSize, dpi=defaultDPI):
-        """
-        Add a new figure num (default autoincrement).  For GUI
-        backends, you'll need to instantiate a new window and embed
-        the figure in it.
-        """
-        if num is None:
-            if len(self.figs)>0:
-                num = max(self.figs.keys())+1
-            else:
-                num = 1
-        
-        thisFig = FigureGD(figsize=figsize, dpi=dpi)
-        figwin = FigureManagerGD(thisFig, num)
-        self.figs[num] = figwin
-        return figwin
 
 class FigureManagerGD(FigureManagerBase):
     """
@@ -515,7 +479,6 @@ fontManager = FontManager()
 # 
 ########################################################################
 
-Gcf = GcfGD
 FigureManager = FigureManagerGD
 AxisText = AxisTextGD
 Figure = FigureGD

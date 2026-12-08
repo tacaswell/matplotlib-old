@@ -54,6 +54,7 @@ Credits:
 
 from __future__ import division
 import MLab
+import sys
 from MLab import *
 from Numeric import *
 from LinearAlgebra import inverse, eigenvectors
@@ -158,7 +159,6 @@ def psd(x, NFFT=256, Fs=2, detrend=detrend_none,
     ind = range(0,len(x)-NFFT+1,step)
     n = len(ind)
     Pxx = zeros((numFreqs,n), Float)
-
     # do the ffts of the slices
     for i in range(n):
         thisX = x[ind[i]:ind[i]+NFFT]
@@ -170,10 +170,10 @@ def psd(x, NFFT=256, Fs=2, detrend=detrend_none,
     # windowing loss; see Bendat & Piersol Sec 11.5.2
     if n>1: Pxx = mean(Pxx,1)
     Pxx = divide(Pxx, norm(windowVals)**2)
-    freqs = Fs/NFFT*arange(0,numFreqs)
+
+    freqs = Fs/NFFT*arange(numFreqs)
+    Pxx.shape = len(freqs),
     return Pxx, freqs
-
-
 
 def csd(x, y, NFFT=256, Fs=2, detrend=detrend_none,
         window=window_hanning, noverlap=0):
@@ -228,13 +228,16 @@ def csd(x, y, NFFT=256, Fs=2, detrend=detrend_none,
         thisY = windowVals*detrend(thisY)
         fx = fft(thisX)
         fy = fft(thisY)
-        Pxy[:,i] = fy[:numFreqs]*conjugate(fx[:numFreqs])
+        Pxy[:,i] = conjugate(fx[:numFreqs])*fy[:numFreqs]
+
+
 
     # Scale the spectrum by the norm of the window to compensate for
     # windowing loss; see Bendat & Piersol Sec 11.5.2
     if n>1: Pxy = mean(Pxy,1)
     Pxy = divide(Pxy, norm(windowVals)**2)
     freqs = Fs/NFFT*arange(numFreqs)
+    Pxy.shape = len(freqs),
     return Pxy, freqs
 
 def cohere(x, y, NFFT=256, Fs=2, detrend=detrend_none,
@@ -253,16 +256,15 @@ def cohere(x, y, NFFT=256, Fs=2, detrend=detrend_none,
     Returns the tuple Cxy, freqs
 
     """
-
     
-    Pxx,f = psd(x, NFFT=NFFT, Fs=Fs, detrend=detrend,
-              window=window, noverlap=noverlap)
-    Pyy,f = psd(y, NFFT=NFFT, Fs=Fs, detrend=detrend,
-              window=window, noverlap=noverlap)
-    Pxy,f = csd(x, y, NFFT=NFFT, Fs=Fs, detrend=detrend,
-              window=window, noverlap=noverlap)
+    if len(x)<2*NFFT:
+       print >>sys.stderr, 'Coherence is calculated by averaging over NFFT length segments.  Your signal is too short for your choice of NFFT'
+    Pxx,f = psd(x, NFFT, Fs, detrend, window, noverlap)
+    Pyy,f = psd(y, NFFT, Fs, detrend, window, noverlap)
+    Pxy,f = csd(x, y, NFFT, Fs, detrend, window, noverlap)
 
     Cxy = divide(absolute(Pxy)**2, Pxx*Pyy)
+    Cxy.shape = len(f),
     return Cxy, f
 
 def corrcoef(*args):
@@ -750,7 +752,7 @@ def rem(x,y):
             return x - y * fix(x/y)
         except OverflowError:
             return None
-    print 'Dimension error'
+    print >>sys.stderr, 'Dimension error'
     return None
 
 def norm(x,y=2):
@@ -786,7 +788,7 @@ def norm(x,y=2):
         elif y=='fro':
             return MLab.sqrt(MLab.sum(MLab.diag(Numeric.matrixmultiply(MLab.transpose(x),x))))
         else:
-            print 'Second argument not permitted for matrices'
+            print >>sys.stderr, 'Second argument not permitted for matrices'
             return None
         
     else:

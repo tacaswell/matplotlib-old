@@ -92,9 +92,9 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py 5215 2008-05-22 18:14:59Z jdh2358 $'
+cvs_id = '$Id: backend_wx.py 5631 2008-06-22 16:15:24Z jdh2358 $'
 
-import sys, os, os.path, math, StringIO
+import sys, os, os.path, math, StringIO, warnings
 
 # Debugging settings here...
 # Debug level set here. If the debug level is less than 5, information
@@ -1716,8 +1716,14 @@ class NavigationToolbar2Wx(NavigationToolbar2, wx.ToolBar):
             filename = dlg.GetFilename()
             DEBUG_MSG('Save file dir:%s name:%s' % (dirname, filename), 3, self)
             format = exts[dlg.GetFilterIndex()]
-            # Explicitly pass in the selected filetype to override the
-            # actual extension if necessary
+            basename, ext = os.path.splitext(filename)
+            if ext.startswith('.'):
+                ext = ext[1:]
+            if ext in ('svg', 'pdf', 'ps', 'eps', 'png') and format!=ext:
+                #looks like they forgot to set the image type drop
+                #down, going with the extension.
+                warnings.warn('extension %s did not match the selected image type %s; going with %s'%(ext, format, ext), stacklevel=0)
+                format = ext
             try:
                 self.canvas.print_figure(
                     os.path.join(dirname, filename), format=format)

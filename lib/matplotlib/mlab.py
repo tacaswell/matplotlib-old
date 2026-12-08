@@ -48,7 +48,7 @@ commands with the same names.
    * rec2txt          : pretty print a record array
    * rec2csv          : store record array in CSV file
    * csv2rec          : import record array from CSV file with type inspection
-   * rec_append_field : add a field/array to record array
+   * rec_append_fields: adds  field(s)/array(s) to record array
    * rec_drop_fields  : drop fields from record array
    * rec_join         : join two record arrays on sequence of fields
    * rec_groupby      : summarize data by groups (similar to SQL GROUP BY)
@@ -1236,14 +1236,14 @@ def load(fname,comments='#',delimiter=None, converters=None,skiprows=0,
     skiprows is the number of rows from the top to skip
 
     usecols, if not None, is a sequence of integer column indexes to
-    extract where 0 is the first column, eg usecols=(1,4,5) to extract
+    extract where 0 is the first column, eg usecols=[1,4,5] to extract
     just the 2nd, 5th and 6th columns
 
     unpack, if True, will transpose the matrix allowing you to unpack
     into named arguments on the left hand side
 
         t,y = load('test.dat', unpack=True) # for  two column data
-        x,y,z = load('somefile.dat', usecols=(3,5,7), unpack=True)
+        x,y,z = load('somefile.dat', usecols=[3,5,7], unpack=True)
 
     See examples/load_demo.py which exeercises many of these options.
     """
@@ -1952,7 +1952,10 @@ def safe_isinf(x):
     else: return b
 
 def rec_append_field(rec, name, arr, dtype=None):
-    'return a new record array with field name populated with data from array arr'
+    """
+    return a new record array with field name populated with data from array arr.
+    This function is Depreacted. Please use rec_append_fields.
+    """
     warnings.warn("use rec_append_fields", DeprecationWarning)
     return rec_append_fields(rec, name, arr, dtype)
 

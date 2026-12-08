@@ -11,8 +11,8 @@ version_json = '''
 {
  "dirty": false,
  "error": null,
- "full-revisionid": "179de2b384956f8ffa9f073b5a126ff3cd2a9df8",
- "version": "1.5.2"
+ "full-revisionid": "26382a72ea234ee0efd40543c8ae4a30cffc4f0d",
+ "version": "1.5.3"
 }
 '''  # END VERSION_JSON
 

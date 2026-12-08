@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/usr/local/lib/python2.2/site-packages/matplotlib/figure.py",
+  line 860, in autoscale
+    self._axis.autoscale()
+AttributeError: 'AxisAutoScaleButton' object has no attribute '_axis'
+

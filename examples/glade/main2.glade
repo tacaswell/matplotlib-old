@@ -1,0 +1,337 @@
+<?xml version="1.0" standalone="no"?> <!--*- mode: xml -*-->
+<!DOCTYPE glade-interface SYSTEM "http://glade.gnome.org/glade-2.0.dtd">
+
+<glade-interface>
+
+<widget class="GtkWindow" id="windowMain">
+  <property name="width_request">750</property>
+  <property name="height_request">500</property>
+  <property name="visible">True</property>
+  <property name="title" translatable="yes">Plot View</property>
+  <property name="type">GTK_WINDOW_TOPLEVEL</property>
+  <property name="window_position">GTK_WIN_POS_NONE</property>
+  <property name="modal">False</property>
+  <property name="resizable">True</property>
+  <property name="destroy_with_parent">False</property>
+
+  <child>
+    <widget class="GtkVBox" id="vboxMain">
+      <property name="visible">True</property>
+      <property name="homogeneous">False</property>
+      <property name="spacing">0</property>
+
+      <child>
+	<widget class="GtkMenuBar" id="menubarMain">
+	  <property name="visible">True</property>
+
+	  <child>
+	    <widget class="GtkMenuItem" id="menuitemFile">
+	      <property name="visible">True</property>
+	      <property name="label" translatable="yes">_File</property>
+	      <property name="use_underline">True</property>
+
+	      <child>
+		<widget class="GtkMenu" id="menuitemFile_menu">
+
+		  <child>
+		    <widget class="GtkImageMenuItem" id="menuNew">
+		      <property name="visible">True</property>
+		      <property name="label">gtk-new</property>
+		      <property name="use_stock">True</property>
+		      <signal name="activate" handler="on_menuNew_activate" last_modification_time="Mon, 10 Feb 2003 23:01:28 GMT"/>
+		    </widget>
+		  </child>
+
+		  <child>
+		    <widget class="GtkImageMenuItem" id="menuOpen">
+		      <property name="visible">True</property>
+		      <property name="label">gtk-open</property>
+		      <property name="use_stock">True</property>
+		      <signal name="activate" handler="on_menuOpen_activate" last_modification_time="Mon, 10 Feb 2003 23:01:28 GMT"/>
+		    </widget>
+		  </child>
+
+		  <child>
+		    <widget class="GtkImageMenuItem" id="menuSave">
+		      <property name="visible">True</property>
+		      <property name="label">gtk-save</property>
+		      <property name="use_stock">True</property>
+		      <signal name="activate" handler="on_menuSave_activate" last_modification_time="Mon, 10 Feb 2003 23:01:28 GMT"/>
+		    </widget>
+		  </child>
+
+		  <child>
+		    <widget class="GtkImageMenuItem" id="menuSaveAs">
+		      <property name="visible">True</property>
+		      <property name="label">gtk-save-as</property>
+		      <property name="use_stock">True</property>
+		      <signal name="activate" handler="on_menuSaveAs_activate" last_modification_time="Mon, 10 Feb 2003 23:01:28 GMT"/>
+		    </widget>
+		  </child>
+
+		  <child>
+		    <widget class="GtkMenuItem" id="separatormenuitem1">
+		      <property name="visible">True</property>
+		    </widget>
+		  </child>
+
+		  <child>
+		    <widget class="GtkImageMenuItem" id="menuQuit">
+		      <property name="visible">True</property>
+		      <property name="label">gtk-quit</property>
+		      <property name="use_stock">True</property>
+		      <signal name="activate" handler="on_menuQuit_activate" last_modification_time="Mon, 10 Feb 2003 22:55:14 GMT"/>
+		    </widget>
+		  </child>
+		</widget>
+	      </child>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="GtkMenuItem" id="menuitemHelp">
+	      <property name="visible">True</property>
+	      <property name="label" translatable="yes">_Help</property>
+	      <property name="use_underline">True</property>
+
+	      <child>
+		<widget class="GtkMenu" id="menuitemHelp_menu">
+
+		  <child>
+		    <widget class="GtkMenuItem" id="menuAbout">
+		      <property name="visible">True</property>
+		      <property name="label" translatable="yes">_About</property>
+		      <property name="use_underline">True</property>
+		      <signal name="activate" handler="on_menuAbout_activate" last_modification_time="Mon, 10 Feb 2003 23:01:28 GMT"/>
+		    </widget>
+		  </child>
+		</widget>
+	      </child>
+	    </widget>
+	  </child>
+	</widget>
+	<packing>
+	  <property name="padding">0</property>
+	  <property name="expand">False</property>
+	  <property name="fill">False</property>
+	</packing>
+      </child>
+
+      <child>
+	<widget class="GtkDrawingArea" id="drawingArea">
+	  <property name="visible">True</property>
+	  <property name="events">GDK_POINTER_MOTION_MASK | GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK</property>
+	  <signal name="expose_event" handler="on_drawingArea_expose_event" last_modification_time="Mon, 10 Feb 2003 23:17:07 GMT"/>
+	  <signal name="configure_event" handler="on_drawingArea_configure_event" last_modification_time="Mon, 10 Feb 2003 23:17:12 GMT"/>
+	  <signal name="motion_notify_event" handler="on_drawingArea_motion_notify_event" last_modification_time="Mon, 10 Feb 2003 23:17:19 GMT"/>
+	  <signal name="button_release_event" handler="on_drawingArea_button_release_event" last_modification_time="Mon, 10 Feb 2003 23:17:25 GMT"/>
+	  <signal name="button_press_event" handler="on_drawingArea_button_press_event" last_modification_time="Tue, 11 Feb 2003 18:12:46 GMT"/>
+	</widget>
+	<packing>
+	  <property name="padding">0</property>
+	  <property name="expand">True</property>
+	  <property name="fill">True</property>
+	</packing>
+      </child>
+
+      <child>
+	<widget class="GtkToolbar" id="toolbarNavigation">
+	  <property name="visible">True</property>
+	  <property name="orientation">GTK_ORIENTATION_HORIZONTAL</property>
+	  <property name="toolbar_style">GTK_TOOLBAR_BOTH</property>
+	  <property name="tooltips">True</property>
+
+	  <child>
+	    <widget class="GtkTable" id="tableAxes">
+	      <property name="visible">True</property>
+	      <property name="n_rows">3</property>
+	      <property name="n_columns">3</property>
+	      <property name="homogeneous">False</property>
+	      <property name="row_spacing">0</property>
+	      <property name="column_spacing">0</property>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonPanX">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Use wheel mouse to scroll x axis</property>
+	      <property name="label" translatable="yes">pan x</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">lrarrow.xpm</property>
+	      <signal name="scroll_event" handler="on_buttonPanX_scroll_event" last_modification_time="Mon, 10 Feb 2003 19:13:55 GMT"/>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonZoomX">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Use wheel mouse to zoom in/out on x axis</property>
+	      <property name="label" translatable="yes">zoom x</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">magnify_x.xpm</property>
+	      <signal name="scroll_event" handler="on_buttonZoomX_scroll_event" last_modification_time="Mon, 10 Feb 2003 19:14:07 GMT"/>
+	    </widget>
+	    <packing>
+	      <property name="new_group">True</property>
+	    </packing>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonPanY">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Use wheel mouse to scroll y up/down</property>
+	      <property name="label" translatable="yes">pan y</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">udarrow.xpm</property>
+	      <signal name="scroll_event" handler="on_buttonPanY_scroll_event" last_modification_time="Mon, 10 Feb 2003 19:14:22 GMT"/>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonZoomY">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Use wheel mouse to zoom in on y axis</property>
+	      <property name="label" translatable="yes">zoom y</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">magnify_y.xpm</property>
+	      <signal name="scroll_event" handler="on_buttonZoomY_scroll_event" last_modification_time="Mon, 10 Feb 2003 19:14:37 GMT"/>
+	    </widget>
+	    <packing>
+	      <property name="new_group">True</property>
+	    </packing>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonSaveExcursion">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Left click to save axes coordinates</property>
+	      <property name="label" translatable="yes">save view</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">recycle.xpm</property>
+	      <signal name="clicked" handler="on_buttonSaveExcusion_clicked" last_modification_time="Mon, 10 Feb 2003 19:14:44 GMT"/>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="button" id="buttonRestoreExcursion">
+	      <property name="visible">True</property>
+	      <property name="tooltip" translatable="yes">Left click to restore axes coordinates</property>
+	      <property name="label" translatable="yes">restore view</property>
+	      <property name="use_underline">True</property>
+	      <property name="icon">recycle.xpm</property>
+	      <signal name="clicked" handler="on_buttonRestoreExcursion_clicked" last_modification_time="Mon, 10 Feb 2003 19:14:51 GMT"/>
+	    </widget>
+	    <packing>
+	      <property name="new_group">True</property>
+	    </packing>
+	  </child>
+
+	  <child>
+	    <widget class="GtkVBox" id="vboxJumpToTime">
+	      <property name="visible">True</property>
+	      <property name="homogeneous">False</property>
+	      <property name="spacing">0</property>
+
+	      <child>
+		<widget class="GtkEntry" id="entryJumpToTime">
+		  <property name="width_request">50</property>
+		  <property name="visible">True</property>
+		  <property name="can_focus">True</property>
+		  <property name="editable">True</property>
+		  <property name="visibility">True</property>
+		  <property name="max_length">0</property>
+		  <property name="text" translatable="yes">0.0</property>
+		  <property name="has_frame">True</property>
+		  <property name="invisible_char" translatable="yes">*</property>
+		  <property name="activates_default">False</property>
+		</widget>
+		<packing>
+		  <property name="padding">1</property>
+		  <property name="expand">False</property>
+		  <property name="fill">False</property>
+		</packing>
+	      </child>
+
+	      <child>
+		<widget class="GtkButton" id="buttonJumpToTime">
+		  <property name="visible">True</property>
+		  <property name="can_focus">True</property>
+		  <property name="label" translatable="yes">jump to x</property>
+		  <property name="use_underline">True</property>
+		  <property name="relief">GTK_RELIEF_NORMAL</property>
+		  <signal name="clicked" handler="on_buttonJumpToTime_clicked" last_modification_time="Mon, 10 Feb 2003 19:23:06 GMT"/>
+		</widget>
+		<packing>
+		  <property name="padding">7</property>
+		  <property name="expand">False</property>
+		  <property name="fill">False</property>
+		</packing>
+	      </child>
+	    </widget>
+	  </child>
+
+	  <child>
+	    <widget class="GtkVBox" id="vboxXYLabels">
+	      <property name="visible">True</property>
+	      <property name="homogeneous">False</property>
+	      <property name="spacing">0</property>
+
+	      <child>
+		<widget class="GtkLabel" id="labelXPosition">
+		  <property name="visible">True</property>
+		  <property name="label" translatable="yes">  X: 0.000</property>
+		  <property name="use_underline">False</property>
+		  <property name="use_markup">False</property>
+		  <property name="justify">GTK_JUSTIFY_LEFT</property>
+		  <property name="wrap">False</property>
+		  <property name="selectable">False</property>
+		  <property name="xalign">0.5</property>
+		  <property name="yalign">0.5</property>
+		  <property name="xpad">0</property>
+		  <property name="ypad">0</property>
+		</widget>
+		<packing>
+		  <property name="padding">0</property>
+		  <property name="expand">False</property>
+		  <property name="fill">False</property>
+		</packing>
+	      </child>
+
+	      <child>
+		<widget class="GtkLabel" id="labelYPosition">
+		  <property name="visible">True</property>
+		  <property name="label" translatable="yes">  Y: 0.000</property>
+		  <property name="use_underline">False</property>
+		  <property name="use_markup">False</property>
+		  <property name="justify">GTK_JUSTIFY_LEFT</property>
+		  <property name="wrap">False</property>
+		  <property name="selectable">False</property>
+		  <property name="xalign">0.5</property>
+		  <property name="yalign">0.5</property>
+		  <property name="xpad">0</property>
+		  <property name="ypad">0</property>
+		</widget>
+		<packing>
+		  <property name="padding">0</property>
+		  <property name="expand">False</property>
+		  <property name="fill">False</property>
+		</packing>
+	      </child>
+	    </widget>
+	    <packing>
+	      <property name="new_group">True</property>
+	    </packing>
+	  </child>
+	</widget>
+	<packing>
+	  <property name="padding">2</property>
+	  <property name="expand">False</property>
+	  <property name="fill">False</property>
+	</packing>
+      </child>
+    </widget>
+  </child>
+</widget>
+
+</glade-interface>

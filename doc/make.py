@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+
+from __future__ import print_function
 import fileinput
 import glob
 import os
@@ -112,24 +114,18 @@ def copy_if_out_of_date(original, derived):
 
 def check_build():
     build_dirs = ['build', 'build/doctrees', 'build/html', 'build/latex',
-                  '_static', '_templates']
+                  'build/texinfo', '_static', '_templates']
     for d in build_dirs:
         try:
             os.mkdir(d)
         except OSError:
             pass
 
-def sf():
-    'push a copy to the sf site'
-    shutil.copy('../CHANGELOG', 'build/html/_static/CHANGELOG')
-    os.system('cd build/html; rsync -avz . jdh2358,matplotlib@web.sf.net:/home/groups/m/ma/matplotlib/htdocs/ -essh --cvs-exclude')
+def doctest():
+    os.system('sphinx-build -b doctest -d build/doctrees . build/doctest')
 
-def sfpdf():
-    'push a copy to the sf site'
-    os.system('cd build/latex; scp Matplotlib.pdf jdh2358,matplotlib@web.sf.net:/home/groups/m/ma/matplotlib/htdocs/')
-
-def figs():
-    os.system('cd users/figures/ && python make.py')
+def linkcheck():
+    os.system('sphinx-build -b linkcheck -d build/doctrees . build/linkcheck')
 
 def html():
     check_build()
@@ -152,6 +148,8 @@ def html():
     for filename in glob.glob('build/html/_images/*.pdf'):
         os.remove(filename)
 
+    shutil.copy('../CHANGELOG', 'build/html/_static/CHANGELOG')
+
 def latex():
     check_build()
     #figs()
@@ -169,7 +167,27 @@ def latex():
 
         os.chdir('../..')
     else:
-        print 'latex build has not been tested on windows'
+        print('latex build has not been tested on windows')
+
+def texinfo():
+    check_build()
+    #figs()
+    if sys.platform != 'win32':
+        # Texinfo format.
+        if os.system(
+                'sphinx-build -b texinfo -d build/doctrees . build/texinfo'):
+            raise SystemExit("Building Texinfo failed.")
+
+        # Produce info file.
+        os.chdir('build/texinfo')
+
+        # Call the makefile produced by sphinx...
+        if os.system('make'):
+            raise SystemExit("Rendering Texinfo failed.")
+
+        os.chdir('../..')
+    else:
+        print('texinfo build has not been tested on windows')
 
 def clean():
     shutil.rmtree("build", ignore_errors=True)
@@ -193,13 +211,13 @@ def all():
 
 
 funcd = {
-    'figs'     : figs,
     'html'     : html,
     'latex'    : latex,
+    'texinfo'  : texinfo,
     'clean'    : clean,
-    'sf'       : sf,
-    'sfpdf'    : sfpdf,
     'all'      : all,
+    'doctest'  : doctest,
+    'linkcheck': linkcheck,
     }
 
 

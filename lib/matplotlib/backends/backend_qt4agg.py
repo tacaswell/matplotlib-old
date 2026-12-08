@@ -1,9 +1,10 @@
 """
 Render to qt from agg
 """
-from __future__ import division
+from __future__ import division, print_function
 
 import os, sys
+import ctypes
 
 import matplotlib
 from matplotlib.figure import Figure
@@ -15,16 +16,28 @@ from backend_qt4 import QtCore, QtGui, FigureManagerQT, FigureCanvasQT,\
 
 DEBUG = False
 
+_decref = ctypes.pythonapi.Py_DecRef
+_decref.argtypes = [ctypes.py_object]
+_decref.restype = None
+
 
 def new_figure_manager( num, *args, **kwargs ):
     """
     Create a new figure manager instance
     """
-    if DEBUG: print 'backend_qtagg.new_figure_manager'
+    if DEBUG: print('backend_qtagg.new_figure_manager')
     FigureClass = kwargs.pop('FigureClass', Figure)
     thisFig = FigureClass( *args, **kwargs )
-    canvas = FigureCanvasQTAgg( thisFig )
+    return new_figure_manager_given_figure(num, thisFig)
+
+
+def new_figure_manager_given_figure(num, figure):
+    """
+    Create a new figure manager instance for the given figure.
+    """
+    canvas = FigureCanvasQTAgg(figure)
     return FigureManagerQT( canvas, num )
+
 
 class NavigationToolbar2QTAgg(NavigationToolbar2QT):
     def _get_canvas(self, fig):
@@ -35,7 +48,7 @@ class FigureManagerQTAgg(FigureManagerQT):
         # must be inited after the window, drawingArea and figure
         # attrs are set
         if matplotlib.rcParams['toolbar']=='classic':
-            print "Classic toolbar is not supported"
+            print("Classic toolbar is not supported")
         elif matplotlib.rcParams['toolbar']=='toolbar2':
             toolbar = NavigationToolbar2QTAgg(canvas, parent)
         else:
@@ -53,7 +66,7 @@ class FigureCanvasQTAgg( FigureCanvasQT, FigureCanvasAgg ):
    """
 
     def __init__( self, figure ):
-        if DEBUG: print 'FigureCanvasQtAgg: ', figure
+        if DEBUG: print('FigureCanvasQtAgg: ', figure)
         FigureCanvasQT.__init__( self, figure )
         FigureCanvasAgg.__init__( self, figure )
         self.drawRect = False
@@ -74,8 +87,8 @@ class FigureCanvasQTAgg( FigureCanvasQT, FigureCanvasAgg ):
         """
 
         #FigureCanvasQT.paintEvent( self, e )
-        if DEBUG: print 'FigureCanvasQtAgg.paintEvent: ', self, \
-           self.get_width_height()
+        if DEBUG: print('FigureCanvasQtAgg.paintEvent: ', self, \
+           self.get_width_height())
 
         if self.blitbox is None:
             # matplotlib is in rgba byte order.  QImage wants to put the bytes
@@ -86,6 +99,8 @@ class FigureCanvasQTAgg( FigureCanvasQT, FigureCanvasAgg ):
                 stringBuffer = self.renderer._renderer.tostring_bgra()
             else:
                 stringBuffer = self.renderer._renderer.tostring_argb()
+
+            refcnt = sys.getrefcount(stringBuffer)
 
             qImage = QtGui.QImage(stringBuffer, self.renderer.width,
                                   self.renderer.height,
@@ -98,6 +113,14 @@ class FigureCanvasQTAgg( FigureCanvasQT, FigureCanvasAgg ):
                 p.setPen( QtGui.QPen( QtCore.Qt.black, 1, QtCore.Qt.DotLine ) )
                 p.drawRect( self.rect[0], self.rect[1], self.rect[2], self.rect[3] )
             p.end()
+
+            # This works around a bug in PySide 1.1.2 on Python 3.x,
+            # where the reference count of stringBuffer is incremented
+            # but never decremented by QImage.
+            # TODO: revert PR #1323 once the issue is fixed in PySide.
+            del qImage
+            if refcnt != sys.getrefcount(stringBuffer):
+                _decref(stringBuffer)
         else:
             bbox = self.blitbox
             l, b, r, t = bbox.extents

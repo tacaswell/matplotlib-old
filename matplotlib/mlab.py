@@ -679,11 +679,10 @@ def prepca(P, frac=0):
     varEach = s**2/P.shape[1]
     totVar = sum(varEach)
     fracVar = divide(varEach,totVar)
-    ind = sum(fracVar>=frac)
-    
+    ind = int(sum(fracVar>=frac))
+
     # select the components that are greater
     Trans = transpose(U[:,:ind])
-
     # The transformed data
     Pcomponents = matrixmultiply(Trans,P)
     return Pcomponents, Trans, fracVar[:ind]
@@ -899,3 +898,26 @@ def prctile(x, p = (0.0, 25.0, 50.0, 75.0, 100.0)):
     ind = p.astype(Int)
     ind = where(ind>=Nx, Nx-1, ind)        
     return take(x, ind)
+
+
+def center_matrix(M):
+    """
+    Return the matrix M with each row having zero mean and unit std
+    """
+    # todo: implement this w/o loop.  Allow optional arg to specify
+    # dimension to remove the mean from
+    M = array(M, Float)
+    if len(M.shape)==1 or M.shape[0]==1 or M.shape[1]==1:
+       M = M-mean(M)
+       sigma = std(M)
+       if sigma>0:
+          M = divide(M, sigma)
+       return M
+     
+    for i in range(M.shape[0]):
+        M[i] -= mean(M[i])
+        sigma = std(M[i])
+        if sigma>0:
+           M[i] = divide(M[i], sigma)
+
+    return M

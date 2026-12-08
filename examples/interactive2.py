@@ -9,6 +9,7 @@ import pygtk
 pygtk.require('2.0')
 import gtk
 import gtk.gdk
+
 import code
 import sys
 import pango
@@ -18,6 +19,7 @@ import __main__
 
 
 banner = """GTK Interactive Python Console
+Thanks to Jon Anderson
 %s
 """ % sys.version
 
@@ -201,7 +203,6 @@ class GTKInterpreterConsole(gtk.ScrolledWindow):
     self.text.show()
 
 
-
   def reset_history(self):
     self.history = []
 
@@ -308,6 +309,8 @@ class GTKInterpreterConsole(gtk.ScrolledWindow):
 
 
     self.current_history = 0
+    
+    self.window.raise_()
 
     return gtk.TRUE
 
@@ -341,12 +344,13 @@ def main():
   console = GTKInterpreterConsole()
   console.set_size_request(640,480)
   w.add(console)
-
+  
   def destroy(arg=None):
       gtk.mainquit()
   
   def key_event(widget,event):
-      if gtk.gdk.keyval_name( event.keyval) == 'd' and event.state & gtk.gdk.CONTROL_MASK:
+      if gtk.gdk.keyval_name( event.keyval) == 'd' and \
+             event.state & gtk.gdk.CONTROL_MASK:
           destroy()
       return gtk.FALSE
 
@@ -358,6 +362,7 @@ def main():
 
   console.execute_line('import matplotlib')
   console.execute_line('from matplotlib.matlab import *')
+  console.execute_line('from matplotlib.backends.backend_gtk import ShowOn')
   console.execute_line('ShowOn().set(1)  # turning on interactive mode')
 
   gtk.main()

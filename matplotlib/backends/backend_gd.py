@@ -215,11 +215,12 @@ class FigureGD(FigureBase):
         drawable = RendererGD(im)
         for a in self.axes:
             a.set_child_attr('_im', im)
-            a.set_dpi(dpi)
             a.set_size(self.figsize, dpi) # todo redundant
+
         for t in self._text:
             t.set_child_attr('_im', im)
-            t.set_dpi(self.dpi)
+            t.set_size(self.figsize, dpi) # todo redundant
+
 
         self.draw(drawable)
         drawable.finish()

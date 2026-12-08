@@ -2,7 +2,7 @@
 
 # postscript for mathmeatical drawing:
 # http://www.math.ubc.ca/people/faculty/cass/graphics/text/www/
-
+from __future__ import division
 from cStringIO import StringIO
 import sys, os
 import distutils.sysconfig
@@ -47,10 +47,11 @@ class RendererPS(RendererBase):
         
     def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
 
-        if width!=height: # todo
-            raise RuntimeError, 'not ready for ellipses yet'
+        #if width!=height: # todo
+        #    raise RuntimeError, 'not ready for ellipses yet'
 
-        ps = 'newpath %s arc' % _nums_to_str( (x,y,width,angle1,angle2) )
+
+        ps = 'newpath %s ellipse' % _nums_to_str( (x,y,width,height,angle1,angle2))
         self._draw_ps(ps, gc, filled)
         
     def draw_line(self, gc, x1, y1, x2, y2):
@@ -161,9 +162,10 @@ class FigurePS(FigureBase):
         self._figurePatch.draw(drawable)
 
         for a in self.axes:
-            a.wash_brushes()
+            a.set_size(self.figsize, self.dpi)
             a.draw(drawable)
         for t in self._text:
+            t.set_size(self.figsize, self.dpi)
             t.draw(drawable)
 
         self._drawable = drawable
@@ -357,6 +359,15 @@ grestore
 
         pass
 
+    def get_window_extent(self):
+        w, h = self._afm.string_width_height(self._text)
+        bbox = self._afm.get_bbox_font()
+        h = bbox[3]-bbox[1]
+        w *= 0.001*self._fontsize
+        h *= 0.001*self._fontsize
+        ox, oy = self._compute_offsets()
+        return self._x+ox, self._y+oy, w, h
+        
     def get_data_extent(self):
         
         w, h = self._afm.string_width_height(self._text)
@@ -595,5 +606,66 @@ end
 
 }
 def
+
+/mtrx matrix def                            % Allocate a matrix for the save
+					    % matrix operation below.
+/ellipse                                    % ellipse adds a counter-clockwise
+  { /endangle exch def                      % segment of an elliptical arc to
+    /startangle exch def                    % the current path. The ellipse
+    /yrad exch def                          % procedure takes six operands:
+    /xrad exch def                          % the x and y coordinates of the
+    /y exch def                             % center of the ellipse (the
+    /x exch def                             % center is defined as the point
+					    % of intersection of the major and
+					    % minor axes), the ``radius'' of
+					    % the ellipse in the x direction,
+					    % the ``radius'' of the ellipse in
+					    % the y direction, the starting
+					    % angle of the elliptical arc and
+					    % the ending angle of the
+					    % elliptical arc.
+							     
+					    % The basic strategy used in
+					    % drawing the ellipse is to
+					    % translate to the center of the
+					    % ellipse, scale the user
+					    % coordinate system by the x and y
+					    % radius values, and then add a
+					    % circular arc, centered at the
+					    % origin with a 1 unit radius to
+					    % the current path. We will be
+					    % transforming the user coordinate
+					    % system with the translate and
+					    % rotate operators to add the
+					    % elliptical arc segment but we
+					    % don't want these transformations
+					    % to affect other parts of the
+					    % program. In other words, we
+					    % would like to localize the
+					    % effect of the transformations.
+					    % Usually the gsave and grestore
+					    % operators would be ideal
+					    % candidates for this task.
+					    % Unfortunately gsave and grestore
+					    % are inappropriate for this
+					    % situation because we cannot save
+					    % the arc segment that we have
+					    % added to the path. Instead we
+					    % will localize the effect of the
+					    % transformations by saving the
+					    % current transformation matrix
+					    % and restoring it explicitly
+					    % after we have added the
+					    % elliptical arc to the path.
+									 
+    /savematrix mtrx currentmatrix def      % Save the current transformation.
+    x y translate                           % Translate to the center of the
+					    % ellipse.
+    xrad yrad scale                         % Scale by the x and y radius
+					    % values.
+    0 0 1 startangle endangle arc           % Add the arc segment to the path.
+    savematrix setmatrix                    % Restore the transformation.
+  } def
+
 """
          

@@ -80,10 +80,11 @@ class Line2D(Artist):
         except AttributeError: self._y = array(y, Float)
         else: self._y = y
 
-        if len(self._x.shape)>1 and self._x.shape[1]==1:
-            self._x = resize(self._x, (len(x),))
-        if len(self._y.shape)>1 and self._y.shape[1]==1:
-            self._y = resize(self._y, (len(y),))
+        N = max(self._x.shape)
+        #if 1 in self._x.shape:
+        #    self._x.shape  = (N,)
+        #if 1 in self._y.shape:
+        #    self._y.shape  = (N,)
 
         self._xsorted = self._is_sorted(self._x)
 
@@ -96,7 +97,8 @@ class Line2D(Artist):
         return alltrue(x[1:]-x[0:-1]>=0)
     
     def _get_numeric_clipped_data_in_range(self):
-        # if the x or y clip is set, only plot the points in the clipping region
+        # if the x or y clip is set, only plot the points in the
+        # clipping region
         try: self._xc, self._yc
         except AttributeError: x, y = self._x, self._y
         else: x, y = self._xc, self._yc
@@ -191,9 +193,6 @@ class Line2D(Artist):
         # y data clipping for connected lines can introduce horizontal
         # line artifacts near the clip region.  If you really need y
         # clipping for efficiency, consider using plot(y,x) instead.
-        # If you must have both x and y data clipping, and can live
-        # with the artifacts for high gain y clipping, , do 'if 1'
-        # instead of isinstance.
         if ( self._yc.shape==self._xc.shape and 
              self._linestyle is None):
             try: self._ymin, self._ymax
@@ -341,12 +340,13 @@ class Line2D(Artist):
             
 
     def _draw_square(self, drawable, gc, xt, yt):
-        offset = 0.5*self._markersize*self._dpi/72.0        
+        side = self._dpi/72.0*self._markersize
+        offset = side*0.5
         for (x,y) in zip(xt, yt):            
             gc.set_foreground(self._markeredgecolor)
             drawable.draw_rectangle(gc, False,
                                     x-offset, y-offset,
-                                    self._markersize, self._markersize) 
+                                    side, side) 
             if self._markerfacecolor is not None:
                 gc.set_foreground(self._markerfacecolor)
                 drawable.draw_rectangle(gc, True,
@@ -361,3 +361,12 @@ class Line2D(Artist):
             drawable.draw_line(gc, x-offset, y, x+offset, y)
             drawable.draw_line(gc, x, y-offset, x, y+offset)
 
+    def copy_properties(self, line):
+        self._linestyle = line._linestyle
+        self._linewidth = line._linewidth
+        self._color = line._color
+        self._markersize = line._markersize        
+        self._markerfacecolor = line._markerfacecolor
+        self._markeredgecolor = line._markeredgecolor
+        self._lineFunc = line._lineFunc
+        self._markerFunc = line._markerFunc

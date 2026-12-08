@@ -12,6 +12,9 @@ class Artist:
         #print 'artist do nothing'
         pass
 
+    def set_dpi(self, dpi):
+        self._dpi = dpi
+        
     def set_child_attr(self, attr, val):
         """
         Set attribute attr for self, and all child artists
@@ -77,13 +80,16 @@ class Artist:
         """
         return self._dpi
 
-    def set_dpi(self, dpi):
+
+    def set_size(self, figsize, dpi):
         """
-        Set the DPI of the display
+        Set the figsize and dpi
         """
+        self._figsize = figsize
         self._dpi = dpi
+
         for a in self.get_child_artists():
-            a.set_dpi(dpi)
+            a.set_size(figsize, dpi)
 
     def draw(self, drawable=None, *args, **kwargs):
         'Derived classes drawing method'

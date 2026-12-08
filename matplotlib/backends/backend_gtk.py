@@ -2,19 +2,24 @@ from __future__ import division
 
 import os
 
-import pygtk
-pygtk.require('2.0')
+try:  # todo: test this with default RHL8 install.
+    import pygtk
+    pygtk.require('2.0')
+except:
+    print >>sys.stderr, 'matplotlib requires pygtk-1.99.16 or greater -- trying anyway.  Please hold on'
+
+
 import gobject
 import gtk
 from gtk import gdk
 import pango
-
 
 from Numeric import array, Int16
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      AxisTextBase, FigureBase, _process_text_args
 from matplotlib._matlab_helpers import FigureManagerBase, GcfBase
+from matplotlib.artist import Artist
 
 class ColorManagerGTK:
     _cached = {}  # a map from get_color args to colors
@@ -34,6 +39,7 @@ class ColorManagerGTK:
         if self._cmap is None:
             raise RuntimeError('First set the drawing area!')
 
+        #print 'rgb is', rgb
         r,g,b = rgb
         color = self._cmap.alloc_color(int(r*65025),int(g*65025),int(b*65025))
         self._cached[tuple(rgb)] = color
@@ -96,7 +102,7 @@ class RendererGTK(RendererBase):
         gc is a GraphicsContext instance
         """
         self.gdkDrawable.draw_rectangle(
-            gc.gdkGC, filled, int(x), self.height- int(y+height),
+            gc.gdkGC, filled, int(x), self.height-int(y+height),
             int(width), int(height))
 
     def new_gc(self):
@@ -218,12 +224,15 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
         self.grey = ( 0.7, 0.7, 0.7)
         self._drawingArea = None
-    def add_axis(self, a):
 
+    def add_axis(self, a):
         FigureBase.add_axis(self, a)
-        if self.isRealized:
-            a.set_renderer(self.drawable)
+        if self.isConfigured:
             a.set_fig_bgcolor(self.grey)
+            a.set_size( self.figsize, self.dpi)
+            a.set_dpi( self.dpi)
+            a.set_child_attr('_drawingArea', self.drawingArea)
+            a.set_renderer(self.drawable)
 
 
     def button_press_event(self, widget, event):
@@ -234,18 +243,26 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         pass
         
         
-    def configure_event(self, widget, event):
+    def configure_event(self, widget, event=None):
         self.drawingArea = widget
         self.drawable = RendererGTK(self.drawingArea.window)
         colorManager.set_drawing_area(widget)
 
         self.width, self.height = self.drawable.gdkDrawable.get_size()
         
+        # handle window resizes properly
+        if not self.isConfigured:
+            self._origWidth, self._origHeight = self.width, self.height
+
+        scalew = self.width/self._origWidth
+        scaleh = self.height/self._origHeight
+        figsize = self.figsize[0]*scalew,self.figsize[1]*scaleh
         for a in self.axes:
             a.set_fig_bgcolor(self.grey)
-            a.set_size( self.figsize, self.dpi)
+            a.set_size( figsize, self.dpi)
             a.set_dpi( self.dpi)
             a.set_child_attr('_drawingArea', widget)
+            a.set_renderer(self.drawable)
 
         def clip_gc(gc):
             gc.set_clip_rectangle( (0, 0, self.width, self.height) )
@@ -254,10 +271,12 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             t.clip_gc = clip_gc
             t.set_child_attr('_drawingArea', widget)
             t.set_dpi( self.dpi)
+            t.set_renderer(self.drawable)
 
-        self.isConfigured=1
+        self.isConfigured=True
         if self.isConfigured and self.isRealized:
             self.draw()
+
         return True
         
 
@@ -327,10 +346,10 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         for a in self.axes:
             a.wash_brushes()
             a.set_size( self.figsize, dpi)
-            a.set_dpi( dpi)
 
         for t in self._text:
-            t.set_dpi( dpi)
+            t.set_size( self.figsize, dpi)
+
 
         width, height = self.figsize[0]*dpi, self.figsize[1]*dpi
 
@@ -379,16 +398,14 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             error_msg_gtk('Could not save figure to %s\n\n%s' % (
                 filename, msg))
         else:
+            # successful draw, reset
             self.configure_event(self.drawingArea, 'configure')
-            for a in self.axes:
-                a.wash_brushes()
             self.draw()
 
         for t,f in zip(self._text,old_to_win):
             t.transform_xy_to_display = f
 
     def realize(self, widget):
-
         if widget is None: return 
         self.drawable = RendererGTK(widget.window)
 
@@ -398,12 +415,14 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         for t in self._text:
             t.set_renderer(self.drawable)
             t.set_child_attr('_drawingArea', widget)
-        
-        self.isRealized=1
 
+
+        self.isRealized = True
         for fname, dpi in self.printQued:
             self.print_figure(fname, dpi)
         self.printQued = []
+
+        return True
 
 
     def is_realized(self):
@@ -508,6 +527,7 @@ class AxisTextGTK(AxisTextBase):
         Return the (x,y) offsets to adjust for the alignment
         specifications
         """
+        if self._drawable and self._drawingArea is None: return 0,0
         try: self._width
         except AttributeError: self._set_font()
 
@@ -536,7 +556,7 @@ class AxisTextGTK(AxisTextBase):
         """
         Render the text to the drawable (or defaul drawable is drawable is None
         """
-        if self._drawingArea is None: return 
+        if drawable is None and self._drawingArea is None and self._drawable is None: return 
         if drawable is not None: self._drawable = drawable
 
 
@@ -586,12 +606,9 @@ class AxisTextGTK(AxisTextBase):
         ox, oy = self._compute_offsets()
         x, y = self.transform_xy_to_display(self._x, self._y)
         y = drawable.height-y
-        #if y+oy<0 or x+ox<0:
-        #    return 0
 
-        xox = int(x+ox)
-        yoy = int(y+oy)
-
+        xox = max(0,int(x+ox))
+        yoy = max(0,int(y+oy))
 
         imgBack = gdrawable.get_image(xox, yoy, h, w)
         if imgBack is None: return 0
@@ -641,7 +658,9 @@ class AxisTextGTK(AxisTextBase):
 
     def get_data_extent(self):
         'Get the pixel extents left, bottom, width, height'
-        if self._drawingArea is None: return 0,0,0,0
+        if self._drawingArea is None:
+            return 0,0,0,0
+
         try: self._width
         except AttributeError: self._set_font()
         ox, oy = self._compute_offsets()
@@ -650,16 +669,23 @@ class AxisTextGTK(AxisTextBase):
         x, y = self._x, self._y
         if self._rotation=='vertical':
             return (x+ox, y+oy+w, h, w)
-        else:    
+        else:
             return (x+ox, y+oy-h, w, h)
 
+    def __get_window_extent(self):
+        try: self._layout
+        except AttributeError: self._set_font()
+
+        inkRect, logicalRect = self._layout.get_pixel_extents()
+        return logicalRect
+        
+    def set_size(self, figsize, dpi):
+        Artist.set_size(self, figsize, dpi)
+        self._set_font()
+        
     def _set_font(self):
         "Update the pango layout"
-        if self._drawable is None:
-            msg = 'You must first call set_renderer() for', self._text
-            raise RuntimeError, msg
-        if self._drawingArea is None:
-            raise RuntimeError, "You must first call set_child_attr('_drawingArea', da) for text %s"%self._text
+        if self._drawingArea is None: return
 
         self._font = pango.FontDescription(
             '%s' % self._fontname)
@@ -716,7 +742,10 @@ class ShowOn:
 
 def draw_if_interactive():
     if ShowOn().get():
-        gcf().draw()
+        gcf =  Gcf().get_current_figwin().figure
+        gcf.draw()
+        gcf.queue_draw()
+
 
 def show():
     """
@@ -728,14 +757,12 @@ def show():
 
 
 # what point to pixel coversion does GTK use?
-screenDPI = 150
+screenDPI = 100
 class GcfGTK(GcfBase):
     def __init__(self, num=None, figsize=(5,4), dpi=screenDPI):
         GcfBase.__init__(self, num, figsize, dpi)
         fig = self._get_active()
         win = fig.window.window
-        if win is not None:
-            win.raise_()
 
     def destroy(num):
         GcfBase.destroy(num)
@@ -788,8 +815,8 @@ class FigureManagerGTK(FigureManagerBase):
         self.toolbar.update()
         return a
     
-    def add_axes(self, *args, **kwargs):
-        a = FigureManagerBase.add_axes(self, *args, **kwargs)
+    def add_axes(self, rect, axisbg):
+        a = FigureManagerBase.add_axes(self, rect, axisbg)
         self.toolbar.update()
         return a
     

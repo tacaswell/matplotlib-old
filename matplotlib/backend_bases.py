@@ -8,7 +8,7 @@ from __future__ import division
 import sys
 from artist import Artist
 from patches import Rectangle
-
+from cbook import is_string_like
 class RendererBase:
 
     def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
@@ -46,9 +46,9 @@ class RendererBase:
 
     def draw_rectangle(self, gc, filled, x, y, width, height):
         """
-        Draw a rectangle at lower left x,y with width and height
-        If filled=True, fill the rectangle with the gc foreground
-        gc is a GraphicsContext instance
+        Draw a rectangle with lower left at x,y with width and height If
+        filled=True, fill the rectangle with the gc foreground gc is a
+        GraphicsContext instance
         """
         pass # derived must override
 
@@ -57,6 +57,14 @@ class RendererBase:
         Return an instance of a GraphicsContextBase
         """
         return GraphicsContextBase()
+
+
+def hex2color(s):
+    "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"
+    if s.find('#')!=0 or len(s)!=7:
+        raise ValueError, 's must be a hex string like "#efefef#'
+    r,g,b = map(lambda x: int('0x' + x, 16)/256.0, (s[1:3], s[3:5], s[5:7]))
+    return r,g,b
 
 class GraphicsContextBase:
 
@@ -89,25 +97,33 @@ class GraphicsContextBase:
         used
         """
 
-        try: float(arg)
-        except: pass
-        else:
-            if arg>=0 and arg<=1:
-                return (arg,arg,arg)
-            else:
-                msg = 'Floating point color arg must be between 0 and 1\n' +\
-                      'Found %1.2f' % arg
-                error_msg(msg)
-
         def looks_like_rgb():
             try: float(arg[2])
             except: return 0
             else: return 1
 
+
         if looks_like_rgb():
             return arg
-        
-        return self.colors.get(arg, (0.0, 0.0, 0.0))
+
+        try: float(arg)
+        except: 
+            if is_string_like(arg) and len(arg)==7 and arg[0]=='#':
+                #print 'hex string:', arg
+                return  hex2color(arg)
+            else: 
+                return self.colors.get(arg, (0.0, 0.0, 0.0))
+        else:
+            if arg>=0 and arg<=1:
+                print 1
+                return (arg,arg,arg)
+            else:
+                print 2
+                msg = 'Floating point color arg must be between 0 and 1\n' +\
+                      'Found %1.2f' % arg
+                error_msg(msg)
+
+
 
     def get_clip_rectangle(self):
         """
@@ -266,7 +282,6 @@ class AxisTextBase(Artist):
         """
         Return the ink extent of the text as (lower, bottom, width, height)
         """
-
         return 0,0,0,0  # derived must override
 
     def get_fontname(self):

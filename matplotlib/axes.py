@@ -1,17 +1,23 @@
 # TODO: let the user pass the default font to the axes so that the
 # text labels, tick labels, etc, can all be updated
+
+# BUG -- the markers for circ and square in the gtk backend do not
+# have the same center.  See the stock_demo for example.
+
 from __future__ import generators
 from __future__ import division
 
-import math, re
+import math, re, sys
+
 from Numeric import arange, array, ones, zeros, logical_and, \
-     nonzero, take, Float, transpose
+     nonzero, take, Float, transpose, log
 
 from cbook import iterable, is_string_like, flatten, enumerate
 from mlab import linspace
 from lines import Line2D, lineStyles, lineMarkers
 from patches import Rectangle, Circle
 from artist import Artist
+from colormap import ColormapJet
 import backends
 #import AxisText, _process_text_args
 
@@ -64,6 +70,19 @@ class Axis(Artist):
         self._gridlines = []
         self._ticklabels = []
 
+        def identity(x): return x
+        def logwarn(x):
+            ind = nonzero(x>0)
+            if len(ind)<len(x):
+                print >>sys.stderr, 'log scale warning, negative data ignored'
+                x = take(x, ind)
+            return log(x)
+
+            
+        self._scale = 'linear'
+        self._scalemap = {'linear' : identity,
+                          'log' : logwarn}
+        self._scalefunc = self._scalemap[self._scale]
         self._gridOn = 1
         # I want to create persistent refs to the ticklines,
         # ticklabels and grid lines.  So I am creating a large number
@@ -107,8 +126,11 @@ class Axis(Artist):
 
     def _draw(self, drawable, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
+
         lines = []
         self.update_axis_lines()
+
+
         lines.extend(self.get_ticklines())
         lines.extend(self.get_gridlines())
         
@@ -151,6 +173,7 @@ class Axis(Artist):
         'Return the tuple min(datalim), max(datalim)'
         if self._dataLim is None:
             raise RuntimeError, 'No data in range'
+        #print 'datalim', self._dataLim
         return self._dataLim
 
     def get_label(self):
@@ -166,7 +189,7 @@ class Axis(Artist):
     def get_view_distance(self):
         'Return the distance max(viewlim) - min(viewlim)'
         if self._dataLim is None:
-            vmin, vmax = self.get_view_lim()
+            vmin, vmax = self._scalefunc(array(self.get_view_lim()))
             return vmax - vmin
         if self._viewLim is None:
             return self.get_data_distance()
@@ -176,12 +199,14 @@ class Axis(Artist):
     def get_view_lim(self):
         'Return the view limits as tuple min(viewlim), max(viewlim)'
         if self._dataLim is None:
-            return -1,1
+            lim = -1,1
+            return lim
         if self._viewLim is None:
-            return self.get_data_lim()
+            lim = self.get_data_lim()
         else:
-            return self._viewLim
-
+            lim =  self._viewLim
+        assert(lim is not None)
+        return lim
 
     def get_window_distance(self):
         'Return the distance max(windolim) - min(windowlim)'
@@ -235,8 +260,8 @@ class Axis(Artist):
         # comparison
         bottom, top = self._top, self._bottom
         left, right = self._right, self._left
-        for l in self.get_ticklabels():
-            l,b,w,h = l.get_window_extent()
+        for label in self.get_ticklabels():
+            l,b,w,h = label.get_window_extent()
             r, t = l+w, b+h                        
             if b<bottom: bottom=b
             if t>top: top=t
@@ -279,6 +304,7 @@ class Axis(Artist):
         artists.append(self._label)
         return artists
 
+
     def set_data_lim(self, dmin, dmax):
         'Set the data limits to dmin, dmax'
         self._dataLim = [dmin, dmax]
@@ -292,7 +318,7 @@ class Axis(Artist):
             self.set_view_lim(min(self._ticklocs), max(self._ticklocs))
         self.update_axis_lines(force=1)
         
-    def set_ticklabels(self, ticklabels):
+    def set_ticklabels(self, ticklabels, *args, **kwargs):
         """
         Set the text values of the tick labels.  ticklabels is a
         sequence of strings
@@ -301,11 +327,14 @@ class Axis(Artist):
         
         self._ticklabelStrings = ticklabels
         # init all the tick labels with ''
-        for i in range(self.get_numticks()):
-            self._ticklabels[i].set_text('')
+        #for i in range(self.get_numticks()):
+        #    self._ticklabels[i].set_text('')
         # fill with the custom tick labels
+        override = {}
+        override = backends._process_text_args(override, *args, **kwargs)
         for s, label in zip(self._ticklabelStrings, self._ticklabels):
             label.set_text(s)
+            label.update_properties(override)
             
     def set_view_lim(self, vmin, vmax):
         'Set the view limits (data coords) to vmin, vmax'
@@ -340,9 +369,10 @@ class Axis(Artist):
         if iterable(v) and len(v)==0: return v
         vmin, vmax = self.get_view_lim()
         wmin, wmax = self.get_window_lim()
-        wd = self.get_window_distance()        
-        vd = self.get_view_distance()
-        return wd/vd*(v-vmin)+wmin
+        v = self._scalefunc(v)
+        return (wmax-wmin)/(vmax-vmin)*(v-vmin)+wmin
+
+
 
 
     def transform_scale_to_display(self, v):
@@ -681,7 +711,7 @@ class _process_plot_var_args:
         if is_string_like(tup2[1]):
             y, fmt = tup2
             linestyle, marker, color = _process_plot_format(fmt)
-            return Line2D(x=arange(len(y)), y=y,
+            return Line2D(xdata=arange(len(y)), ydata=y,
                           color=color, linestyle=linestyle, marker=marker)
         else:
             x,y = tup2
@@ -760,6 +790,21 @@ class Axes(Artist):
         self._axesPatch = Rectangle(
             (0,0),0,0, facecolor=self._axisbg, edgecolor='k')
 
+
+        MAXLEGEND = 10
+        self._legendLoc = 1  # defaul upper right
+        self._legendLabels = []
+        self._legendTexts =  [
+            backends.AxisText(x=0, y=0, text='', fontsize=10,
+            verticalalignment='center',
+            horizontalalignment='left') for i in range(MAXLEGEND)]
+        self._legendPatch = Rectangle(
+            (0,0),0,0, facecolor=self._axisbg, edgecolor='k')
+        self._legendLines =  [Line2D(xdata=[],ydata=[])
+                              for i in range(MAXLEGEND)]
+        
+
+        self.axison = True
         
     def _pass_func(self, *args, **kwargs):
         pass
@@ -822,32 +867,48 @@ class Axes(Artist):
     def _draw(self, drawable, *args, **kwargs):
         "Draw everything (plot lines, axes, labels)"
 
-        self._axesPatch.draw(drawable)
-        self._xaxis.draw(drawable)
-        self._yaxis.draw(drawable)
+        if self.axison:
+            self._axesPatch.draw(drawable)
+            self._xaxis.draw(drawable)
+            self._yaxis.draw(drawable)
         self._draw_lines(drawable)
         self._draw_patches(drawable)
-
-        for t in self._text:
-            t.erase()
-            t.draw(drawable)
+        self._draw_text(drawable)
+        self._draw_legend(drawable)
 
         self._title.set_position(
             ( 0.5*(self._left+self._right),self._top+5) )
         self._title.draw(drawable)
 
-            
+    def _draw_legend(self, drawable):
+        #I'm using the length of self._legendLabels to control the
+        #number of texts drawn
+        if not len(self._legendLabels): return
         
+        self._legendPatch.draw(drawable)
+
+        for line, label in zip(self._legendLines, self._legendLabels):
+            line.draw(drawable)
+        
+        for t,label in zip(self._legendTexts, self._legendLabels):
+            t.draw(drawable)
+
     def _draw_lines(self, drawable):
         "Draw the plot lines"
         for line in self._lines:
             line.draw(drawable)
-
+                      
     def _draw_patches(self, drawable):
         "Draw the plot lines"
         for p in self._patches:
             p.draw(drawable)
-            #print 'drew a patch!'
+
+    def _draw_text(self, drawable):
+        text = self._text
+
+        for t in self._text:
+            t.draw(drawable)
+
 
     def get_child_artists(self):
         artists = []
@@ -857,6 +918,8 @@ class Axes(Artist):
         artists.extend(self._lines)
         artists.extend(self._patches)
         artists.extend(self._text)
+        artists.extend(self._legendTexts)
+        artists.extend(self._legendLines)
         return artists
     
         
@@ -941,6 +1004,101 @@ class Axes(Artist):
         return lines
 
 
+    def legend(self, labels, loc=1):
+        """
+        Place a legend on the current axes at location loc.  Labels are a
+        sequence of strings and loc can be a string or an integer
+        specifying the legend location
+
+        The location codes are
+
+          'best' : 0,
+          'upper right' : 1,  (default)
+          'upper left'  : 2,
+          'lower left'  : 3,
+          'lower right' : 4,
+          'right'       : 5,
+
+        Return value is a sequence of text, line instances that make
+        up the legend
+        """
+
+
+        m = {'best' : 0,
+             'upper right' : 1,
+             'upper left'  : 2,
+             'lower left'  : 3,
+             'lower right' : 4,
+             'right'       : 5,
+             }
+        if m.has_key(loc): loc = m[loc]
+        if loc not in range(6):
+            print >>sys.stderr, 'Unrecognized legend loc %s' % loc
+
+        self._legendLabels = labels
+        self._legendLoc = loc
+        for label, line, legtext, legline in zip(
+            self._legendLabels, self._lines,
+            self._legendTexts, self._legendLines):
+            legtext.set_text(label)
+            legline.copy_properties(line)
+
+        return [(t,line) for t,line, label in zip(
+            self._legendTexts, self._legendLines, self._legendLabels)]
+
+    def _update_legend_positions(self):
+
+        loc = self._legendLoc
+        # first pass: get width and height of strings
+        totwid, totheight = 0,0
+        maxh = 0
+        # use labels to constrain number of legend texts
+
+        for label, legtext in zip(self._legendLabels, self._legendTexts):
+            l,b,w,h = legtext.get_window_extent()
+            if w > totwid: totwid = w
+            if h > maxh: maxh = h
+            totheight += h
+
+        textsep = 0.05*self._dpi
+        linewid = 0.3*self._dpi
+        border = 0.2*self._dpi
+        totwid += textsep + linewid
+
+
+        if loc==0: loc = 1  # todo: compute best
+        if loc==1:  # upper right
+            left = self._right - border - totwid
+            upper = self._top - border
+        elif loc==2:  # upper left
+            left = self._left + border
+            upper = self._top - border
+        elif loc==3:  # lower left
+            left = self._left + border
+            upper = self._bottom + border + totheight
+        elif loc==4:  # lower right
+            left = self._right - border - totwid
+            upper = self._bottom + border + totheight
+        elif loc==5:  # right
+            left = self._right + border
+            upper = self._top - border
+
+        self._legendPatch.set_y(upper - totheight + 0.1*border)
+        self._legendPatch.set_x(left-0.1*border)
+        self._legendPatch.set_width(totwid + 0.2*border)
+        self._legendPatch.set_height(totheight+ 0.2*border)
+        
+        
+        # now reset the positions with the info
+        x = arange(left+0.2*linewid,left+linewid, 0.2*linewid)        
+        for label, legline, legtext in zip(
+            self._legendLabels, self._legendLines, self._legendTexts):
+            y = upper * ones(x.shape, Float)
+            legline.set_data( x, y)
+            legtext.set_position( (left+linewid+textsep, upper) )
+            l,b,w,h = legtext.get_window_extent()
+            upper -= h
+
     def panx(self, numsteps):
         "Pan the x axis numsteps (plus pan right, minus pan left)"
         self._xaxis.pan(numsteps)
@@ -980,7 +1138,13 @@ class Axes(Artist):
         self._xaxis.autoscale_view()
         self._yaxis.autoscale_view()
         return lines
-    
+
+    def set_axis_off(self):
+        self.axison = False
+
+    def set_axis_on(self):
+        self.axison = True
+
     def scatter(self, x, y, s=None, c='b'):
         """
         Make a scatter plot of x versus y.  s is a size (in data
@@ -992,16 +1156,13 @@ class Axes(Artist):
         If size is None a default size will be used
         """
         # TODO
-        raise RuntimeError, 'Fix me for new color scheme'
+
         if is_string_like(c):
-            c = [self._colors.get(c)]*len(x)
+            c = [c]*len(x)
         elif not iterable(c):
             c = [c]*len(x)
         else:
-            # todo fix me for new colow schemce
-            da = gtk.DrawingArea()
-            cmap = da.get_colormap()
-            jet = ColormapJet(1000, cmap)
+            jet = ColormapJet(1000)
             c = jet.get_colors(c)
 
         if s is None:
@@ -1031,7 +1192,7 @@ class Axes(Artist):
         self._figbg = color
                         
     def set_size(self, figsize, dpi):
-
+        Artist.set_size(self, figsize, dpi)
         width  = figsize[0]*dpi
         height = figsize[1]*dpi
         
@@ -1042,7 +1203,7 @@ class Axes(Artist):
         self._height = self._position[3] * height
         self._right = self._left + self._width
         self._top = self._bottom + self._height
-
+        
         # set the new axis information
         self._xaxis.set_window_extent(self._left, self._bottom,
                                       self._width, self._height)
@@ -1054,6 +1215,8 @@ class Axes(Artist):
         self._axesPatch.set_y(self._bottom)
         self._axesPatch.set_width(self._width)
         self._axesPatch.set_height(self._height)
+
+        self._update_legend_positions()
         
     def set_title(self, label, *args, **kwargs):
         """
@@ -1096,9 +1259,9 @@ class Axes(Artist):
         self._xaxis.set_view_lim(xmin, xmax)
         map(lambda l: l.set_xclip(xmin, xmax), self._lines)
         
-    def set_xticklabels(self, labels):
+    def set_xticklabels(self, labels, *args, **kwargs):
         "Set the xtick labels with list of strings labels"
-        self._xaxis.set_ticklabels(labels)
+        self._xaxis.set_ticklabels(labels, *args, **kwargs)
 
     def set_xticks(self, ticks):
         "Set the x ticks with list of ticks"
@@ -1146,10 +1309,10 @@ class Axes(Artist):
         map(lambda l: l.set_yclip(ymin-offset, ymax+offset), self._lines)
 
 
-    def set_yticklabels(self, labels):
+    def set_yticklabels(self, labels, *args, **kwargs):
         "Set the ytick labels with list of strings labels"
-        self._yaxis.set_ticklabels(labels)
-
+        self._yaxis.set_ticklabels(labels, *args, **kwargs)
+        
     def set_yticks(self, ticks):
         "Set the y ticks with list of ticks"
         self._yaxis.set_ticks(ticks)

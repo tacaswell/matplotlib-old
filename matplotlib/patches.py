@@ -189,9 +189,9 @@ class Circle(Patch):
         w, h = self.transform_xyscale_to_display(self.radius, self.radius)
         
         if self.fill:
-            drawable.draw_arc(gcFace, 1, x-w/2, y-h/2, w, h, 0, 360*64)
+            drawable.draw_arc(gcFace, 1, x-w/2, y-h/2, w, h, 0, 360)
 
-        drawable.draw_arc(gcEdge, 0, x-w/2, y-h/2, w, h, 0, 360*64)
+        drawable.draw_arc(gcEdge, 0, x-w/2, y-h/2, w, h, 0, 360)
         
 
     def get_data_extent(self):

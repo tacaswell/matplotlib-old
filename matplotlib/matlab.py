@@ -142,10 +142,10 @@ def colors():
       color = '#eeefff'
 
     or you can pass an R,G,B tuple, where each of R,G,B are in the
-    range [0,255].  The example below creates a subplot with a dark
+    range [0,1].  The example below creates a subplot with a dark
     slate gray background
 
-       subplot(111, axisbg=(47,79,79))
+       subplot(111, axisbg=(0.1843, 0.3098, 0.3098))
 
     Here is an example that creates a pale turqoise title
 
@@ -277,6 +277,14 @@ def axis(*v):
     x and y axis limits
     """
     
+    if len(v)==1 and is_string_like(v[0]):
+        s = v[0]
+        if s.lower()=='on': gca().set_axis_on()
+        elif s.lower()=='off': gca().set_axis_off()
+        else:
+            error_msg('Unrecognized string %s to axis; try on or off' % s)
+        return
+    
     try: v[0]
     except IndexError:
         xlim = gca().get_xlim()
@@ -326,9 +334,13 @@ def axes(*args, **kwargs):
         Gcf().get_current_figwin().set_current_axes(arg)
         return arg
     else:
-        rect = arg
-        ret =  Gcf().get_current_figwin().add_axes(
-            rect=rect, **kwargs)
+        if len(args)==2:
+            rect, bg = args
+        else:
+            rect = arg
+            bg = kwargs.get('axisbg', 'w')
+        #print 'rect', arg
+        ret =  Gcf().get_current_figwin().add_axes(rect, bg)
         return ret
 
 
@@ -745,3 +757,25 @@ def grid(b):
     gca().grid(b)
 
 
+
+
+def legend(labels, loc='upper right'):
+    """
+    Place a legend on the current axes at location loc.  Labels are a
+    sequence of strings and loc can be a string or an integer
+    specifying the legend location
+
+    The location codes are
+    
+      'best' : 0,
+      'upper right' : 1,  (default)
+      'upper left'  : 2,
+      'lower left'  : 3,
+      'lower right' : 4,
+      'right'       : 5,
+
+    Return value is a sequence of text, line instances that make
+    up the legend
+
+    """
+    gca().legend(labels, loc)

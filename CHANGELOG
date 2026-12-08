@@ -101,3 +101,10 @@
    extending beyond display area.  This was, I believe, due to the
    vestigial erase functionality that was no longer needed since I
    began rendering to a pixmap
+
+2003-09-30  Added legend
+
+2003-10-01 Fixed bug when colors are specified with rgb tuple or hex
+   string.
+
+

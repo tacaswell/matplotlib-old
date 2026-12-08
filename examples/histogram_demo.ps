@@ -1,0 +1,1866 @@
+%!
+%% Created by matplotlib http://matplotlib.sourceforge.net
+
+/inch {72 mul} def      % Convert inches->points (1/72 inch)
+
+/l { newpath moveto lineto } def
+
+% http://www.mactech.com/articles/mactech/Vol.09/09.04/PostscriptTutorial/
+
+/box %called as: leftx bottomy xdimension ydimension box
+{
+/yval exch def 
+/xval exch def
+newpath
+moveto
+0 yval rlineto
+xval 0 rlineto
+0 yval neg rlineto
+closepath
+}
+bind def
+
+/clipbox %called as: leftx bottomy xdimension ydimension box
+{
+/yval exch def
+/xval exch def
+newpath
+moveto
+0 yval rlineto
+xval 0 rlineto
+0 yval neg rlineto
+closepath
+clip
+}
+bind def
+
+
+
+
+/make-polygon
+{
+3 dict
+begin
+  /a exch def
+  /n a length def
+  n 1 gt
+    {
+    a 0 get 0 get a 0 get 1 get moveto
+    1 1 n 1 sub     {
+     /i exch def
+     a i get 0 get   a i get 1 get lineto
+    }
+    for
+    }
+  if
+ closepath
+end
+
+}
+def
+
+/mtrx matrix def                            % Allocate a matrix for the save
+					    % matrix operation below.
+/ellipse                                    % ellipse adds a counter-clockwise
+  { /endangle exch def                      % segment of an elliptical arc to
+    /startangle exch def                    % the current path. The ellipse
+    /yrad exch def                          % procedure takes six operands:
+    /xrad exch def                          % the x and y coordinates of the
+    /y exch def                             % center of the ellipse (the
+    /x exch def                             % center is defined as the point
+					    % of intersection of the major and
+					    % minor axes), the ``radius'' of
+					    % the ellipse in the x direction,
+					    % the ``radius'' of the ellipse in
+					    % the y direction, the starting
+					    % angle of the elliptical arc and
+					    % the ending angle of the
+					    % elliptical arc.
+							     
+					    % The basic strategy used in
+					    % drawing the ellipse is to
+					    % translate to the center of the
+					    % ellipse, scale the user
+					    % coordinate system by the x and y
+					    % radius values, and then add a
+					    % circular arc, centered at the
+					    % origin with a 1 unit radius to
+					    % the current path. We will be
+					    % transforming the user coordinate
+					    % system with the translate and
+					    % rotate operators to add the
+					    % elliptical arc segment but we
+					    % don't want these transformations
+					    % to affect other parts of the
+					    % program. In other words, we
+					    % would like to localize the
+					    % effect of the transformations.
+					    % Usually the gsave and grestore
+					    % operators would be ideal
+					    % candidates for this task.
+					    % Unfortunately gsave and grestore
+					    % are inappropriate for this
+					    % situation because we cannot save
+					    % the arc segment that we have
+					    % added to the path. Instead we
+					    % will localize the effect of the
+					    % transformations by saving the
+					    % current transformation matrix
+					    % and restoring it explicitly
+					    % after we have added the
+					    % elliptical arc to the path.
+									 
+    /savematrix mtrx currentmatrix def      % Save the current transformation.
+    x y translate                           % Translate to the center of the
+					    % ellipse.
+    xrad yrad scale                         % Scale by the x and y radius
+					    % values.
+    0 0 1 startangle endangle arc           % Add the arc segment to the path.
+    savematrix setmatrix                    % Restore the transformation.
+  } def
+
+54.00000 216.00000 translate
+
+gsave
+  
+  0 0 504 360 box
+  1.00000 1.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  
+  0 0 504 360 box
+  1.00000 1.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  63 39.60000 390.60000 284.40000 box
+  1.00000 1.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  
+  63 39.60000 390.60000 284.40000 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 102.06000 39.60000 moveto
+102.06000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 141.12000 39.60000 moveto
+141.12000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 180.18000 39.60000 moveto
+180.18000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 219.24000 39.60000 moveto
+219.24000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 258.30000 39.60000 moveto
+258.30000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 297.36000 39.60000 moveto
+297.36000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 336.42000 39.60000 moveto
+336.42000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 375.48000 39.60000 moveto
+375.48000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 414.54000 39.60000 moveto
+414.54000 42.44400 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 102.06000 324 moveto
+102.06000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 141.12000 324 moveto
+141.12000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 180.18000 324 moveto
+180.18000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 219.24000 324 moveto
+219.24000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 258.30000 324 moveto
+258.30000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 297.36000 324 moveto
+297.36000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 336.42000 324 moveto
+336.42000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 375.48000 324 moveto
+375.48000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 414.54000 324 moveto
+414.54000 321.15600 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 102.06000 39.60000 moveto
+102.06000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 141.12000 39.60000 moveto
+141.12000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 180.18000 39.60000 moveto
+180.18000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 219.24000 39.60000 moveto
+219.24000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 258.30000 39.60000 moveto
+258.30000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 297.36000 39.60000 moveto
+297.36000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 336.42000 39.60000 moveto
+336.42000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 375.48000 39.60000 moveto
+375.48000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 414.54000 39.60000 moveto
+414.54000 324 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+58 27.15200 moveto
+
+(40)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+97.06000 27.03200 moveto
+
+(52)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+136.12000 27.07200 moveto
+
+(64)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+175.18000 27.07200 moveto
+
+(76)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+214.24000 27.15200 moveto
+
+(88)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+250.80000 27.15200 moveto
+
+(100)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+289.86000 27.15200 moveto
+
+(112)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+328.92000 27.15200 moveto
+
+(124)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+367.98000 27.07200 moveto
+
+(136)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+407.04000 27.15200 moveto
+
+(148)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+446.10000 27.07200 moveto
+
+(160)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+12 scalefont
+setfont
+241.63200 19.04000 moveto
+
+(Smarts)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+
+gsave
+  
+  newpath 63 96.48000 moveto
+66.90600 96.48000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 153.36000 moveto
+66.90600 153.36000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 210.24000 moveto
+66.90600 210.24000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 267.12000 moveto
+66.90600 267.12000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 453.60000 96.48000 moveto
+449.69400 96.48000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 453.60000 153.36000 moveto
+449.69400 153.36000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 453.60000 210.24000 moveto
+449.69400 210.24000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 453.60000 267.12000 moveto
+449.69400 267.12000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 96.48000 moveto
+453.60000 96.48000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 153.36000 moveto
+453.60000 153.36000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 210.24000 moveto
+453.60000 210.24000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+
+gsave
+  
+  newpath 63 267.12000 moveto
+453.60000 267.12000 lineto
+  0.00000 0.00000 0.00000 setrgbcolor
+0.50000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[1 2] 0 setdash
+  stroke
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+50.18800 36.22000 moveto
+
+(0)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+32.68800 93.06000 moveto
+
+(0.006)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+32.68800 149.98000 moveto
+
+(0.012)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+32.68800 206.86000 moveto
+
+(0.017)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+32.68800 263.74000 moveto
+
+(0.023)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+10 scalefont
+setfont
+32.68800 320.62000 moveto
+
+(0.029)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+gsave
+/Times-Roman findfont
+12 scalefont
+setfont
+21.49200 155.13000 moveto
+90 rotate
+(Probability)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  newpath 78.32568 39.89234 moveto
+85.76372 40.10666 lineto
+93.20176 40.45798 lineto
+100.63980 41.01956 lineto
+108.07785 41.89485 lineto
+115.51589 43.22472 lineto
+122.95393 45.19392 lineto
+130.39197 48.03488 lineto
+137.83002 52.02689 lineto
+145.26806 57.48821 lineto
+152.70610 64.75895 lineto
+160.14415 74.17316 lineto
+167.58219 86.02016 lineto
+175.02023 100.49690 lineto
+182.45827 117.65572 lineto
+189.89632 137.35418 lineto
+197.33436 159.21535 lineto
+204.77240 182.60773 lineto
+212.21044 206.65256 lineto
+219.64849 230.26358 lineto
+227.08653 252.21963 lineto
+234.52457 271.26476 lineto
+241.96262 286.22529 lineto
+249.40066 296.12887 lineto
+256.83870 300.30892 lineto
+264.27674 298.47883 lineto
+271.71479 290.76447 lineto
+279.15283 277.68984 lineto
+286.59087 260.11825 lineto
+294.02891 239.15803 lineto
+301.46696 216.04725 lineto
+308.90500 192.03391 lineto
+316.34304 168.26763 lineto
+323.78109 145.71530 lineto
+331.21913 125.10819 lineto
+338.65717 106.92222 lineto
+346.09521 91.38812 lineto
+353.53326 78.52449 lineto
+360.97130 68.18490 lineto
+368.40934 60.11027 lineto
+375.84738 53.97895 lineto
+383.28543 49.44927 lineto
+390.72347 46.19176 lineto
+398.16151 43.91043 lineto
+405.59956 42.35398 lineto
+413.03760 41.31918 lineto
+420.47564 40.64858 lineto
+427.91368 40.22489 lineto
+435.35173 39.96386 lineto
+442.78977 39.80700 lineto
+  1.00000 0.00000 0.00000 setrgbcolor
+2.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+[6 6] 0 setdash
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  78.32568 39.60000 6.68396 1.28568 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  78.32568 39.60000 6.68396 1.28568 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  85.76372 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  85.76372 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  93.20176 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  93.20176 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  100.63980 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  100.63980 39.60000 6.68396 0.85712 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  108.07785 39.60000 6.68396 3.42849 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  108.07785 39.60000 6.68396 3.42849 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  115.51589 39.60000 6.68396 3.85705 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  115.51589 39.60000 6.68396 3.85705 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  122.95393 39.60000 6.68396 5.99985 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  122.95393 39.60000 6.68396 5.99985 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  130.39197 39.60000 6.68396 13.71395 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  130.39197 39.60000 6.68396 13.71395 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  137.83002 39.60000 6.68396 16.71388 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  137.83002 39.60000 6.68396 16.71388 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  145.26806 39.60000 6.68396 19.71381 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  145.26806 39.60000 6.68396 19.71381 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  152.70610 39.60000 6.68396 32.14208 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  152.70610 39.60000 6.68396 32.14208 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  160.14415 39.60000 6.68396 35.14200 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  160.14415 39.60000 6.68396 35.14200 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  167.58219 39.60000 6.68396 49.71308 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  167.58219 39.60000 6.68396 49.71308 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  175.02023 39.60000 6.68396 63.42703 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  175.02023 39.60000 6.68396 63.42703 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  182.45827 39.60000 6.68396 90.85494 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  182.45827 39.60000 6.68396 90.85494 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  189.89632 39.60000 6.68396 117.42572 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  189.89632 39.60000 6.68396 117.42572 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  197.33436 39.60000 6.68396 116.56860 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  197.33436 39.60000 6.68396 116.56860 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  204.77240 39.60000 6.68396 148.71067 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  204.77240 39.60000 6.68396 148.71067 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  212.21044 39.60000 6.68396 191.13821 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  212.21044 39.60000 6.68396 191.13821 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  219.64849 39.60000 6.68396 199.70944 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  219.64849 39.60000 6.68396 199.70944 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  227.08653 39.60000 6.68396 201.85224 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  227.08653 39.60000 6.68396 201.85224 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  234.52457 39.60000 6.68396 228.42302 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  234.52457 39.60000 6.68396 228.42302 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  241.96262 39.60000 6.68396 275.56474 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  241.96262 39.60000 6.68396 275.56474 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  249.40066 39.60000 6.68396 269.99344 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  249.40066 39.60000 6.68396 269.99344 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  256.83870 39.60000 6.68396 273.85049 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  256.83870 39.60000 6.68396 273.85049 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  264.27674 39.60000 6.68396 251.99388 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  264.27674 39.60000 6.68396 251.99388 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  271.71479 39.60000 6.68396 250.70820 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  271.71479 39.60000 6.68396 250.70820 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  279.15283 39.60000 6.68396 199.70944 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  279.15283 39.60000 6.68396 199.70944 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  286.59087 39.60000 6.68396 209.13778 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  286.59087 39.60000 6.68396 209.13778 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  294.02891 39.60000 6.68396 198.42375 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  294.02891 39.60000 6.68396 198.42375 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  301.46696 39.60000 6.68396 164.99599 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  301.46696 39.60000 6.68396 164.99599 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  308.90500 39.60000 6.68396 150.42492 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  308.90500 39.60000 6.68396 150.42492 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  316.34304 39.60000 6.68396 103.71177 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  316.34304 39.60000 6.68396 103.71177 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  323.78109 39.60000 6.68396 92.56918 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  323.78109 39.60000 6.68396 92.56918 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  331.21913 39.60000 6.68396 77.56954 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  331.21913 39.60000 6.68396 77.56954 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  338.65717 39.60000 6.68396 66.42696 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  338.65717 39.60000 6.68396 66.42696 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  346.09521 39.60000 6.68396 45.85603 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  346.09521 39.60000 6.68396 45.85603 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  353.53326 39.60000 6.68396 30.85639 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  353.53326 39.60000 6.68396 30.85639 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  360.97130 39.60000 6.68396 28.28503 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  360.97130 39.60000 6.68396 28.28503 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  368.40934 39.60000 6.68396 17.99956 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  368.40934 39.60000 6.68396 17.99956 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  375.84738 39.60000 6.68396 10.71403 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  375.84738 39.60000 6.68396 10.71403 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  383.28543 39.60000 6.68396 8.57122 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  383.28543 39.60000 6.68396 8.57122 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  390.72347 39.60000 6.68396 6.42842 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  390.72347 39.60000 6.68396 6.42842 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  398.16151 39.60000 6.68396 2.99993 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  398.16151 39.60000 6.68396 2.99993 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  405.59956 39.60000 6.68396 3.42849 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  405.59956 39.60000 6.68396 3.42849 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  413.03760 39.60000 6.68396 1.71424 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  413.03760 39.60000 6.68396 1.71424 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  420.47564 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  420.47564 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  427.91368 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  427.91368 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  435.35173 39.60000 6.68396 0 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  435.35173 39.60000 6.68396 0 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  442.78977 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 1.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  fill
+grestore
+
+gsave
+  63.50000 40.10000 389.60000 283.40000 clipbox
+  442.78977 39.60000 6.68396 0.42856 box
+  0.00000 0.00000 0.00000 setrgbcolor
+1.00000 setlinewidth
+0 setlinejoin
+0 setlinecap
+  stroke
+grestore
+gsave
+/Times-Roman findfont
+14 scalefont
+setfont
+153.76900 329 moveto
+
+(Histogram of IQ: mu=100, sigma=15)
+0.00000 0.00000 0.00000 setrgbcolor
+show
+grestore
+showpage
+

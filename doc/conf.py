@@ -40,11 +40,12 @@ exclude_patterns = ['api/api_changes/*', 'users/whats_new/*']
 try:
     from IPython.sphinxext import ipython_console_highlighting
 except ImportError:
-    extensions.append('matplotlib.sphinxext.ipython_console_highlighting')
+    raise ImportError(
+        "IPython must be installed to build the matplotlib docs")
 else:
-    print("Using IPython's ipython_console_highlighting directive")
     extensions.append('IPython.sphinxext.ipython_console_highlighting')
     extensions.append('IPython.sphinxext.ipython_directive')
+
 try:
     import numpydoc
 except ImportError:
@@ -185,9 +186,12 @@ html_index = 'index.html'
 #html_sidebars = {}
 
 # Custom sidebar templates, maps page names to templates.
-html_sidebars = {'index': 'indexsidebar.html',
-                 }
-
+html_sidebars = {
+    'index': ['badgesidebar.html','donate_sidebar.html',
+              'indexsidebar.html', 'searchbox.html'],
+    '**': ['badgesidebar.html', 'localtoc.html',
+           'relations.html', 'sourcelink.html', 'searchbox.html']
+}
 
 # Additional templates that should be rendered to pages, maps page names to
 # template names.

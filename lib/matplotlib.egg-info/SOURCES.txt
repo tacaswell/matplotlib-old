@@ -16,7 +16,6 @@ LICENSE/LICENSE_BAKOMA
 LICENSE/LICENSE_COLORBREWER
 LICENSE/LICENSE_JQUERY
 LICENSE/LICENSE_QT4_EDITOR
-LICENSE/LICENSE_SCIKIT-IMAGE
 LICENSE/LICENSE_STIX
 LICENSE/LICENSE_YORICK
 LICENSE/LICENSE_enthought.txt
@@ -39,7 +38,7 @@ doc/_static/eeg_large.png
 doc/_static/eeg_small.png
 doc/_static/favicon.ico
 doc/_static/icon.png
-doc/_static/logo2.png
+doc/_static/logo2.svg
 doc/_static/logo_sidebar.png
 doc/_static/logo_sidebar_horiz.png
 doc/_static/matplotlib_iterm2_demo.png
@@ -57,7 +56,9 @@ doc/_static/stixsans_fontset.png
 doc/_static/toolbar.png
 doc/_static/transforms.png
 doc/_static/webagg_screenshot.png
+doc/_templates/badgesidebar.html
 doc/_templates/citing.html
+doc/_templates/donate_sidebar.html
 doc/_templates/index.html
 doc/_templates/indexsidebar.html
 doc/_templates/layout.html
@@ -366,7 +367,6 @@ doc/mpl_examples/pylab_examples/break.py
 doc/mpl_examples/pylab_examples/broken_axis.py
 doc/mpl_examples/pylab_examples/broken_barh.py
 doc/mpl_examples/pylab_examples/centered_ticklabels.py
-doc/mpl_examples/pylab_examples/clippedline.py
 doc/mpl_examples/pylab_examples/cohere_demo.py
 doc/mpl_examples/pylab_examples/color_by_yvalue.py
 doc/mpl_examples/pylab_examples/color_demo.py
@@ -656,6 +656,7 @@ doc/mpl_toolkits/axes_grid/api/axes_grid_api.rst
 doc/mpl_toolkits/axes_grid/api/axes_size_api.rst
 doc/mpl_toolkits/axes_grid/api/axis_artist_api.rst
 doc/mpl_toolkits/axes_grid/api/index.rst
+doc/mpl_toolkits/axes_grid/api/inset_locator_api.rst
 doc/mpl_toolkits/axes_grid/examples/demo_axes_divider.py
 doc/mpl_toolkits/axes_grid/examples/demo_axes_grid.py
 doc/mpl_toolkits/axes_grid/examples/demo_axes_grid2.py
@@ -794,8 +795,6 @@ doc/users/tight_layout_guide.rst
 doc/users/transforms_tutorial.rst
 doc/users/usetex.rst
 doc/users/whats_new.rst
-doc/users/plotting/colormaps/Lfunction.py
-doc/users/plotting/colormaps/colorconv.py
 doc/users/plotting/colormaps/colormaps.py
 doc/users/plotting/colormaps/grayscale.py
 doc/users/plotting/colormaps/lightness.py
@@ -812,7 +811,6 @@ doc/users/plotting/examples/annotate_simple_coord01.py
 doc/users/plotting/examples/annotate_simple_coord02.py
 doc/users/plotting/examples/annotate_simple_coord03.py
 doc/users/plotting/examples/annotate_text_arrow.py
-doc/users/plotting/examples/axes_zoom_effect.py
 doc/users/plotting/examples/colormap_normalizations.py
 doc/users/plotting/examples/colormap_normalizations_bounds.py
 doc/users/plotting/examples/colormap_normalizations_custom.py
@@ -1037,7 +1035,6 @@ examples/pylab_examples/break.py
 examples/pylab_examples/broken_axis.py
 examples/pylab_examples/broken_barh.py
 examples/pylab_examples/centered_ticklabels.py
-examples/pylab_examples/clippedline.py
 examples/pylab_examples/cohere_demo.py
 examples/pylab_examples/color_by_yvalue.py
 examples/pylab_examples/color_demo.py
@@ -1971,6 +1968,7 @@ lib/matplotlib/tests/test_collections.py
 lib/matplotlib/tests/test_colorbar.py
 lib/matplotlib/tests/test_colors.py
 lib/matplotlib/tests/test_compare_images.py
+lib/matplotlib/tests/test_container.py
 lib/matplotlib/tests/test_contour.py
 lib/matplotlib/tests/test_cycles.py
 lib/matplotlib/tests/test_dates.py
@@ -2432,6 +2430,7 @@ lib/matplotlib/tests/baseline_images/test_collections/EventCollection_plot__swit
 lib/matplotlib/tests/baseline_images/test_collections/polycollection_close.png
 lib/matplotlib/tests/baseline_images/test_collections/regularpolycollection_rotate.png
 lib/matplotlib/tests/baseline_images/test_collections/regularpolycollection_scale.png
+lib/matplotlib/tests/baseline_images/test_collections/size_in_xy.png
 lib/matplotlib/tests/baseline_images/test_colorbar/cbar_locationing.png
 lib/matplotlib/tests/baseline_images/test_colorbar/cbar_sharing.png
 lib/matplotlib/tests/baseline_images/test_colorbar/cbar_with_orientation.png
@@ -2457,6 +2456,7 @@ lib/matplotlib/tests/baseline_images/test_compare_images/basn3p02.png
 lib/matplotlib/tests/baseline_images/test_contour/contour_corner_mask_False.png
 lib/matplotlib/tests/baseline_images/test_contour/contour_corner_mask_True.png
 lib/matplotlib/tests/baseline_images/test_contour/contour_datetime_axis.png
+lib/matplotlib/tests/baseline_images/test_contour/contour_labels_size_color.png
 lib/matplotlib/tests/baseline_images/test_contour/contour_manual_colors_and_levels.png
 lib/matplotlib/tests/baseline_images/test_contour/contour_manual_labels.pdf
 lib/matplotlib/tests/baseline_images/test_contour/contour_manual_labels.png
@@ -3031,6 +3031,15 @@ lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_77.svg
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_78.pdf
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_78.png
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_78.svg
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_79.pdf
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_79.png
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_cm_79.svg
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavusans_79.pdf
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavusans_79.png
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavusans_79.svg
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavuserif_79.pdf
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavuserif_79.png
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_dejavuserif_79.svg
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_00.pdf
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_00.png
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_00.svg
@@ -3268,6 +3277,9 @@ lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_77.svg
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_78.pdf
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_78.png
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_78.svg
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_79.pdf
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_79.png
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stix_79.svg
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_00.pdf
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_00.png
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_00.svg
@@ -3505,6 +3517,9 @@ lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_77.svg
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_78.pdf
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_78.png
 lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_78.svg
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_79.pdf
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_79.png
+lib/matplotlib/tests/baseline_images/test_mathtext/mathtext_stixsans_79.svg
 lib/matplotlib/tests/baseline_images/test_offsetbox/offsetbox_clipping.pdf
 lib/matplotlib/tests/baseline_images/test_offsetbox/offsetbox_clipping.png
 lib/matplotlib/tests/baseline_images/test_offsetbox/offsetbox_clipping.svg
@@ -3879,7 +3894,6 @@ lib/mpl_examples/pylab_examples/break.py
 lib/mpl_examples/pylab_examples/broken_axis.py
 lib/mpl_examples/pylab_examples/broken_barh.py
 lib/mpl_examples/pylab_examples/centered_ticklabels.py
-lib/mpl_examples/pylab_examples/clippedline.py
 lib/mpl_examples/pylab_examples/cohere_demo.py
 lib/mpl_examples/pylab_examples/color_by_yvalue.py
 lib/mpl_examples/pylab_examples/color_demo.py

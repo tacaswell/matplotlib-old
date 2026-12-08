@@ -420,6 +420,7 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
   size_t Naa = antialiaseds.length();
   size_t Noffsets = 0;
   size_t N = Nsegments;
+  size_t Ndash = 0;
   
   Py::Tuple dashtup(linestyle);
   bool useDashes = dashtup[0].ptr() != Py_None;
@@ -435,14 +436,14 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
     offset = points_to_pixels_snapto(dashtup[0]);
     dashSeq = dashtup[1]; 
     
-    size_t N = dashSeq.length();
-    if (N%2 != 0  ) 
+    Ndash = dashSeq.length();
+    if (Ndash%2 != 0  ) 
       throw Py::ValueError(Printf("dashes must be an even length sequence; found %d", N).str());     
     
-    dasha = new double[N];    
+    dasha = new double[Ndash];    
     
-    for (size_t i=0; i<N; i++) 
-      dasha[i] = points_to_pixels_snapto(dashSeq[i]);
+    for (size_t i=0; i<Ndash; i++) 
+      dasha[i] = points_to_pixels(dashSeq[i]);
   }  
   
   
@@ -502,33 +503,9 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
       theRasterizer->add_path(stroke);
     }
     else {
-      
-      /*
-	size_t N = dashSeq.length();
-	if (N%2 != 0  ) 
-	throw Py::ValueError(Printf("dashes must be an even length sequence; found %d", N).str());     
-	
-	typedef agg::conv_dash<agg::path_storage> dash_t;
-	dash_t dash(path);
-	
-	double on, off;
-	
-	//dash.dash_start(offset);
-	for (size_t i=0; i<N/2; i+=1) {
-	on = points_to_pixels_snapto(dashSeq[2*i]);
-	off = points_to_pixels_snapto(dashSeq[2*i+1]);
-	dash.add_dash(on, off);
-	}
-	agg::conv_stroke<dash_t> stroke(dash);
-	stroke.line_cap(cap);
-	stroke.line_join(join);
-	stroke.width(lw);
-	theRasterizer->add_path(stroke);
-	
-      */
       dash_t dash(path);
       //dash.dash_start(offset);
-      for (size_t idash=0; idash<N/2; idash++) 
+      for (size_t idash=0; idash<Ndash/2; idash++) 
 	dash.add_dash(dasha[2*idash], dasha[2*idash+1]);
       
       agg::conv_stroke<dash_t> stroke(dash);

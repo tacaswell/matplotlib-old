@@ -140,7 +140,7 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
-__version__  = '0.72'
+__version__  = '0.72.1'
 __revision__ = '$Revision: 1.37 $'
 __date__     = '$Date: 2005/02/14 15:11:18 $'
 

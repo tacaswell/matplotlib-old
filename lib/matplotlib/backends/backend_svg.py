@@ -1,54 +1,32 @@
 from __future__ import division
-from cStringIO import StringIO
 
-from matplotlib import verbose
+from matplotlib import verbose, rcParams, __version__
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureManagerBase, FigureCanvasBase
+     FigureManagerBase, FigureCanvasBase, error_msg
 
+from matplotlib._pylab_helpers import Gcf
 from matplotlib.cbook import True, False
 from matplotlib.colors import rgb2hex
 from matplotlib.figure import Figure
 from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font
-from matplotlib._matlab_helpers import Gcf
-from matplotlib import rcParams
-
-try: from matplotlib.mathtext import math_parse_s_ft2font_svg
-except ImportError:
-    print >>sys.stderr, 'backend_svg could not import mathtext (build with ft2font)'
-    useMathText = False
-else: useMathText = True
+from matplotlib.mathtext import math_parse_s_ft2font_svg
 
 import sys,os,math
 
-def error_msg_svg(msg, *args):
-    verbose.report_error('Error: %s'% msg)
-    sys.exit()
+backend_version = __version__
 
 def _nums_to_str(seq, fmt='%1.3f'):
     return ' '.join([_int_or_float(val, fmt) for val in seq])
 
-def draw_if_interactive():
-    pass
-
-def show():
-    """
-    Show all the figures and enter the gtk mainloop
-
-    This should be the last line of your script
-    """
-    pass
-
 def new_figure_manager(num, *args):
     thisFig = Figure(*args)
-    canvas = FigureCanvasSVG(thisFig)
+    canvas  = FigureCanvasSVG(thisFig)
     manager = FigureManagerSVG(canvas, num)
     return manager
 
 
-
 _fontd = {}
-_clipd = {}
 class RendererSVG(RendererBase):
     def __init__(self, width, height, svgwriter, basename='_svg'):
         # use basename to generate image files
@@ -57,14 +35,13 @@ class RendererSVG(RendererBase):
         self.height=height
         self.basename = basename
         self._groupd = {}
-        self._imaged = {} 
+        self._imaged = {}
+        self._clipd = {}
 
     def flipy(self):
-        'return true if y small numbers are top for renderer'
         return True
 
     def get_canvas_width_height(self):
-        'return the canvas width and height in display coords'
         return self.width, self.height
 
     def draw_image(self, x, y, im, origin, bbox):
@@ -109,7 +86,7 @@ class RendererSVG(RendererBase):
         get the width and height in display coords of the string s
         with FontPropertry prop
         """
-        if ismath and useMathText:
+        if ismath:
             width, height, glyphs = math_parse_s_ft2font_svg(
                 s, 72, prop.get_size_in_points())
             return width, height
@@ -154,7 +131,7 @@ class RendererSVG(RendererBase):
         """
 
         if len(x)==0: return
-        if len(x)!=len(y): error_msg_svg('x and y must be the same length')
+        if len(x)!=len(y): error_msg('x and y must be the same length')
         type = '<path '
 
         y = self.height - y
@@ -210,7 +187,7 @@ class RendererSVG(RendererBase):
         """
         draw text
         """
-        if ismath and useMathText:
+        if ismath:
              return self.draw_mathtext(gc, x, y, s, prop, angle)
         
         font = self._get_font(prop)
@@ -234,10 +211,6 @@ class RendererSVG(RendererBase):
 </text>
 """ % locals()
         self._draw_rawsvg(svg)
-
-
-    def get_svg(self):
-        return self._svgwriter.getvalue()
 
     def finish(self):
         self._svgwriter.write('</svg>')
@@ -284,10 +257,10 @@ style="%(style)s %(rgbhex)s %(clippath)s "
         cliprect = gc.get_clip_rectangle()
         if cliprect is not None:
             key = hash(cliprect)  # See if we've already seen this clip rectangle
-            cr = _clipd.get(key)
+            cr = self._clipd.get(key)
 
             if cr is None:        # If not, store a new clipPath
-                _clipd[key] = cliprect
+                self._clipd[key] = cliprect
                 x, y, w, h = cliprect
 
                 y = self.height-(y+h)
@@ -344,17 +317,15 @@ class FigureCanvasSVG(FigureCanvasBase):
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
         width, height = self.figure.get_size_inches()
+        w, h = width*72, height*72
 
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.svg'
 
-        self._svgwriter = StringIO()
-        w = width*72
-        h = height*72
-        renderer = RendererSVG(w, h, self._svgwriter, basename)
+        svgwriter = file(filename, 'w')
+        renderer = RendererSVG(w, h, svgwriter, basename)
 
-        self._svgwriter.write(_svgProlog%(w,h) )
-
+        svgwriter.write(svgProlog%(w,h) )
         self.figure.draw(renderer)
         renderer.finish()
 
@@ -362,20 +333,14 @@ class FigureCanvasSVG(FigureCanvasBase):
         self.figure.dpi.set(origDPI)
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
-        
-        try: fh = file(filename, 'w')
-        except IOError:
-            error_msg_svg('Could not open %s for writing' % filename)
-            return
-        print >>fh, renderer.get_svg()
+
 
 class FigureManagerSVG(FigureManagerBase):
     pass
 
 FigureManager = FigureManagerSVG
-error_msg = error_msg_svg
 
-_svgProlog = """<?xml version="1.0" standalone="no"?>
+svgProlog = """<?xml version="1.0" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"
 "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
 <!-- Created with matplotlib (http://matplotlib.sourceforge.net/) -->

@@ -86,7 +86,7 @@ namespace agg
                 vertex();
                 return *this;
             }
-
+	    
             const vertex_type& operator*() const { return m_vertex; }
             const vertex_type* operator->() const { return &m_vertex; }
 

@@ -69,6 +69,7 @@ class PatchCollection(Collection, ScalarMappable):
     draw time a call to scalar mappable will be made to set the face
     colors.
     """
+    zorder = 1
     def __init__(self,
                  edgecolors=None,   
                  facecolors=None,
@@ -236,6 +237,7 @@ class LineCollection(Collection):
     the len of props is less than the number of sements
 
     """
+    zorder = 2
     def __init__(self, segments,
                  linewidths    = None,
                  colors        = None,
@@ -311,3 +313,8 @@ class LineCollection(Collection):
             Artist.set_alpha(self, alpha)
             self._colors = [(r,g,b,alpha) for r,g,b,a in self._colors]
 
+    def get_linewidths(self):
+        return self._lw
+
+    def get_colors(self):
+        return self._colors

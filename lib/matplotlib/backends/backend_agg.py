@@ -74,7 +74,7 @@ import os, sys
 from matplotlib import verbose
 from matplotlib.numerix import array, Float
 
-from matplotlib._matlab_helpers import Gcf
+from matplotlib._pylab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase,\
      GraphicsContextBase, FigureManagerBase, FigureCanvasBase, error_msg
 
@@ -89,8 +89,6 @@ from _backend_agg import RendererAgg as _RendererAgg
 backend_version = 'v2.2'
 _fontd = {}     # a map from fname to font instances
 
-IMAGE_FORMAT         = ['eps', 'bmp', 'png', 'ps', 'raw', 'rgb', 'svg']
-IMAGE_FORMAT_DEFAULT = 'png'
 
 class RendererAgg(RendererBase):
     """

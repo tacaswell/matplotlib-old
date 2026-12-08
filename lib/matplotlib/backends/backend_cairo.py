@@ -1,5 +1,5 @@
 """
-A Cairo backend for matplotlib implemented using pycairo
+A Cairo backend for matplotlib
 Author: Steve Chaplin
  
 Cairo is a vector graphics library with cross-device output support.
@@ -13,11 +13,8 @@ Features of Cairo:
    - PDF        (proposed, 0% complete)
 
 http://cairographics.org
-http://www.freedesktop.org/Cairo/Home
 Requires (in order, all available from Cairo website):
     libpixman, cairo, pycairo
-
-cairo, pycairo from cvs fom Nov 06 2004 onwards are required
 
 Naming Conventions
   * classes MixedUpperCase
@@ -32,31 +29,30 @@ import sys
 def _fn_name(): return sys._getframe(1).f_code.co_name
 
 from matplotlib import verbose
-from matplotlib.numerix import asarray, pi, fromstring, UInt8 #, zeros, where,
-     #transpose, nonzero, indices, ones, nx
-#from matplotlib._matlab_helpers import Gcf
+from matplotlib.numerix import asarray, pi, fromstring, UInt8, zeros
+import matplotlib.numerix as numerix
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureManagerBase, FigureCanvasBase
+     FigureManagerBase, FigureCanvasBase, error_msg
 from matplotlib.cbook import enumerate, True, False
 from matplotlib.figure import Figure
 from matplotlib.transforms import Bbox
+from matplotlib.mathtext import math_parse_s_ft2font
 
 import cairo
 
-# add version checking, if cairo adds version number support
-#version_required = (1,99,16)
-#if gtk.pygtk_version < version_required:
-#    raise SystemExit ("PyGTK %d.%d.%d is installed\n"
-#                      "PyGTK %d.%d.%d or later is required"
-#                      % (gtk.pygtk_version + version_required))
-#backend_version = "%d.%d.%d" % gtk.pygtk_version
-backend_version = 'unknown' # cairo does not report version, yet
+# uncomment when 0.1.4 is available
+#version_required = (0,1,3)
+#if cairo.version_info < version_required:
+#   raise SystemExit ("PyCairo %d.%d.%d is installed\n"
+#                     "PyCairo %d.%d.%d or later is required"
+#                     % (cairo.version_info + version_required))
+#backend_version = cairo.version
+#del version_required
 
 
 DEBUG = False
 
 # the true dots per inch on the screen; should be display dependent
-# see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
 PIXELS_PER_INCH = 96
 
 # Image formats that this backend supports - for print_figure()
@@ -65,10 +61,6 @@ IMAGE_FORMAT_DEFAULT  = 'png'
 
 
 class RendererCairo(RendererBase):
-    """
-    The renderer handles all the drawing primitives using a graphics
-    context instance that controls the colors/styles
-    """
     fontweights = {
         100          : cairo.FONT_WEIGHT_NORMAL,
         200          : cairo.FONT_WEIGHT_NORMAL,
@@ -96,64 +88,24 @@ class RendererCairo(RendererBase):
         }
     
 
-    def __init__(self, surface, matrix, width, height, dpi):
+    def __init__(self, matrix, dpi):
+        """width, height - the canvas width, height. Is not necessarily
+        the same as the surface (pixmap) width, height
+        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
-        self.surface = surface
-        self.matrix  = matrix
-        self.width   = width
-        self.height  = height
-        self.dpi     = dpi
+        self.matrix   = matrix
+        self.dpi      = dpi
         self.text_ctx = cairo.Context()
 
+    def _set_pixmap(self, pixmap):
+        # note: this is a cairo.gtk function, its called by backend_gtkcairo.py
+        self.surface = cairo.gtk.surface_create_for_drawable (pixmap)
 
-    def get_canvas_width_height(self):
-        'return the canvas width and height in display coords'
-        if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
-        return self.width, self.height
-    
+    def _set_width_height(self, width, height):
+        self.width    = width
+        self.height   = height
 
-    def get_text_scale(self):
-        """
-        Return the scale factor for fontsize taking screendpi and pixels per
-        inch into account
-        """
-        return self.dpi.get()/PIXELS_PER_INCH
-
-
-    def get_text_width_height(self, s, prop, ismath):
-        """
-        get the width and height in display coords of the string s
-        with FontPropertry prop
-        """
-        if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
-        if ismath:
-            print 'ismath get_text_width_height() not implemented yet'
-            return 1, 1
-        else:
-            ctx = self.text_ctx
-            ctx.save()
-            ctx.select_font (prop.get_name(),
-                             self.fontangles [prop.get_style()],
-                             self.fontweights[prop.get_weight()])
-            scale = self.get_text_scale()
-            size  = prop.get_size_in_points()
-            # problem - scale remembers last setting and font can become
-            # enormous causing program to crash
-            # save/restore prevents the problem
-            ctx.scale_font (scale*size)
-        
-            w, h = ctx.text_extents (s)[2:4]
-            ctx.restore()
-            
-            return w, h
-
-                              
     def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):
-        """
-        Draw an arc centered at x,y with width and height and angles
-        from 0.0 to 360.0.
-        If rgbFace is not None, fill the arc with it.
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         # cairo draws circular arcs (width=height)
         # could curve_to() and draw a spline instead?
@@ -171,34 +123,23 @@ class RendererCairo(RendererBase):
     
     
     def draw_image(self, x, y, im, origin, bbox):
-        """
-        Draw the Image instance into the current axes; x is the
-        distance in pixels from the left hand side of the canvas. y is
-        the distance from the origin.  That is, if origin is upper, y
-        is the distance from top.  If origin is lower, y is the
-        distance from bottom
-
-        origin is 'upper' or 'lower'
-
-        bbox is a matplotlib.transforms.BBox instance for clipping, or
-        None
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
+        # works for numpy image, not a numarray image
 
         try: import cairo.numpy
         except:
             verbose.report_error("cairo.numpy module required for draw_image()")
             return
 
-        # bbox - not used
-        flipud = origin=='lower'
+        # bbox - not currently used
+        flipud = origin=='lower'  # not currently used
 
         ctx = cairo.Context()
         ctx.set_target_surface (self.surface)
         ctx.set_matrix (self.matrix)
 
-        rows, cols, buffer = im.buffer_argb32()  # ARGB32, but colors still wrong
-        X = fromstring(buffer, UInt8)
+        rows, cols, buf = im.buffer_argb32()  # ARGB32, but colors still wrong
+        X = fromstring(buf, UInt8)
         X.shape = rows, cols, 4
         #print dir(im)
         #print 'im.get_size()', im.get_size()
@@ -214,7 +155,7 @@ class RendererCairo(RendererBase):
         surface = cairo.numpy.surface_create_for_array (X)
 
         # Alternative
-        #surface = cairo.surface_create_for_image(buffer, cairo.FORMAT_ARGB32, cols, rows) #, stride)
+        #surface = cairo.surface_create_for_image(buf, cairo.FORMAT_ARGB32, cols, rows) #, stride)
         # error: TypeError: Cannot use string as modifiable buffer
 
         ctx.translate (x,y)
@@ -222,9 +163,6 @@ class RendererCairo(RendererBase):
 
 
     def draw_line(self, gc, x1, y1, x2, y2):
-        """
-        Draw a single line from x1,y1 to x2,y2
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         ctx = gc.ctx
         ctx.new_path()
@@ -234,10 +172,6 @@ class RendererCairo(RendererBase):
 
 
     def draw_lines(self, gc, x, y):
-        """
-        x and y are equal length arrays, draw lines connecting each
-        point in x, y
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         y = [self.height - y for y in y]
         points = zip(x,y)
@@ -252,9 +186,6 @@ class RendererCairo(RendererBase):
 
 
     def draw_point(self, gc, x, y):
-        """
-        Draw a single point at x,y
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         # render by drawing a 0.5 radius circle
         gc.ctx.new_path()
@@ -263,11 +194,6 @@ class RendererCairo(RendererBase):
 
 
     def draw_polygon(self, gc, rgbFace, points):
-        """
-        Draw a polygon.  points is a len vertices tuple, each element
-        giving the x,y coords a vertex.
-        If rgbFace is not None, fill the rectangle with it.
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
 
         ctx = gc.ctx
@@ -287,12 +213,6 @@ class RendererCairo(RendererBase):
 
 
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
-        """
-        Draw a non-filled rectangle at x,y (lower left) with width and height,
-        using the GraphicsContext gcEdge.
-        Draw a filled rectangle within it of color rgbFace, if rgbFace is not
-        None.
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         ctx = gc.ctx
         ctx.new_path()
@@ -306,43 +226,115 @@ class RendererCairo(RendererBase):
 
 
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False):    
-        """
-        Render the matplotlib.text.Text instance at x, y in window
-        coords using GraphicsContext gc
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
-        ctx = gc.ctx
 
         if ismath:
-            verbose.report_error('Mathtext not implemented yet')
+           self._draw_mathtext(gc, x, y, s, prop, angle)
+
         else:
-            # text is looking too small - size, scale problem?
-            ctx.new_path()
-            ctx.move_to (x, y)
-            ctx.select_font (prop.get_name(),
-                             self.fontangles [prop.get_style()],
-                             self.fontweights[prop.get_weight()])
-            scale = self.get_text_scale()
-            size  = prop.get_size_in_points()
+           ctx = gc.ctx
+           ctx.new_path()
+           ctx.move_to (x, y)
+           ctx.select_font (prop.get_name(),
+                            self.fontangles [prop.get_style()],
+                            self.fontweights[prop.get_weight()])
+           # 1.4 scales font to a similar size to GTK / GTKAgg backends
+           size = prop.get_size_in_points() * self.dpi.get() / PIXELS_PER_INCH * 1.4
 
-            ctx.save()
-            if angle:
-                ctx.rotate (-angle * pi / 180)
-            ctx.scale_font (scale*size)
-            ctx.show_text (s)
-            ctx.restore()
+           ctx.save()
+           if angle:
+              ctx.rotate (-angle * pi / 180)
+           ctx.scale_font (size)
+           ctx.show_text (s)
+           ctx.restore()
 
-         
+
+    def _draw_mathtext(self, gc, x, y, s, prop, angle):
+        if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
+       # mathtext using the gtk/gdk method
+
+        try: import cairo.numpy
+        except:
+            verbose.report_error("cairo.numpy module required for _draw_mathtext()")
+            return
+
+        size = prop.get_size_in_points()
+        width, height, fonts = math_parse_s_ft2font(
+            s, self.dpi.get(), size)
+
+        if angle==90:
+            width, height = height, width
+            x -= width
+        y -= height
+
+        imw, imh, s = fonts[0].image_as_str()
+        N = imw*imh
+
+        # a numpixels by num fonts array
+        Xall = zeros((N,len(fonts)), typecode=UInt8)
+
+        for i, font in enumerate(fonts):
+            if angle == 90:
+                font.horiz_image_to_vert_image() # <-- Rotate
+            imw, imh, s = font.image_as_str()
+            Xall[:,i] = fromstring(s, UInt8)  
+
+        # get the max alpha at each pixel
+        Xs = numerix.max(Xall,1)
+
+        # convert it to it's proper shape
+        Xs.shape = imh, imw
+
+        pa = zeros(shape=(imh,imw,4), typecode=UInt8)
+        rgb = gc.get_rgb()
+        pa[:,:,0] = int(rgb[0]*255)
+        pa[:,:,1] = int(rgb[1]*255)
+        pa[:,:,2] = int(rgb[2]*255)
+        pa[:,:,3] = Xs
+
+        surface = cairo.numpy.surface_create_for_array(pa)
+        gc.ctx.translate (x,y)
+        gc.ctx.show_surface (surface, imw, imh)
+        # should really restore state before translate?
+            
+
     def flipy(self):
-        """return true if y small numbers are top for renderer"""
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         return True
 
     
+    def get_canvas_width_height(self):
+        if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
+        return self.width, self.height
+    
+
+    def get_text_width_height(self, s, prop, ismath):
+        if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
+        if ismath:
+            width, height, fonts = math_parse_s_ft2font(
+               s, self.dpi.get(), prop.get_size_in_points())
+            return width, height
+
+        ctx = self.text_ctx
+        ctx.save()
+        ctx.select_font (prop.get_name(),
+                         self.fontangles [prop.get_style()],
+                         self.fontweights[prop.get_weight()])
+
+        # 1.4 scales font to a similar size to GTK / GTKAgg backends
+        size = prop.get_size_in_points() * self.dpi.get() / PIXELS_PER_INCH * 1.4
+        # problem - scale remembers last setting and font can become
+        # enormous causing program to crash
+        # save/restore prevents the problem
+        ctx.scale_font (size)
+        
+        w, h = ctx.text_extents (s)[2:4]
+        ctx.restore()
+            
+        return w, h
+
+                              
     def new_gc(self):
-        """
-        Return an instance of a GraphicsContextCairo
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
         gc = GraphicsContextCairo (renderer=self)
         gc.ctx.set_target_surface (self.surface)
@@ -351,17 +343,12 @@ class RendererCairo(RendererBase):
 
 
     def points_to_pixels(self, points):
-        """
-        Convert points to display units (as a float).
-        """
         if DEBUG: print 'backend_cairo.RendererCairo.%s()' % _fn_name()
+        # is this correct for cairo? (copied from gtk)
         return points * PIXELS_PER_INCH/72.0 * self.dpi.get()/72.0
 
 
 class GraphicsContextCairo(GraphicsContextBase):
-    """
-    The graphics context provides the color, line styles, etc...
-    """
     _joind = {
         'bevel' : cairo.LINE_JOIN_BEVEL,
         'miter' : cairo.LINE_JOIN_MITER,
@@ -382,17 +369,11 @@ class GraphicsContextCairo(GraphicsContextBase):
 
         
     def set_alpha(self, alpha):
-        """
-        Set the alpha value used for blending
-        """
         self._alpha = alpha
         self.ctx.set_alpha(alpha)
 
 
     def set_capstyle(self, cs):
-        """
-        Set the capstyle as a string in ('butt', 'round', 'projecting')
-        """
         if cs in ('butt', 'round', 'projecting'):
             self._capstyle = cs
             self.ctx.set_line_cap (self._capd[cs])
@@ -401,9 +382,6 @@ class GraphicsContextCairo(GraphicsContextBase):
 
 
     def set_clip_rectangle(self, rectangle):
-        """
-        Set the clip rectangle with sequence (left, bottom, width, height)
-        """
         # Cairo clipping is currently extremely slow
         # cairo/BUGS lists it as a known bug
         self._cliprect = rectangle
@@ -419,7 +397,7 @@ class GraphicsContextCairo(GraphicsContextBase):
         #ctx.stroke()
         #ctx.restore()        
 
-        ctx.clip ()
+        #ctx.clip ()
         
 
     def set_dashes(self, offset, dashes):
@@ -432,19 +410,16 @@ class GraphicsContextCairo(GraphicsContextBase):
         
 
     def set_foreground(self, fg, isRGB=None):
-        """
-        Set the foreground color.  fg can be a matlab format string, a
-        html hex color string, an rgb unit tuple, or a float between 0
-        and 1.  In the latter case, grayscale is used.
-        """
         GraphicsContextBase.set_foreground(self, fg, isRGB)
         self.ctx.set_rgb_color(*self._rgb)
 
 
+    def set_graylevel(self, frac):
+        GraphicsContextBase.set_graylevel(self, frac)
+        self.ctx.set_rgb_color(*self._rgb)
+        
+
     def set_joinstyle(self, js):
-        """
-        Set the join style to be one of ('miter', 'round', 'bevel')
-        """
         if js in ('miter', 'round', 'bevel'):
             self._joinstyle = js
             self.ctx.set_line_join(self._joind[js])
@@ -453,42 +428,10 @@ class GraphicsContextCairo(GraphicsContextBase):
 
 
     def set_linewidth(self, w):
-        """
-        Set the linewidth in points
-        """
         self._linewidth = w
         self.ctx.set_line_width (self.renderer.points_to_pixels(w))
 
         
-########################################################################
-#    
-# The following functions and classes are for matlab compatibility
-# mode (matplotlib.matlab) and implement window/figure managers,
-# etc...
-#
-########################################################################
-
-def draw_if_interactive():
-    """
-    This should be overriden in a windowing environment if drawing
-    should be done in interactive python mode
-    """
-    if DEBUG: print 'backend_cairo.%s()' % _fn_name()
-    pass
-
-
-def show():
-    """
-    This is usually the last line of a matlab script and tells the
-    backend that it is time to draw.  In interactive mode, this may be
-    a do nothing func.  See the GTK backend for an example of how to
-    handle interactive versus batch mode
-    """
-    if DEBUG: print 'backend_cairo.%s()' % _fn_name()
-    for manager in Gcf.get_all_fig_managers():
-        manager.canvas.realize()
-
-
 def new_figure_manager(num, *args, **kwargs): # called by backends/__init__.py
     """
     Create a new figure manager instance
@@ -502,73 +445,55 @@ def new_figure_manager(num, *args, **kwargs): # called by backends/__init__.py
 
 def print_figure_fn(figure, filename, dpi=150, facecolor='w', edgecolor='w',
                     orientation='portrait'):
-    """
-    Render the figure to hardcopy.  Set the figure patch face and
-    edge colors.  This is useful because some of the GUIs have a
-    gray figure face color background and you'll probably want to
-    override this on hardcopy
-
-    orientation - only currently applies to PostScript printing.
-    filename - can also be a file object, png format is assumed
-    """
     if DEBUG: print 'backend_cairo.FigureCanvasCairo.%s()' % _fn_name()
 
-    root, ext = os.path.splitext(filename)       
-    ext = ext[1:]
-    if ext == '':
-        ext      = IMAGE_FORMAT_DEFAULT
-        filename = filename + '.' + ext
-
-    # save figure state
-    origDPI       = figure.dpi.get()
-    origfacecolor = figure.get_facecolor()
-    origedgecolor = figure.get_edgecolor()
-        
     # settings for printing
     figure.dpi.set(dpi)
     figure.set_facecolor(facecolor)
     figure.set_edgecolor(edgecolor)        
 
-    ext = ext.lower()
-    if isinstance(filename, file): # eg when do savefig(sys.stdout)
-                                   # assume PNG format
-        _save_png (figure, filename)
-    elif ext in ('png', 'ps'):  # native formats
-        try:
-            fileObject = file(filename,'wb')
-        except IOError, exc:
-            verbose.report_error("%s: %s" % (exc.filename, exc.strerror))
-        else:
-            if ext == 'png': _save_png (figure, fileObject)
-            else:            _save_ps  (figure, fileObject, orientation)
-            
-    elif ext in ('eps', 'svg'): # backend_svg/ps
-        if ext == 'eps':
-            from backend_ps import FigureCanvasPS  as FigureCanvas
-        else:
-            from backend_svg import FigureCanvasSVG as FigureCanvas
-        fc = FigureCanvas(figure)
-        fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
-
+    if isinstance(filename, file):   # eg when do savefig(sys.stdout)
+        _save_png (figure, filename) # assume PNG format
     else:
-        verbose.report_error('Format "%s" is not supported.\nSupported formats: %s.' %
-                             (ext, ', '.join(IMAGE_FORMAT)))
+        root, ext = os.path.splitext(filename)       
+        ext = ext[1:]
+        if ext == '':
+            ext      = IMAGE_FORMAT_DEFAULT
+            filename = filename + '.' + ext
 
-    # restore the new params
-    figure.dpi.set(origDPI)
-    figure.set_facecolor(origfacecolor)
-    figure.set_edgecolor(origedgecolor)
-        
+        ext = ext.lower()
+        if ext in ('png', 'ps'):  # native formats
+            try:
+                fileObject = file(filename,'wb')
+            except IOError, exc:
+                verbose.report_error("%s: %s" % (exc.filename, exc.strerror))
+            else:
+                if ext == 'png': _save_png (figure, fileObject)
+                else:            _save_ps  (figure, fileObject, orientation)
+            
+        elif ext in ('eps', 'svg'): # backend_svg/ps
+            if ext == 'svg':
+                from backend_svg import FigureCanvasSVG as FigureCanvas
+            else:
+                from backend_ps import FigureCanvasPS  as FigureCanvas
+            fc = FigureCanvas(figure)
+            fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
+
+        else:
+            verbose.report_error('Format "%s" is not supported.\nSupported formats: %s.' %
+                                 (ext, ', '.join(IMAGE_FORMAT)))
+
         
 def _save_png (figure, fileObject):
     width, height = figure.get_width_height()
     width, height = int(width), int(height)
 
     ctx = cairo.Context()
-    # 4 png formats supported
     ctx.set_target_png (fileObject, cairo.FORMAT_ARGB32, width, height)
-    renderer = RendererCairo (ctx.target_surface, ctx.matrix,
-                              width, height, figure.dpi)
+
+    renderer = RendererCairo (ctx.matrix, figure.dpi)
+    renderer._set_width_height(width, height)
+    renderer.surface = ctx.target_surface
     figure.draw(renderer)
     ctx.show_page()
         
@@ -577,30 +502,34 @@ def _save_ps (figure, fileObject, orientation):
     # Cairo produces PostScript Level 3
     # 'ggv' can't read cairo ps files, but 'gv' can
 
-    ppi = 300.0
-    #figure.dpi.set(72) # this upsets the figure sizing
-    
+    ppi = 200.0
+    #figure.dpi.set(72)
+    figure.dpi.set(96) # Cairo uses 96 dpi
+
     w_in, h_in = figure.get_size_inches()
     width, height = figure.get_width_height()
     
     ctx = cairo.Context()
-    ctx.set_target_ps (fileObject, w_in, h_in, ppi, ppi)
 
-    orientation = 'portrait' # landscape not supported yet
-    if orientation == 'landscape':
+    if orientation == 'portrait':
+        ctx.set_target_ps (fileObject, w_in, h_in, ppi, ppi)
+
+    elif orientation == 'landscape':
+        ctx.set_target_ps (fileObject, h_in, w_in, ppi, ppi)
+        ctx.rotate(pi/2)
+        ctx.translate(0, -height)
         # cairo/src/cairo_ps_surface.c
         # '%%Orientation: Portrait' is always written to the file header
         # '%%Orientation: Landscape' would possibly cause problems
         # since some printers would rotate again ?
         # TODO:
-        # 1) needs -pi/2 rotation, centered (and maximised?)
-        #    don't know how to rotate without text being distorted
-        # 2) add portrait/landscape checkbox to FileChooser
-        pass
+        # add portrait/landscape checkbox to FileChooser
         
-    renderer = RendererCairo (ctx.target_surface, ctx.matrix, width, height, figure.dpi)
+    renderer = RendererCairo (ctx.matrix, figure.dpi)
+    renderer._set_width_height(width, height)
+    renderer.surface = ctx.target_surface
     figure.draw(renderer)
-            
+
     show_fig_border = False  # for testing figure orientation and scaling
     if show_fig_border:
         ctx.new_path()
@@ -612,16 +541,11 @@ def _save_ps (figure, fileObject, orientation):
         ctx.select_font('sans-serif')
         ctx.scale_font(20)
         ctx.show_text('Origin corner')
+    
     ctx.show_page()
 
 
 class FigureCanvasCairo(FigureCanvasBase):
-    """
-    The canvas the figure renders into.  Calls the draw and print fig
-    methods, creates the renderers, etc...
-    Public attributes
-      figure - A Figure instance
-    """
     def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
                      orientation='portrait'):
         print_figure_fn(self.figure, filename, dpi, facecolor, edgecolor,

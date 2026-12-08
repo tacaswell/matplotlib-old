@@ -1,10 +1,10 @@
 from __future__ import generators
 """
-This is a matlab style functional interface the matplotlib.
+This is a matlab(TM) style functional interface the matplotlib.
 
-The following matlab compatible commands are provided by
+The following matlab(TM) compatible commands are provided by
 
-   >>> from matplotlib.matlab import *
+   >>> from pylab import *
 
 Plotting commands
 
@@ -21,6 +21,7 @@ Plotting commands
   close    - close a figure window
   colorbar - add a colorbar to the current figure
   cohere   - make a plot of coherence
+  contour  - make a contour plot
   csd      - make a plot of cross spectral density  
   draw     - Force a redraw of the current figure
   errorbar - make an errorbar graph
@@ -139,10 +140,9 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
-
-__version__  = '0.64'
-__revision__ = '$Revision: 1.13 $'
-__date__     = '$Date: 2004/11/04 15:09:07 $'
+__version__  = '0.65'
+__revision__ = '$Revision: 1.23 $'
+__date__     = '$Date: 2004/12/13 16:29:53 $'
 
 import sys, os
 import distutils.sysconfig
@@ -286,6 +286,11 @@ def get_home():
 
 def _get_data_path():
     'get the path to matplotlib data'
+
+    if os.environ.has_key('MATPLOTLIBDATA'):
+        path = os.environ['MATPLOTLIBDATA']
+        if os.path.isdir(path): return path
+
     path = os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')
     if os.path.isdir(path): return path
 
@@ -296,10 +301,6 @@ def _get_data_path():
     path = os.path.join(os.sep.join(__file__.split(os.sep)[:-5]), 
                         'share','matplotlib')
     if os.path.isdir(path): return path
-
-    if os.environ.has_key('MATPLOTLIBDATA'):
-        path = os.environ['MATPLOTLIBDATA']
-        if os.path.isdir(path): return path
 
 	
     # CODE ADDED TO SUPPORT PY2EXE - you will need to copy
@@ -459,7 +460,7 @@ def validate_verbose_erro(s):
 defaultParams = {
     'backend'           : ['GTK', str],
     'numerix'           : ['Numeric', validate_numerix],
-    'toolbar'           : ['classic', validate_toolbar],
+    'toolbar'           : ['toolbar2', validate_toolbar],
     'datapath'          : [get_data_path(), validate_path_exists],
     'interactive'       : [False, validate_bool],
     'timezone'          : ['UTC', str],    
@@ -512,7 +513,7 @@ defaultParams = {
 
     'image.aspect' : ['free', str],  # free| preserve
     'image.interpolation'  : ['bilinear', str], 
-    'image.cmap'   : ['gray', str],        # one of gray, jet
+    'image.cmap'   : ['gray', str],        # one of gray, jet, etc
     'image.lut'    : [256, validate_int],  # lookup table
     'image.origin'    : ['upper', str],  # lookup table    
 
@@ -757,9 +758,9 @@ def rcdefaults():
 # flag)
 
 _knownBackends = {
-    'PS':1, 'GTK':1, 'Template':1, 'GD':1,
-    'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
-    'TkAgg':1, 'WXAgg':1, 'FltkAgg':1, 'Cairo':1, 'GTKCairo':1,}
+    'Agg':1, 'Cairo':1, 'FltkAgg':1, 'GD':1, 'GDK':1, 'GTK':1, 'GTKAgg':1,
+    'GTKCairo':1, 'Paint':1, 'PS':1, 'SVG':1, 'Template':1, 'TkAgg':1, 'WX':1,
+    'WXAgg':1, }
 
 if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
     known = _knownBackends.keys()
@@ -813,3 +814,20 @@ def tk_window_focus():
 verbose.report('matplotlib version %s'%__version__)
 verbose.report('verbose.level %s'%verbose.level)
 verbose.report('interactive is %s'%rcParams['interactive'])
+verbose.report('platform is %s'%sys.platform)
+verbose.report('loaded modules: %s'%sys.modules.keys(), 'debug')
+
+# True if we are running under Py2EXE (or similar)
+FROZEN = hasattr(sys, 'frozen')
+
+
+class MPLError (Exception):
+    """Exception for Matplotlib errors
+    Attributes:
+        message -- explanation of the error
+    """
+    def __init__ (self, message):
+        self.message = message
+
+    def __str__ (self):
+        return self.message

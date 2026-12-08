@@ -15,6 +15,26 @@ else:
     False = False
 
 
+class silent_list(list):
+    """
+    override repr when returning a list of matplotlib artists to
+    prevent long, meaningless output.  This is meant to be used for a
+    homogeneous list of a give type
+    """
+    def __init__(self, type, seq=None):
+        self.type = type
+        if seq is not None: self.extend(seq)
+        
+    def __repr__(self):
+        return '< a list of %d %s objects>' % (len(self), self.type)
+
+def strip_math(s):
+    'remove latex formatting from mathtext'
+    remove = (r'\rm', '\cal', '\tt', '\it', '\\', '{', '}')
+    s = s[1:-1]
+    for r in remove:  s = s.replace(r,'')
+    return s
+
 class Bunch:
    """
    Often we want to just collect a bunch of stuff together, naming each
@@ -217,6 +237,13 @@ def mkdirs(newdir, mode=0777):
          raise
 
 
+def dict_delall(d, keys):
+    'delete all of the keys from the dict d'
+    for key in keys:
+        try: del d[key]
+        except KeyError: pass
+        
+
 class RingBuffer:
     """ class that implements a not-yet-full buffer """
     def __init__(self,size_max):
@@ -404,3 +431,26 @@ if __name__=='__main__':
     assert( not allequal(('a', 'b')))    
 
 
+# python 2.2 dicts don't have pop
+def popd(d, *args):
+    """
+    Should behave like python2.3 pop method; d is a dict
+
+    # returns value for key and deletes item; raises a KeyError if key
+    # is not in dict
+    val = popd(d, key)
+
+    # returns value for key if key exists, else default.  Delete key,
+    # val item if it exists.  Will not raise a KeyError
+    val = popd(d, key, default)      
+    """
+    if len(args)==1:
+        key = args[0]
+        val = d[key]
+        del d[key]
+    elif len(args)==2:
+        key, default = args
+        val = d.get(key, default)
+        try: del d[key]
+        except KeyError: pass
+    return val

@@ -23,18 +23,19 @@ BUILD_IMAGE = 1
 BUILD_AGG = 1
 
 # Render Agg to the GTK canvas
-#BUILD_GTKAGG       = 0
-BUILD_GTKAGG       = 'auto'
+BUILD_GTKAGG       = 1
+#BUILD_GTKAGG       = 'auto'
 
 # build TK GUI with Agg renderer ; requires Tkinter Python extension
 # and Tk includes
 # Use False or 0 if you don't want to build
-#BUILD_TKAGG        = 0
-BUILD_TKAGG        = 'auto'
+BUILD_TKAGG        = 1
+#BUILD_TKAGG        = 'auto'
 
 # build a small extension to manage the focus on win32 platforms.
-#BUILD_WINDOWING        = 0
-BUILD_WINDOWING        = 'auto'
+BUILD_WINDOWING        = 1
+#BUILD_WINDOWING        = 'auto'
+
 
 VERBOSE = False  # insert lots of diagnostic prints in extension code
 
@@ -49,7 +50,7 @@ import sys,os
 import glob
 from distutils.core import Extension
 from setupext import build_agg, build_gtkagg, build_tkagg, \
-     build_ft2font, build_image, build_windowing, build_transforms
+     build_ft2font, build_image, build_windowing, build_transforms, build_contour
 import distutils.sysconfig
 
 for line in file('lib/matplotlib/__init__.py').readlines():
@@ -92,7 +93,10 @@ if NUMERIX == "neither":
 
 ext_modules = []
 
+# these are not optional
 BUILD_FT2FONT = 1
+BUILD_CONTOUR = 1
+
 packages = [
     'matplotlib',
     'matplotlib/backends',
@@ -105,28 +109,42 @@ else: havedate = True
 
 if havedate: # dates require python23 datetime
     # only install pytz and dateutil if the user hasn't got them
-    try: import dateutil
-    except ImportError:
-        packages.append('dateutil')
-
-    try: import pytz
-    except ImportError:
+    def add_pytz():
         packages.append('pytz')
-
         # install pytz subdirs
         for dirpath, dirname, filenames in os.walk(os.path.join('lib', 'pytz','zoneinfo')):
             packages.append('/'.join(dirpath.split(os.sep)[1:]))
 
+    def add_dateutil():
+        packages.append('dateutil')
 
+    if sys.platform=='win32':
+        # always add these to the win32 installer
+        add_pytz()
+        add_dateutil()
+    else:
+        # only add them if we need them
+        try: import dateutil
+        except ImportError:
+            add_dateutil()
+
+        try: import pytz
+        except ImportError:
+            add_pytz()
 
 build_transforms(ext_modules, packages, NUMERIX)
-    
+
 if BUILD_GTKAGG:
-    try: import gtk
-    except ImportError: print 'GTKAgg requires pygtk'
-    else:
-        BUILD_AGG = 1
-        build_gtkagg(ext_modules, packages)
+    try:
+        import gtk
+    except ImportError:
+        print 'GTKAgg requires pygtk'
+        BUILD_GTKAGG=0
+    except RuntimeError:
+        print 'pygtk present but import failed'
+if BUILD_GTKAGG:
+    BUILD_AGG = 1
+    build_gtkagg(ext_modules, packages)
 
 if BUILD_TKAGG:
     try: import Tkinter
@@ -147,25 +165,29 @@ if BUILD_WINDOWING and sys.platform=='win32':
 
 if BUILD_IMAGE:
     build_image(ext_modules, packages, NUMERIX)
-
+    
+if 1:  # I don't think we need to make these optional
+    build_contour(ext_modules, packages, NUMERIX)
+    
 for mod in ext_modules:
     if VERBOSE:
         mod.extra_compile_args.append('-DVERBOSE')
     
 setup(name="matplotlib",
       version= __version__,
-      description = "Matlab style python plotting package",
+      description = "Matlab(TM) style python plotting package",
       author = "John D. Hunter",
       author_email="jdhunter@ace.bsd.uchicago.edu",
       url = "http://matplotlib.sourceforge.net",
       long_description = """
       matplotlib strives to produce publication quality 2D graphics
       using matlab plotting for inspiration.  Although the main lib is
-      object oriented, there is a functional matlab style interface
-      for people coming from matlab.
+      object oriented, there is a functional interface "pylab"
+      for people coming from Matlab.
       """,
       packages = packages,
       platforms='any',
+      py_modules = ['pylab'],
       ext_modules = ext_modules, 
       data_files = data_files,
       package_dir = {'': 'lib'},

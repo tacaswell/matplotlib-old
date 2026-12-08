@@ -1,17 +1,21 @@
 from __future__ import division, generators
 
-import math, sys
+import math, sys, random
 
+# do not import numerix max!  we are using python max.  
 from numerix import MLab, absolute, arange, array, asarray, ones, transpose, \
-     log, log10, Float, ravel
-
+     log, log10, Float, ravel, zeros, Int32, Float64, ceil, min, indices, \
+     shape, which
+from numerix import max as nxmax
+from numerix import min as nxmin
+import _contour
 import mlab
 from artist import Artist
 from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, True, False,\
-     allequal
-from collections import RegularPolyCollection, PolyCollection
-from colors import colorConverter, normalize, Colormap
+     allequal, dict_delall, strip_math, popd, silent_list
+from collections import RegularPolyCollection, PolyCollection, LineCollection
+from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap
 import cm
 from cm import ColormapJet, Grayscale
 import _image
@@ -43,7 +47,7 @@ if matplotlib._havedate:
                      
 def _process_plot_format(fmt):
     """
-    Process a matlab style color/line style format string.  Return a
+    Process a matlab(TM) style color/line style format string.  Return a
     linestyle, color tuple as a result of the processing.  Default
     values are ('-', 'b').  Example format strings include
 
@@ -138,7 +142,7 @@ class _process_plot_var_args:
         self.count = 0
         
     def __call__(self, *args, **kwargs):
-        
+
         ret =  self._grab_next_args(*args, **kwargs)
         return ret
 
@@ -146,17 +150,19 @@ class _process_plot_var_args:
         assert self.command == 'plot', 'set_lineprops only works with "plot"'
         for key, val in kwargs.items():
             funcName = "set_%s"%key
-            if hasattr(line,funcName):
-                func = getattr(line,funcName)
-                func(val)
+            if not hasattr(line,funcName):
+                raise TypeError, 'There is no line property "%s"'%key
+            func = getattr(line,funcName)
+            func(val)
         
     def set_patchprops(self, fill_poly, **kwargs):
         assert self.command == 'fill', 'set_patchprops only works with "fill"'
         for key, val in kwargs.items():
             funcName = "set_%s"%key
-            if hasattr(fill_poly,funcName):
-                func = getattr(fill_poly,funcName)
-                func(val)
+            if not hasattr(fill_poly,funcName):
+                raise TypeError, 'There is no patch property "%s"'%key
+            func = getattr(fill_poly,funcName)
+            func(val)
 
 
     def is_filled(self, marker):
@@ -279,11 +285,9 @@ class _process_plot_var_args:
         
 
 
-
-        
 class Axes(Artist):
     """
-    Emulate matlab's axes command, creating axes with
+    Emulate matlab's (TM) axes command, creating axes with
 
        Axes(position=[left, bottom, width, height])
 
@@ -296,8 +300,7 @@ class Axes(Artist):
 
     def __init__(self, fig, rect,
                  axisbg = None, # defaults to rc axes.facecolor
-                 frameon = True,
-                 **kwargs):
+                 frameon = True):
         Artist.__init__(self)
 
 
@@ -497,7 +500,15 @@ major formatter
         try: return self.fmt_xdata(x)
         except TypeError:
             func = self.xaxis.get_major_formatter()
-            return func(x)
+            # log formatters label only the decades which is not what
+            # we want for coord formatting.  hackish, yes
+            if isinstance(func, LogFormatter) and func.labelOnlyBase:
+                func.labelOnlyBase = False
+                val = strip_math(func(x))
+                func.labelOnlyBase = True
+            else:
+                val = func(x)
+            return val
 
     def format_ydata(self, y):
         """\
@@ -508,7 +519,15 @@ major formatter
         try: return self.fmt_ydata(y)
         except TypeError:
             func = self.yaxis.get_major_formatter()
-            return func(y)
+            # log formatters label only the decades which is not what
+            # we want for coord formatting.  hackish, yes
+            if isinstance(func, LogFormatter) and func.labelOnlyBase:
+                func.labelOnlyBase = False
+                val = strip_math(func(y))
+                func.labelOnlyBase = True
+            else:
+                val =  func(y)
+            return val
 
     def format_coord(self, x, y):
         'return a format string formatting the x, y coord'
@@ -620,7 +639,7 @@ major formatter
                 l.get_transform(), zip(xdata, ydata))
             xdata, ydata = zip(*xys)
 
-        corners = ( (min(xdata), min(ydata)), (max(xdata), max(ydata)) )
+        corners = ( (nxmin(xdata), nxmin(ydata)), (nxmax(xdata), nxmax(ydata)) )
 
         self.update_datalim(corners)
 
@@ -886,6 +905,147 @@ Refs: Bendat & Piersol -- Random Data: Analysis and Measurement
 
         return cxy, freqs
 
+
+    def contour(self, z,
+                x = None,
+                y = None,
+                levels = None,
+                colors = None,                
+                linewidths = None,
+                alpha = 1.0,
+                fmt='%1.3f'):
+        """\
+CONTOUR(z, x = None, y = None, levels = None, colors = None)
+
+plots contour lines of an image z
+
+z is a 2D array of image values
+x and y are 2D arrays with coordinates of z values in the
+two directions. x and y do not need to be evenly spaced but must
+be of the same shape as z
+
+levels can be a list of level values or the number of levels to be
+  plotted.  If levels == None, a default number of 7 evenly spaced
+  levels is plotted.
+
+colors is one of these:
+
+  - a tuple of matplotlib color args (string, float, rgb, etc),
+    different levels will be plotted in different colors in the order
+    specified
+
+  - one string color, e.g. colors = 'r' or colors = 'red', all levels
+    will be plotted in this color
+
+  - if colors == None, the default color for lines.color in
+    .matplotlibrc is used.
+
+linewidths is one of:
+
+   - a number - all levels will be plotted with this linewidth,
+     e.g. linewidths = 0.6
+
+   - a tuple of numbers, e.g. linewidths = (0.4, 0.8, 1.2) different
+     levels will be plotted with different linewidths in the order
+     specified
+
+   - if linewidths == None, the default width in lines.linewidth in
+     .matplotlibrc is used
+
+reg is a 2D region number array with the same dimensions as x and
+  y. The values of reg should be positive region numbers, and zero fro
+  zones wich do not exist.
+
+triangle - triangulation array - must be the same shape as reg
+
+alpha : the default transparency of contour lines
+
+fmt is a format string for adding a label to each collection.
+  Currently this is useful for auto-legending and may be useful down
+  the road for legend labeling
+
+More information on reg and triangle arrays is in _contour.c
+
+Return value is levels, collections where levels is a list of contour
+levels used and collections is a list of
+matplotlib.collections.LineCollection instances
+"""
+
+        if not self._hold: self.cla()
+        if which[0] == "numeric":
+            z = array(z.tolist(),typecode = z.typecode())
+        if len(shape(z)) != 2:
+            raise TypeError("Input must be a 2D array.")
+        else:
+            jmax, imax = shape(z)
+
+        region = 0
+        reg = ones((jmax,imax), Int32)
+        reg[:,0]=0
+        triangle = zeros((jmax,imax), Int32)
+        y, x = indices((jmax,imax), 'd')
+        rz = ravel(z)
+        zmax = nxmax(rz)
+        zmin = nxmin(rz)
+
+        def autolev(N):
+            return mlab.linspace(zmin, zmax, N+2)[1:-1]
+        
+        if levels is None: lev = autolev(7)
+        else:            
+            try: Nlev = int(levels)
+            except TypeError:
+                lev = list(levels)            
+            else: lev = autolev(Nlev)
+
+        Nlev = len(lev)
+        if is_string_like(colors):
+            colors = [colors] * Nlev
+        elif iterable(colors) and len(colors) < Nlev:
+            colors = list(colors) * Nlev
+        else:
+            try: gray = float(colors)
+            except TypeError: pass
+            else:  colors = [gray] * Nlev
+
+
+        tcolors = []
+        for c in colors:
+            tcolors.append((colorConverter.to_rgba(c, alpha),))
+
+        if linewidths == None:
+            tlinewidths = [linewidths] *Nlev
+        else:
+            if iterable(linewidths) and len(linewidths) < Nlev:
+                linewidths = list(linewidths) * int(ceil(Nlev/len(linewidths)))
+            elif not iterable(linewidths) and type(linewidths) in [int, float]:
+                linewidths = [linewidths] * Nlev
+            tlinewidths = [(w,) for w in linewidths]
+                                      
+        args = zip(lev, tcolors, tlinewidths)
+
+        levels = []
+        collections = []
+        for level, color, width  in args:
+            ntotal, nparts  = _contour.GcInit1(x, y, reg, triangle, region, z, level)
+            np = zeros((nparts,), Int32)
+            xp = zeros((ntotal, ), Float64)
+            yp = zeros((ntotal,), Float64)
+            nlist = _contour.GcTrace(np, xp, yp)
+            col = LineCollection(nlist, colors=color, linewidths = width)
+            col.set_label(fmt%level)
+            self.add_collection(col)
+            levels.append(level)
+            collections.append(col)
+
+
+        self.set_xlim([0,imax])
+        self.set_ylim([0,jmax])
+
+        return levels, collections
+
+
+
     def csd(self, x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
             window=mlab.window_hanning, noverlap=0):
         """
@@ -928,7 +1088,7 @@ Refs:
 
         return pxy, freqs
 
-    def draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer):
         "Draw everything (plot lines, axes, labels)"
         
         renderer.open_group('axes')
@@ -964,17 +1124,17 @@ Refs:
             self.yaxis.draw(renderer)
 
 
-        for c in self.collections:
-            c.draw(renderer)
+        artists = []
+        artists.extend(self.collections)
+        artists.extend(self.patches)
+        artists.extend(self.lines)
+        artists.extend(self.texts)
 
-        for p in self.patches:
-            p.draw(renderer)
-
-        for line in self.lines:
-            line.draw(renderer)
-
-        for t in self.texts:
-            t.draw(renderer)
+        dsu = [ (a.zorder, a) for a in artists]
+        dsu.sort()
+        
+        for zorder, a in dsu:
+            a.draw(renderer)
 
         self.title.draw(renderer)
         if 0: bbox_artist(self.title, renderer)
@@ -1099,7 +1259,8 @@ y symbol lines.  The second element is a list of error bar lines.
 
         self.autoscale_view()
 
-        return (l0, caplines+barlines)
+        ret = silent_list('Line2D errorbar', caplines+barlines)
+        return (l0, ret)
 
     def fill(self, *args, **kwargs):
         """\
@@ -1209,8 +1370,11 @@ color, face color, etc.
         'Return the y ticks as a list of locations'
         return self.yaxis.get_ticklocs()  
 
-    def grid(self, b):
-        'Set the axes grids on or off; b is a boolean'
+    def grid(self, b=None):
+        """
+        Set the axes grids on or off; b is a boolean
+        if b is None, toggle the grid state
+        """
         self.xaxis.grid(b)
         self.yaxis.grid(b)
 
@@ -1405,8 +1569,9 @@ USAGE:
   >>> legend()
 
   legend by itself will try and build a legend using the label
-  property of the lines.  You can set the label of a line by doing
-  plot(x, y, label='my data') or line.set_label('my data')
+  property of the lines/patches/collections.  You can set the label of
+  a line by doing plot(x, y, label='my data') or line.set_label('my
+  data')
 
     # automatically generate the legend from labels
     legend( ('label1', 'label2', 'label3') ) 
@@ -1440,36 +1605,55 @@ in axes coords, ie,
   loc = 0, 1 is left top
   loc = 0.5, 0.5 is center, center
 
-and so on
+and so on.  The following kwargs are supported
+
+  numpoints = 4         # the number of points in the legend line
+  prop = FontProperties('smaller')  # the font properties
+  pad = 0.2             # the fractional whitespace inside the legend border
+
+  # The kwarg dimensions are in axes coords
+  labelsep = 0.005     # the vertical space between the legend entries
+  handlelen = 0.05     # the length of the legend lines
+  handletextsep = 0.02 # the space between the legend line and legend text
+  axespad = 0.02       # the border between the axes and legend edge
         """
 
-        loc = kwargs.get('loc', 1)
+        def get_handles():
+            handles = self.lines
+            handles.extend(self.patches)
+            handles.extend([c for c in self.collections if isinstance(c, LineCollection)])
+            return handles
+
         if len(args)==0:
-            labels = [line.get_label() for line in self.lines]
-            lines = self.lines
+            labels = [line.get_label() for line in get_handles()]
+            handles = get_handles()            
+            loc = popd(kwargs, 'loc', 1)
 
         elif len(args)==1:
             # LABELS
             labels = args[0]
-            lines = [line for line, label in zip(self.lines, labels)]
+            handles = [h for h, label in zip(get_handles(), labels)]
+            loc = popd(kwargs, 'loc', 1)
 
         elif len(args)==2:
             if is_string_like(args[1]) or isinstance(args[1], int):
                 # LABELS, LOC
                 labels, loc = args
-                lines = [line for line, label in zip(self.lines, labels)]
+                handles = [h for h, label in zip(get_handles(), labels)]
             else:
                 # LINES, LABELS
-                lines, labels = args
+                handles, labels = args
+                loc = popd(kwargs, 'loc', 1)
 
         elif len(args)==3:
             # LINES, LABELS, LOC
-            lines, labels, loc = args
+            handles, labels, loc = args
         else:
             raise RuntimeError('Invalid arguments to legend')
 
-        lines = flatten(lines)
-        self.legend_ = Legend(self, lines, labels, loc)
+
+        handles = flatten(handles)
+        self.legend_ = Legend(self, handles, labels, loc, **kwargs)
         return self.legend_
 
     def loglog(self, *args, **kwargs):
@@ -1493,6 +1677,7 @@ log scaling:
   * subsy: the location of the minor yticks; None defaults to range(2,basey)    
         """
         if not self._hold: self.cla()
+
         dx = {'basex': kwargs.get('basex', 10),
               'subsx': kwargs.get('subsx', None),
               }
@@ -1502,6 +1687,8 @@ log scaling:
 
         self.set_xscale('log', **dx)
         self.set_yscale('log', **dy)
+        dict_delall( kwargs, ('basex', 'basey', 'subsx', 'subsy')) 
+
         l = self.plot(*args, **kwargs)
         return l
 
@@ -1559,7 +1746,7 @@ object
 
 Grid Orientation
 
-    The behavior of meshgrid in matlab is a bit counterintuitive for
+    The behavior of meshgrid in matlab(TM) is a bit counterintuitive for
     x and y arrays.  For example,
 
         x = arange(7)
@@ -1569,7 +1756,7 @@ Grid Orientation
         Z = rand( len(x), len(y))
         pcolor(X, Y, Z)
 
-    will fail in matlab and matplotlib.  You will probably be
+    will fail in matlab and pylab.  You will probably be
     happy with
 
         pcolor(X, Y, transpose(Z))
@@ -1584,10 +1771,10 @@ Grid Orientation
         if not self._hold: self.cla()
 
         alpha = kwargs.get('alpha', 1.0)
-        norm = kwargs.get('norm')
-        cmap = kwargs.get('cmap')        
-        vmin = kwargs.get('vmin')
-        vmax = kwargs.get('vmax')        
+        norm = kwargs.get('norm', None)
+        cmap = kwargs.get('cmap', None)        
+        vmin = kwargs.get('vmin', None)
+        vmax = kwargs.get('vmax', None)        
         shading = kwargs.get('shading', 'faceted')
 
         if len(args)==1:
@@ -1597,7 +1784,7 @@ Grid Orientation
         elif len(args)==3:
             X, Y, C = args
         else:
-            raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
+            raise TypeError, 'Illegal arguments to pcolor; see help(pcolor)'
         
         Nx, Ny = X.shape
         patches = []
@@ -1633,10 +1820,10 @@ Grid Orientation
 
         x = ravel(X)
         y = ravel(Y)
-        minx = min(x)
-        maxx = max(x)
-        miny = min(y)
-        maxy = max(y)
+        minx = nxmin(x)
+        maxx = nxmax(x)
+        miny = nxmin(y)
+        maxy = nxmax(y)
 
         corners = (minx, miny), (maxx, maxy) 
         self.update_datalim( corners)
@@ -1677,7 +1864,7 @@ Return value is a list of patch objects.
 
 Grid orientation
 
-    The behavior of meshgrid in matlab is a bit counterintuitive for x
+    The behavior of meshgrid in matlab(TM) is a bit counterintuitive for x
     and y arrays.  For example,
 
           x = arange(7)
@@ -1702,6 +1889,9 @@ Grid orientation
 
         if not self._hold: self.cla()
         shading = kwargs.get('shading', 'faceted')
+        cmap = kwargs.get('cmap', cm.get_cmap())
+        norm = kwargs.get('norm', normalize())
+        alpha = kwargs.get('alpha', 1.0)
 
         if len(args)==1:
             C = args[0]
@@ -1710,18 +1900,13 @@ Grid orientation
         elif len(args)==3:
             X, Y, C = args
         else:
-            raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
+            raise TypeError, 'Illegal arguments to pcolor; see help(pcolor)'
         
-
         Nx, Ny = X.shape
 
-        cmap = kwargs.get('cmap', cm.get_cmap())
-        norm = kwargs.get('norm', normalize())
         if isinstance(norm, normalize) and not norm.scaled():
             norm.autoscale(C)
  
-
-        alpha = kwargs.get('alpha', 1.0)
         nc = norm(C)
         RGBA = cmap(nc, alpha)
 
@@ -1750,10 +1935,12 @@ Grid orientation
                 patches.append(rect)
         self.grid(0)
 
-        minx = MLab.min(MLab.min(X))
-        maxx = MLab.max(MLab.max(X))
-        miny = MLab.min(MLab.min(Y))
-        maxy = MLab.max(MLab.max(Y))
+        x = ravel(X)
+        y = ravel(Y)
+        minx = nxmin(x)
+        maxx = nxmax(x)
+        miny = nxmin(y)
+        maxy = nxmax(y)
 
         corners = (minx, miny), (maxx, maxy) 
 
@@ -1939,7 +2126,7 @@ sampling frequency.
       detrend_linear, but you can use a custom function as well.
 
     window - the function used to window the segments.  window is a
-      function, unlike in matlab where it is a vector.  mlab defines
+      function, unlike in matlab(TM) where it is a vector.  mlab defines
       window_none, window_hanning, but you can use a custom function
       as well.
 
@@ -2006,7 +2193,7 @@ for details and examples/stem_plot.py for a demo.
             l, = self.plot([thisx,thisx], [0, thisy], linefmt)
             stemlines.append(l)
 
-        baseline, = self.plot([min(x), max(x)], [0,0], basefmt)
+        baseline, = self.plot([nxmin(x), nxmax(x)], [0,0], basefmt)
         return markerline, stemlines, baseline
         
         
@@ -2018,13 +2205,8 @@ for details and examples/stem_plot.py for a demo.
         'turn on the axis'
         self.axison = True
 
-    def scatter(self, x, y, s=20, c='b',
-                marker = 'o',
-                cmap = None,
-                norm = None,
-                vmin = None,
-                vmax = None,
-                alpha=1.0):
+    def scatter(self, x, y, s=20, c='b', marker='o', cmap=None, norm=None,
+        vmin=None, vmax=None, alpha=1.0, **kwargs):
         """\
 SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
         vmin=None, vmax=None, alpha=1.0)
@@ -2093,15 +2275,20 @@ on be used if c is an array of floats
             '8' : (8,0),             # octagon
             }
 
+
+
         if not syms.has_key(marker):
             raise ValueError('Unknown marker symbol to scatter')
 
 
         numsides, rotation = syms[marker]
+
+                
         if not is_string_like(c) and iterable(c) and len(c)==len(x):
             colors = None
         else:
             colors = ( colorConverter.to_rgba(c, alpha), )
+
 
         if not iterable(s):
             scales = (s,)
@@ -2116,10 +2303,11 @@ on be used if c is an array of floats
             transOffset = self.transData,             
             )
         collection.set_alpha(alpha)
+        collection.update(kwargs)
+        
         if colors is None:
             if norm is not None: assert(isinstance(norm, normalize))
             if cmap is not None: assert(isinstance(cmap, Colormap))        
-
             collection.set_array(c)
             collection.set_cmap(cmap)
             collection.set_norm(norm)            
@@ -2127,10 +2315,10 @@ on be used if c is an array of floats
             if norm is None:
                 collection.set_clim(vmin, vmax)
 
-        minx = min(x)
-        maxx = max(x)
-        miny = min(y)
-        maxy = max(y)
+        minx = nxmin(x)
+        maxx = nxmax(x)
+        miny = nxmin(y)
+        maxy = nxmax(y)
 
         w = maxx-minx
         h = maxy-miny
@@ -2171,7 +2359,7 @@ If size is None a default size will be used
             c = cm.jet(c)
 
         if s is None:
-            s = [abs(0.015*(max(y)-min(y)))]*len(x)
+            s = [abs(0.015*(nxmax(y)-nxmin(y)))]*len(x)
         elif not iterable(s):
             s = [s]*len(x)
         
@@ -2215,6 +2403,7 @@ plot or set_xscale.  Notable, for log scaling:
              }
              
         self.set_xscale('log', **d)
+        dict_delall( kwargs, ('basex', 'subsx')) 
         l = self.plot(*args, **kwargs)
         return l
 
@@ -2239,8 +2428,8 @@ plot or set_yscale.  Notable, for log scaling:
         d = {'basey': kwargs.get('basey', 10),
              'subsy': kwargs.get('subsy', None),
              }
-
         self.set_yscale('log', **d)
+        dict_delall( kwargs, ('basey', 'subsy')) 
         l = self.plot(*args, **kwargs)
         return l
 
@@ -2265,7 +2454,7 @@ of how override and the optional args work
 
         self.title.set_text(label)
         override = _process_text_args({}, fontdict, **kwargs)
-        self.title.update_properties(override)
+        self.title.update(override)
         return self.title
 
 
@@ -2280,7 +2469,7 @@ of how override and the optional args work.
         label = self.xaxis.get_label()
         label.set_text(xlabel)
         override = _process_text_args({}, fontdict, **kwargs)
-        label.update_properties(override)
+        label.update(override)
         return label
 
     def _send_xlim_event(self):
@@ -2364,7 +2553,7 @@ the optional args work
         label = self.yaxis.get_label()
         label.set_text(ylabel)
         override = _process_text_args({}, fontdict, **kwargs)
-        label.update_properties(override)
+        label.update(override)
         return label
 
     def set_ylim(self, v, emit=True):
@@ -2419,6 +2608,7 @@ Text instances
         'Set the y ticks with list of ticks'
         return self.yaxis.set_ticks(ticks)
 
+
     def specgram(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
                  window=mlab.window_hanning, noverlap=128,
                  cmap = None, xextent=None):
@@ -2459,12 +2649,47 @@ Return value is (Pxx, freqs, bins, im), where
         Z = 10*log10(Pxx)
         Z =  mlab.flipud(Z)
 
-        if xextent is None: xextent = 0, max(bins)
+        if xextent is None: xextent = 0, nxmax(bins)
         xmin, xmax = xextent
-        extent = xmin, xmax, 0, max(freqs)
+        extent = xmin, xmax, 0, nxmax(freqs)
         im = self.imshow(Z, cmap, extent=extent)
 
         return Pxx, freqs, bins, im
+
+    def ishold(self):
+        'return the HOLD status of the axes'
+        return self._hold
+    
+    def spy(self, Z,  marker='s', markersize=10, **kwargs):
+        """
+        SPY(Z, **kwrags) plots the sparsity pattern of the matrix S
+        using plot markers.
+
+        kwargs give the marker properties - see help(plot) for more
+        information on marker properties
+
+        The line handles are returned
+        """
+        x,y,z = mlab.get_xyz_where(Z, Z>0)
+        return self.plot(x+0.5,y+0.5, linestyle='None',
+                         marker=marker,markersize=markersize, **kwargs)
+
+    def spy2(self, Z):
+        """
+SPY2(Z) plots the sparsity pattern of the matrix S as an image
+
+The image instance is returned
+        """
+
+        #binary colormap min white, max black
+        cmapdata = {
+             'red'  :  ((0., 1., 1.), (1., 0., 0.)),
+             'green':  ((0., 1., 1.), (1., 0., 0.)),
+             'blue' :  ((0., 1., 1.), (1., 0., 0.))
+             }
+        binary =  LinearSegmentedColormap('binary',  cmapdata, 2)
+        Z = where(Z>0,1.,0.)
+        return self.imshow(transpose(Z), interpolation='nearest', cmap=binary)
 
     def table(self,              
         cellText=None, cellColours=None,
@@ -2611,7 +2836,7 @@ axes
             )
         self._set_artist_props(t)
 
-        t.update_properties(override)
+        t.update(override)
         self.texts.append(t)
 
         if t.get_clip_on():  t.set_clip_box(self.bbox)
@@ -2706,7 +2931,7 @@ disconnect to disconnect from the axes event
 
 class SubplotBase:
     """
-    Emulate matlab's subplot command, creating axes with
+    Emulate matlab's(TM) subplot command, creating axes with
 
       Subplot(numRows, numCols, plotNum)
 
@@ -2719,7 +2944,7 @@ class SubplotBase:
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args):
         # Axes __init__ below
 
         if len(args)==1:
@@ -2776,7 +3001,7 @@ class SubplotBase:
 
 class Subplot(SubplotBase, Axes):
     """
-    Emulate matlab's subplot command, creating axes with
+    Emulate matlab's(TM) subplot command, creating axes with
 
       Subplot(numRows, numCols, plotNum)
 
@@ -2789,7 +3014,7 @@ class Subplot(SubplotBase, Axes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args, **kwargs)        
+        SubplotBase.__init__(self, *args)        
         Axes.__init__(self, fig, [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
 
 
@@ -2818,9 +3043,16 @@ class PolarAxes(Axes):
     RESOLUTION = 200
 
     def __init__(self, *args, **kwarg):
+        self.thetagridlabels = []
+        self.thetagridlines = []        
+        self.rgridlabels = []
+        self.rgridlines = []        
         Axes.__init__(self, *args, **kwarg)
 
-
+    def _popall(self, seq):
+        'empty a list'
+        for i in range(len(seq)): seq.pop()
+        
     def _set_lim_and_transforms(self):
         """
         set the dataLim and viewLim BBox attributes and the
@@ -2837,6 +3069,7 @@ class PolarAxes(Axes):
         self.transData = NonseparableTransformation(self.viewLim, self.bbox, FuncXY(POLAR))
         self.transAxes = get_bbox_transform(unit_bbox(), self.bbox)
 
+        
     def cla(self):
         'Clear the current axes'
 
@@ -2891,11 +3124,9 @@ class PolarAxes(Axes):
 
         angles = arange(0, 360, 45)
         radii = arange(0.2, 1.1, 0.2)
+        self.set_thetagrids(angles)
         self.set_rgrids(radii)
-        self.set_rgridlabels(radii)
-        self.set_thetagrids( angles )
-        self.set_thetagridlabels( angles )
-        
+
     def grid(self, b):
         'Set the axes grids on or off; b is a boolean'
         self._gridOn = b
@@ -2914,7 +3145,6 @@ class PolarAxes(Axes):
 
         ticks = self.rlocator()
         self.set_rgrids(ticks)
-        self.set_rgridlabels(ticks)        
         
         for t in self.thetagridlabels:
             t.set_y(1.05*rmax)
@@ -2923,9 +3153,24 @@ class PolarAxes(Axes):
         for l in self.thetagridlines:
             l.set_ydata(r)
             
-    def set_rgrids(self, radii):
-        'set the radial locations of the r grids'
-        self.rgridlines = []
+    def set_rgrids(self, radii, labels=None, angle=22.5, **kwargs):
+        """
+        set the radial locations and labels of the r grids
+
+        The labels will appear at radial distances radii at angle
+
+        labels, if not None, is a len(radii) list of strings of the
+        labels to use at each angle.
+
+        if labels is None, the self.rformatter will be used        
+
+        Return value is a list of lines, labels where the lines are
+        matplotlib.Line2D instances and the labels are matplotlib.Text
+        instances
+
+        """
+
+        self._popall(self.rgridlines)
         theta = mlab.linspace(0,2*math.pi, self.RESOLUTION)
         ls = rcParams['grid.linestyle']
         color = rcParams['grid.color']
@@ -2936,14 +3181,54 @@ class PolarAxes(Axes):
             line = Line2D(theta, r, linestyle=ls, color=color, linewidth=lw)
             line.set_transform(self.transData)
             self.rgridlines.append(line)
-        return self.rgridlines
 
-    def set_thetagrids(self, angles):
+
+        self._popall(self.rgridlabels)
+
+        size = rcParams['tick.labelsize']
+        color = rcParams['tick.color']
+
+        func = FuncXY(POLAR)
+        props=FontProperties(size=rcParams['tick.labelsize'])
+        if labels is None:
+            labels = [self.rformatter(r,0) for r in radii]
+        for r,l in zip(radii, labels):
+            t = Text(angle/180.*math.pi, r, l,
+                     fontproperties=props, color=color,
+                     horizontalalignment='center', verticalalignment='center')
+            t.set_transform(self.transData)
+            t.update(kwargs)
+            self._set_artist_props(t)
+            t.set_clip_on(False)
+            self.rgridlabels.append(t)
+
+        return self.rgridlines, self.rgridlabels
+
+
+    def set_thetagrids(self, angles, labels=None, fmt='%d', frac = 1.1,
+                       **kwargs):
         """
         set the angles at which to place the theta grids (these
-        gridlines are equal along the theta dimension).  angles is in degrees
+        gridlines are equal along the theta dimension).  angles is in
+        degrees
+
+        labels, if not None, is a len(angles) list of strings of the
+        labels to use at each angle.
+
+        if labels is None, the labels with be fmt%angle
+
+        frac is the fraction of the polar axes radius at which to
+        place the label (1 is the edge).Eg 1.05 isd outside the axes
+        and 0.95 is inside the axes
+
+        kwargs are optional text properties for the labels
+
+        Return value is a list of lines, labels where the lines are
+        matplotlib.Line2D instances and the labels are matplotlib.Text
+        instances
+
         """
-        self.thetagridlines = []
+        self._popall(self.thetagridlines)
         ox, oy = 0,0
         ls = rcParams['grid.linestyle']
         color = rcParams['grid.color']
@@ -2956,7 +3241,28 @@ class PolarAxes(Axes):
             line = Line2D(theta, r, linestyle=ls, color=color, linewidth=lw)
             line.set_transform(self.transData)
             self.thetagridlines.append(line)
-        return self.thetagridlines
+
+        self._popall(self.thetagridlabels)
+        size = rcParams['tick.labelsize']
+        color = rcParams['tick.color']
+
+        func = FuncXY(POLAR)
+        props=FontProperties(size=rcParams['tick.labelsize'])
+        r = frac*self.get_rmax()
+        if labels is None:
+            labels = [fmt%a for a in angles]
+        for a,l in zip(angles, labels):            
+            t = Text(a/180.*math.pi, r, l, fontproperties=props, color=color,
+                     horizontalalignment='center', verticalalignment='center')
+            t.set_transform(self.transData)
+            t.update(kwargs)
+            self._set_artist_props(t)
+            t.set_clip_on(False)
+            self.thetagridlabels.append(t)
+        return self.thetagridlines, self.thetagridlabels
+
+
+
 
     def get_rmax(self):
         'get the maximum radius in the view limits dimension'
@@ -2971,6 +3277,7 @@ class PolarAxes(Axes):
         if self.axison:
             if self._frameon: self.axesPatch.draw(renderer)
 
+
         if self._gridOn:
             for l in self.rgridlines+self.thetagridlines:
                 l.draw(renderer)
@@ -2978,15 +3285,18 @@ class PolarAxes(Axes):
         for t in self.thetagridlabels+self.rgridlabels:
             t.draw(renderer)
 
+
+        artists = []
+        artists.extend(self.lines)
+        artists.extend(self.texts)
+        artists.extend(self.collections)        
+
+        dsu = [ (a.zorder, a) for a in artists]
+        dsu.sort()
         
-        for line in self.lines:
-            line.draw(renderer)
+        for zorder, a in dsu:
+            a.draw(renderer)
 
-        for t in self.texts:
-            t.draw(renderer)
-
-        for c in self.collections:
-            c.draw(renderer)
         self.title.draw(renderer)
         self.transData.thaw()  # release the lazy objects
         self.transAxes.thaw()  # release the lazy objects
@@ -2998,60 +3308,6 @@ class PolarAxes(Axes):
         theta /= math.pi
         return 'theta=%1.2fpi, r=%1.3f'%(theta, r)
 
-    def set_thetagridlabels(self, angles, fmt='%d', frac = 1.1, **kwargs):
-        """
-        set the radial locations of the r grids
-
-        angles are in degrees
-
-        frac is the fraction of the polar axes radius at which to
-        place the label (1 is the edge).Eg 1.05 isd outside the axes
-        and 0.95 is inside the axes
-        """
-
-        self.thetagridlabels = []
-
-        size = rcParams['tick.labelsize']
-        color = rcParams['tick.color']
-
-        func = FuncXY(POLAR)
-        props=FontProperties(size=rcParams['tick.labelsize'])
-        r = frac*self.get_rmax()
-        for a in angles:
-            t = Text(a/180.*math.pi, r, fmt%a, fontproperties=props, color=color,
-                     horizontalalignment='center', verticalalignment='center')
-            t.set_transform(self.transData)
-            t.update_properties(kwargs)
-            self._set_artist_props(t)
-            t.set_clip_on(False)
-            self.thetagridlabels.append(t)
-        return self.thetagridlabels
-
-    def set_rgridlabels(self, radii, angle=22.5, **kwargs):
-        """
-        Set the radial grid labels at radial distances in radii along
-        the radius at angle
-        """
-
-        self.rgridlabels = []
-
-        size = rcParams['tick.labelsize']
-        color = rcParams['tick.color']
-
-        func = FuncXY(POLAR)
-        props=FontProperties(size=rcParams['tick.labelsize'])
-        
-        for r in radii:
-            s = self.rformatter(r,0)
-            t = Text(angle/180.*math.pi, r, s, fontproperties=props, color=color,
-                     horizontalalignment='center', verticalalignment='center')
-            t.set_transform(self.transData)
-            t.update_properties(kwargs)
-            self._set_artist_props(t)
-            t.set_clip_on(False)
-            self.rgridlabels.append(t)
-        return self.rgridlabels
-        
 
     def has_data(self):
         'return true if any artists have been added to axes'
@@ -3067,9 +3323,9 @@ class PolarAxes(Axes):
         
 class PolarSubplot(SubplotBase, PolarAxes):
     """
-    Emulate matlab's subplot command, creating axes with
+    Create a polar subplot with
 
-      Subplot(numRows, numCols, plotNum)
+      PolarSubplot(numRows, numCols, plotNum)
 
     where plotNum=1 is the first plot number and increasing plotNums
     fill rows first.  max(plotNum)==numRows*numCols
@@ -3080,6 +3336,6 @@ class PolarSubplot(SubplotBase, PolarAxes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args, **kwargs)        
+        SubplotBase.__init__(self, *args)        
         PolarAxes.__init__(self, fig, [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
 

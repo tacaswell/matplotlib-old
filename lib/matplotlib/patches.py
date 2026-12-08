@@ -3,7 +3,7 @@ from __future__ import division
 from matplotlib import rcParams
 from numerix import array, arange, sin, cos, pi, Float
 from artist import Artist
-from cbook import True, False, enumerate
+from cbook import True, False, enumerate, popd
 from colors import colorConverter
 from transforms import bound_vertices
 
@@ -15,14 +15,7 @@ class Patch(Artist):
     None, they default to their rc params setting
 
     """
-
-    _aliases  = (
-        ('antialiased', 'aa'),          
-        ('linewidth', 'lw'),
-        ('edgecolor', 'ec'),
-        ('facecolor', 'fc'),
-        )
-    
+    zorder = 1
     def __init__(self,
                  edgecolor=None,   
                  facecolor=None,
@@ -44,10 +37,6 @@ class Patch(Artist):
         self._antialiased = antialiased        
         self.fill = fill
 
-        # set up some abbreviations for easier interactive use
-        for func, abbrev in self._aliases:
-            self.__dict__['set_%s'%abbrev] = getattr(self, 'set_%s'%func)
-            self.__dict__['get_%s'%abbrev] = getattr(self, 'get_%s'%func)
 
         for k,v in kwargs.items():
             func = 'set_' + k            
@@ -74,18 +63,43 @@ class Patch(Artist):
         return self._linewidth
 
     def set_antialiased(self, aa):
+        """
+Set whether to use antialiased rendering
+
+ACCEPTS: [True | False]
+"""
         self._antialiased = aa
 
     def set_edgecolor(self, color):
+        """
+Set the patch edge color
+
+ACCEPTS: any matplotlib color - see help(colors)
+"""
         self._edgecolor = color
 
     def set_facecolor(self, color):
+        """
+Set the patch face color
+
+ACCEPTS: any matplotlib color - see help(colors)
+"""
         self._facecolor = color
 
     def set_linewidth(self, w):
+        """
+Set the patch linewidth in points
+
+ACCEPTS: float
+"""
         self._linewidth = w
 
     def set_fill(self, b):
+        """
+Set whether to fill the patch
+
+ACCEPTS: [True | False]
+"""
         self.fill = b
 
     
@@ -108,7 +122,7 @@ class Patch(Artist):
         tverts = self._transform.seq_xy_tups(verts)
 
         renderer.draw_polygon(gc, rgbFace, tverts)
-        if 0: bbox_artist(self, renderer)
+
         #renderer.close_group('patch')
         
     def get_verts(self):
@@ -121,6 +135,42 @@ class Patch(Artist):
         verts = self.get_verts()
         tverts = self._transform.seq_xy_tups(verts)
         return bound_vertices(tverts)
+
+
+
+    def set_lw(self, val):
+        'alias for set_linewidth'
+        self.set_linewidth(val)
+    
+
+    def set_ec(self, val):
+        'alias for set_edgecolor'
+        self.set_edgecolor(val)
+    
+
+    def set_fc(self, val):
+        'alias for set_facecolor'
+        self.set_facecolor(val)
+
+
+    def get_aa(self):
+        'alias for get_antialiased'
+        return self.get_antialiased()
+    
+
+    def get_lw(self):
+        'alias for get_linewidth'
+        return self.get_linewidth()
+    
+
+    def get_ec(self):
+        'alias for get_edgecolor'
+        return self.get_edgecolor()
+    
+
+    def get_fc(self):
+        'alias for get_facecolor'
+        return self.get_facecolor()
         
 class Rectangle(Patch):
     """
@@ -171,22 +221,47 @@ class Rectangle(Patch):
         return self.height
 
     def set_x(self, x):
-        "Set the left coord of the rectangle"
+        """
+Set the left coord of the rectangle
+
+ACCEPTS: float
+"""     
         self.xy[0] = x
 
     def set_y(self, y):
-        "Set the bottom coord of the rectangle"
+        """
+Set the bottom coord of the rectangle
+
+ACCEPTS: float
+"""
         self.xy[1] = y
 
     def set_width(self, w):
-        "Set the width rectangle"
+        """
+Set the width rectangle
+
+ACCEPTS: float
+"""
         self.width = w
 
     def set_height(self, h):
-        "Set the width rectangle"
+        """
+Set the width rectangle
+
+ACCEPTS: float
+"""
         self.height = h
 
-    def set_bounds(self, l, b, w, h):
+    def set_bounds(self, *args):
+        """
+Set the bounds of the rectangle: l,b,w,h
+
+ACCEPTS: (left, bottom, width, height)
+"""
+        if len(args)==0:
+            l,b,w,h = args[0]
+        else:
+            l,b,w,h = args
         self.xy = array([float(l),float(b)])
         self.width = w
         self.height = h
@@ -248,23 +323,32 @@ class Circle(RegularPolygon):
                                 orientation=0,
                                 **kwargs)
         
-def bbox_artist(artist, renderer):
+def bbox_artist(artist, renderer, props=None):
     """
     This is a debug function to draw a rectangle around the bounding
     box returned by get_window_extent of an artist, to test whether
     the artist is returning the correct bbox
-    """
 
+    props is a dict of rectangle props with the additional property
+    'pad' that sets the padding around the bbox in points
+    """
+    if props is None: props = {}
+    pad = popd(props, 'pad', 4)
+    pad = renderer.points_to_pixels(pad)
     bbox = artist.get_window_extent(renderer)
     l,b,w,h = bbox.get_bounds()
+    l-=pad/2.
+    b-=pad/2.
+    w+=pad
+    h+=pad
     r = Rectangle(xy=(l,b), 
                   width=w, 
                   height=h, 
-                  fill=False,
                   )
     r.set_clip_on( False )
+    r.update(props)
     r.draw(renderer)
-
+    
 
 def draw_bbox(bbox, renderer, color='k', trans=None):
     """

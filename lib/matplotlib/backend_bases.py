@@ -7,7 +7,7 @@ from __future__ import division
 import sys
 
 from matplotlib import verbose
-from cbook import is_string_like, enumerate, True, False
+from cbook import is_string_like, enumerate, True, False, strip_math
 from colors import colorConverter
 from numerix import array, sqrt, pi, log, asarray, ones, Float
 from patches import Rectangle
@@ -15,6 +15,8 @@ from transforms import lbwh_to_bbox
 from matplotlib import verbose
 
 class RendererBase:
+    """An abstract base class to handle drawing/rendering operations
+    """
 
     def open_group(self, s):
         'open a grouping element with label s'
@@ -56,13 +58,12 @@ class RendererBase:
         return lbwh_to_bbox(0,0,1,1)  # your values here
 
 
-    def draw_arc(self, gcEdge, gcFace, x, y, width, height, angle1, angle2):
+    def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
-        Draw an arc centered at x,y with width and height and angles
-        from 0.0 to 360.0
-
-        If gcFace is not None, fill the rectangle with it.  gcEdge
-        is a GraphicsContext instance
+        Draw an arc using GraphicsContext instance gcEdge, centered at x,y,
+        with width and height and angles from 0.0 to 360.0
+        
+        If the color rgbFace is not None, fill the arc with it.
         """
         pass  # derived must override
 
@@ -290,33 +291,30 @@ class RendererBase:
 
     def draw_polygon(self, gc, rgbFace, points):
         """
-        Draw a polygon.  points is a len vertices tuple, each element
+        Draw a polygon using the GraphicsContext instance gc.
+        points is a len vertices tuple, each element
         giving the x,y coords a vertex
 
-        If rgbFace is not None, fill the poly with it.  gc
-        is a GraphicsContext instance
+        If the color rgbFace is not None, fill the polygon with it
         """  
         pass # derived must override
 
-    def draw_rectangle(self, gcEdge, gcFace, x, y, width, height):
+    def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
         """
-        Draw a rectangle with lower left at x,y with width and height.
+        Draw a non-filled rectangle using the GraphicsContext instance gcEdge,
+        with lower left at x,y with width and height.
 
-        If gcFace is not None, fill the rectangle with it.  gcEdge
-        is a GraphicsContext instance
+        If rgbFace is not None, fill the rectangle with it.
         """
         pass # derived must override
 
     def strip_math(self, s):
-        remove = (r'\rm', '\cal', '\tt', '\it', '\\', '{', '}')
-        s = s[1:-1]
-        for r in remove:  s = s.replace(r,'')
-        return s
-    
+        return strip_math(s)
+              
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False):
         """
-        Draw string s at x,y (display coords) with font properties
-        instance prop at angle in degrees
+        Draw the text.Text instance s at x,y (display coords) with font
+        properties instance prop at angle in degrees
         """
         pass
 
@@ -328,8 +326,9 @@ class RendererBase:
         return GraphicsContextBase()
 
 
-
-class GraphicsContextBase:    
+class GraphicsContextBase:
+    """An abstract base class that provides color, line styles, etc...
+    """
 
     # a mapping from dash styles to suggested offset, dash pairs
     _dashd = {
@@ -566,6 +565,7 @@ class FigureCanvasBase:
         face color background and you'll probably want to override this on
         hardcopy.
 
+        filename    - can also be a file object on image backends
         orientation - only currently applies to PostScript printing.
         """
 
@@ -1070,7 +1070,7 @@ class NavigationToolbar2:
         
         lastx, lasty, a, ind, lim, trans = self._xypress
         # ignore singular clicks - 5 pixels is a threshold
-        if abs(x-lastx)<5 or abs(y-lasty)<5 or not a.in_axes(x,y):
+        if abs(x-lastx)<5 or abs(y-lasty)<5:
             self._xypress = None
             self.release(event)
             self.draw()
@@ -1080,20 +1080,36 @@ class NavigationToolbar2:
 
         # zoom to rect
         lastx, lasty = a.transData.inverse_xy_tup( (lastx, lasty) )
-        x, y = a.transData.inverse_xy_tup( (x, y) )            
+        x, y = a.transData.inverse_xy_tup( (x, y) )  
+        Xmin,Xmax=a.get_xlim()
+        Ymin,Ymax=a.get_ylim()          
 
-        if x<lastx:  xmin, xmax = x, lastx
-        else: xmin, xmax = lastx, x
-
-        if y<lasty:  ymin, ymax = y, lasty
-        else: ymin, ymax = lasty, y
+        if Xmin < Xmax:
+            if x<lastx:  xmin, xmax = x, lastx
+            else: xmin, xmax = lastx, x  
+            if xmin < Xmin: xmin=Xmin
+            if xmax > Xmax: xmax=Xmax
+        else: 
+            if x>lastx:  xmin, xmax = x, lastx
+            else: xmin, xmax = lastx, x  
+            if xmin > Xmin: xmin=Xmin
+            if xmax < Xmax: xmax=Xmax
+                
+        if Ymin < Ymax:
+            if y<lasty:  ymin, ymax = y, lasty
+            else: ymin, ymax = lasty, y  
+            if ymin < Ymin: ymin=Ymin
+            if ymax > Ymax: ymax=Ymax
+        else: 
+            if y>lasty:  ymin, ymax = y, lasty
+            else: ymin, ymax = lasty, y  
+            if ymin > Ymin: ymin=Ymin
+            if ymax < Ymax: ymax=Ymax
 
         if self._button_pressed == 1:  
             a.set_xlim((xmin, xmax))
             a.set_ylim((ymin, ymax))
         elif self._button_pressed == 3: 
-            Xmin,Xmax=a.get_xlim()
-            Ymin,Ymax=a.get_ylim()
             if a.get_xscale()=='log':
                 alpha=log(Xmax/Xmin)/log(xmax/xmin)
                 x1=pow(Xmin/xmin,alpha)*Xmin

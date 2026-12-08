@@ -1,7 +1,7 @@
 import sys
 from artist import Artist
 from axes import Axes, Subplot, PolarSubplot, PolarAxes
-from cbook import flatten, True, False, allequal
+from cbook import flatten, True, False, allequal, dict_delall
 import _image
 from colors import normalize
 from image import FigureImage
@@ -191,7 +191,7 @@ instructions on how to port your code.
         The Axes instance will be returned
         """
         ispolar = kwargs.get('polar', False)
-
+        dict_delall(kwargs, ('polar', ) )
         if ispolar:
             a = PolarSubplot(self, *args, **kwargs)
         else:
@@ -265,7 +265,7 @@ instructions on how to port your code.
     def get_axes(self):
         return self.axes
 
-    def legend(self, handles, labels, loc):
+    def legend(self, handles, labels, loc, **kwargs):
         """
         Place a legend in the figure.  Labels are a sequence of
         strings, handles is a sequence of line or patch instances, and
@@ -296,7 +296,7 @@ instructions on how to port your code.
 
 
         handles = flatten(handles)
-        l = Legend(self, handles, labels, loc, isaxes=False)
+        l = Legend(self, handles, labels, loc, isaxes=False, **kwargs)
         self._set_artist_props(l)
         self.legends.append(l)
         return l
@@ -312,7 +312,7 @@ instructions on how to port your code.
             x=x, y=y, text=s,
             )
 
-        t.update_properties(override)
+        t.update(override)
         self._set_artist_props(t)
         self.texts.append(t)
         return t

@@ -21,7 +21,7 @@ off.  You can use your backend with
 
   import matplotlib
   matplotlib.use('xxx')
-  from matplotlib.matlab import *
+  from pylab import *
   plot([1,2,3])
   show()
 
@@ -31,7 +31,7 @@ The files that are most relevant to backend_writers are
   matplotlib/backend_bases.py
   matplotlib/backends/__init__.py
   matplotlib/__init__.py
-  matplotlib/_matlab_helpers.py
+  matplotlib/_pylab_helpers.py
   
 Naming Conventions
 
@@ -55,7 +55,7 @@ from __future__ import division
 
 import sys
 from matplotlib import verbose
-from matplotlib._matlab_helpers import Gcf
+from matplotlib._pylab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase, error_msg
 
@@ -127,11 +127,10 @@ class RendererTemplate(RendererBase):
     
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
-        Draw an arc centered at x,y with width and height and angles
-        from 0.0 to 360.0.
-
-        If rgbFace is not None, fill the src with it.  gcEdge
-        is a GraphicsContext instance
+        Draw an arc using GraphicsContext instance gcEdge, centered at x,y,
+        with width and height and angles from 0.0 to 360.0
+        
+        If the color rgbFace is not None, fill the arc with it.
         """
         pass
     
@@ -222,28 +221,30 @@ class GraphicsContextTemplate(GraphicsContextBase):
         
 ########################################################################
 #    
-# The following functions and classes are for matlab compatibility
-# mode (matplotlib.matlab) and implement window/figure managers,
-# etc...
+# The following functions and classes are for pylab and implement
+# window/figure managers, etc...
 #
 ########################################################################
 
 def draw_if_interactive():
     """
-    This should be overriden in a windowing environment if drawing
-    should be done in interactive python mode
+    For image backends - is not required
+    For GUI backends - this should be overriden if drawing should be done in
+    interactive python mode
     """
     pass
 
 def show():
     """
-    This is usually the last line of a matlab script and tells the
-    backend that it is time to draw.  In interactive mode, this may be
-    a do nothing func.  See the GTK backend for an example of how to
-    handle interactive versus batch mode
+    For image backends - is not required
+    For GUI backends - show() is usually the last line of a pylab script and
+    tells the backend that it is time to draw.  In interactive mode, this may
+    be a do nothing func.  See the GTK backend for an example of how to handle
+    interactive versus batch mode
     """
     for manager in Gcf.get_all_fig_managers():
-        manager.canvas.realize()
+        # do something to display the GUI
+        pass
 
 
 def new_figure_manager(num, *args, **kwargs):
@@ -282,11 +283,17 @@ class FigureCanvasTemplate(FigureCanvasBase):
         hardcopy.
 
         orientation - only currently applies to PostScript printing.
+
+        A GUI backend should save and restore the original figure settings.
+        An image backend does not need to do this since after the print the
+        figure is done
         """
+        # save the figure settings, GUI backends only
+        #origDPI = self.figure.dpi.get()
+        #origfacecolor = self.figure.get_facecolor()
+        #origedgecolor = self.figure.get_edgecolor()
+
         # set the new parameters
-        origDPI = self.figure.dpi.get()
-        origfacecolor = self.figure.get_facecolor()
-        origedgecolor = self.figure.get_edgecolor()
         self.figure.dpi.set(dpi)
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)        
@@ -295,23 +302,17 @@ class FigureCanvasTemplate(FigureCanvasBase):
         self.figure.draw(renderer)
         # do something to save to hardcopy
 
-        # restore the new params and redraw the screen if necessary
-        self.figure.dpi.set(origDPI)
-        self.figure.set_facecolor(origfacecolor)
-        self.figure.set_edgecolor(origedgecolor)
-        self.draw()
+        # restore original figure settings, GUI backends only
+        #self.figure.dpi.set(origDPI)
+        #self.figure.set_facecolor(origfacecolor)
+        #self.figure.set_edgecolor(origedgecolor)
+        # redraw the screen if necessary
+        #self.draw()
         
-    def realize(self, *args):
-        """
-        This method will be called when the system is ready to draw,
-        eg when a GUI window is realized
-        """
-        self._isRealized = True  
-        self.draw()
     
 class FigureManagerTemplate(FigureManagerBase):
     """
-    Wrap everything up into a window for the matlab interface
+    Wrap everything up into a window for the pylab interface
 
     For non interactive backends, the base class does all the work
     """

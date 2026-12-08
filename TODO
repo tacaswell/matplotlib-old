@@ -592,3 +592,23 @@ ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; c
 -- add ishold and spy
 
 -- Humufr's shared ticker bug
+
+-- figure should increment the figure if one already exists
+
+-- majbase and minbase to plot
+
+-- oplot
+
+-- override setattr in matlab interface for artists.
+
+-- cmap observer bug - see
+   ~/python/matplotlib_support/test/cmap_observer_bug.py
+
+-- add connect function.
+
+-- add silent list
+
+-- xmajor and xminor kwargs
+
+-- add hold option to plot
+

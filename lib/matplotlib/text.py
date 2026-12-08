@@ -6,7 +6,7 @@ from matplotlib import verbose
 import matplotlib
 import math
 from artist import Artist
-from cbook import True, False, enumerate
+from cbook import True, False, enumerate, popd
 from font_manager import FontProperties
 from matplotlib import rcParams
 from patches import bbox_artist
@@ -31,6 +31,7 @@ class Text(Artist):
 
     """
 
+    zorder = 3
     def __init__(self, 
                  x=0, y=0, text='',
                  color=None,          # defaults to rc params
@@ -55,18 +56,19 @@ class Text(Artist):
         self._multialignment = multialignment        
         self._rotation = rotation
         self._fontproperties = fontproperties
-
+        self._bbox = None
+        
     def _get_multialignment(self):
         if self._multialignment is not None: return self._multialignment
         else: return self._horizontalalignment
     
-    def get_angle(self):
+    def get_rotation(self):
         'return the text angle as float'
         #return 0
         if self._rotation in ('horizontal', None):
-            angle = 0
+            angle = 0.
         elif self._rotation == 'vertical':            
-            angle = 90
+            angle = 90.
         else:
             angle = float(self._rotation)
         return angle%360
@@ -194,6 +196,14 @@ class Text(Artist):
         return ret
          
 
+    def set_bbox(self, rectprops):
+        """
+Draw a bounding box around self.  rect props are any settable
+properties for a rectangle, eg color='r', alpha=0.5
+
+ACCEPTS: rectangle prop dict plus key 'pad' which is a pad in points
+        """
+        self._bbox = rectprops
 
     def draw(self, renderer):
         if self._text=='': return
@@ -205,8 +215,10 @@ class Text(Artist):
             gc.set_clip_rectangle(self.clipbox.get_bounds())
 
 
-        if 0: bbox_artist(self, renderer)
-        angle = self.get_angle()
+            
+        if self._bbox:
+            bbox_artist(self, renderer, self._bbox)
+        angle = self.get_rotation()
         bbox, info = self._get_layout(renderer)
 
         for line, wh, x, y in info:
@@ -230,25 +242,42 @@ class Text(Artist):
         "Return the font object"
         return self._fontproperties
 
-    def get_fontname(self):
+    def get_name(self):
         "Return the font name as string"
         return self._fontproperties.get_family()[-1]  #  temporary hack.
 
-    def get_fontstyle(self):
+    def get_style(self):
         "Return the font style as string"
         return self._fontproperties.get_style()
 
-    def get_fontsize(self):
+    def get_size(self):
         "Return the font size as integer"
         return self._fontproperties.get_size_in_points()
 
-    def get_fontweight(self):
+    def get_weight(self):
         "Get the font weight as string"
         return self._fontproperties.get_weight()
 
-    def get_fontangle(self):
-        "Get the font angle as string"
+    def get_fontname(self):
+        'alias for get_name'
+        return self._fontproperties.get_family()[-1]  #  temporary hack.
+
+    def get_fontstyle(self):
+        'alias for get_style'
         return self._fontproperties.get_style()
+
+    def get_fontsize(self):
+        'alias for get_size'
+        return self._fontproperties.get_size_in_points()
+
+    def get_fontweight(self):
+        'alias for get_weight'
+        return self._fontproperties.get_weight()
+
+
+    def get_ha(self):
+        'alias for get_horizontalalignment'
+        return self.get_horizontalalignment()
 
     def get_horizontalalignment(self):
         "Return the horizontal alignment as string"
@@ -257,7 +286,6 @@ class Text(Artist):
     def get_position(self):
         "Return x, y as tuple"
         return self._x, self._y
-
 
     def get_prop_tup(self):
         """
@@ -273,13 +301,13 @@ class Text(Artist):
                 self._verticalalignment, self._horizontalalignment,
                 hash(self._fontproperties), self._rotation)
 
-    def get_rotation(self):
-        "Return the text rotation arg"
-        return self._rotation
-    
     def get_text(self):
         "Get the text as string"
         return self._text
+
+    def get_va(self):
+        'alias for getverticalalignment'
+        return self.get_verticalalignment()
 
     def get_verticalalignment(self):
         "Return the vertical alignment as string"
@@ -293,7 +321,7 @@ class Text(Artist):
 
     def get_rotation_matrix(self, x0, y0):
 
-        theta = -pi/180.0*self.get_angle()
+        theta = -pi/180.0*self.get_rotation()
         # translate x0,y0 to origin
         Torigin = Matrix([ [1, 0, -x0],
                            [0, 1, -y0],
@@ -313,30 +341,50 @@ class Text(Artist):
         return Tback*R*Torigin
         
     def set_backgroundcolor(self, color):
-        "Set the background color of the text"
+        """
+Set the background color of the text
+
+ACCEPTS: any matplotlib color - see help(colors)
+"""
         self._backgroundcolor = color
 
         
     def set_color(self, color):
-        "Set the foreground color of the text"
+        """
+Set the foreground color of the text
+
+ACCEPTS: any matplotlib color - see help(colors)
+"""
         self._color = color
 
-    def set_horizontalalignment(self, align):
+    def set_ha(self, align):
+        'alias for set_horizontalalignment'
+        self.set_horizontalalignment(align)
+
+    def set_horizontalalignment(self, align):        
         """
-        Set the horizontal alignment to one of
-        'center', 'right', or 'left'
+Set the horizontal alignment to one of
+
+ACCEPTS: [ 'center' | 'right' | 'left' ]
         """
         legal = ('center', 'right', 'left')
         if align not in legal:
             raise ValueError('Horizontal alignment must be one of %s' % str(legal))
         self._horizontalalignment = align     
 
+    def set_ma(self, align):
+        'alias for set_verticalalignment'
+        self.multialignment(align)
+        
+
     def set_multialignment(self, align):
         """
-        Set the alignment for multiple lines layout.  The layout of
-        the bounding box of all the lines is determined bu the
-        horizontalalignment and verticalalignment properties, but the
-        multiline text within that box can be left, right or center
+Set the alignment for multiple lines layout.  The layout of the
+bounding box of all the lines is determined bu the horizontalalignment
+and verticalalignment properties, but the multiline text within that
+box can be
+
+ACCEPTS: ['left' | 'right' | 'center' ]
 
         """
         legal = ('center', 'right', 'left')
@@ -346,122 +394,131 @@ class Text(Artist):
 
     def set_family(self, fontname):
         """
-        Set the font family, eg, 'sans-serif', 'cursive', 'fantasy'
+Set the font family
+
+ACCEPTS: [ 'serif' | 'sans-serif' | 'cursive' | 'fantasy' | 'monospace' ]
         """
         self._fontproperties.set_family(fontname)
 
     def set_variant(self, variant):
         """
-        Set the font variant, eg, 'normal', 'small-caps'
+Set the font variant, eg, 
+
+ACCEPTS: [ 'normal' | 'small-caps' ]
         """
         self._fontproperties.set_variant(variant)
 
     def set_name(self, fontname):
         """
-        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
+Set the font name, 
+
+ACCEPTS: string eg, ['Sans' | 'Courier' | 'Helvetica' ...]
         """
         self._fontproperties.set_name(fontname)
 
     def set_fontname(self, fontname):
-        """
-        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
-        """
-        self._fontproperties.set_name(fontname)
+        'alias for set_name'
 
     def set_style(self, fontstyle):
         """
-        Set the font style, one of 'normal', 'italic', 'oblique'
+Set the font style
+
+ACCEPTS: [ 'normal' | 'italic' | 'oblique']
         """
         self._fontproperties.set_style(fontstyle)
 
     def set_fontstyle(self, fontstyle):
-        """
-        Set the font style, one of 'normal', 'italic', 'oblique'
-        """
+        'alias for set_style'
         self._fontproperties.set_style(fontstyle)
-
-    def size(self, size):
-        """
-        Set the font size, eg, 8, 10, 12, 14...
-        """
-        self._fontproperties.set_size(size)
 
     def set_size(self, fontsize):
         """
-        Set the font size, eg, 8, 10, 12, 14...
+Set the font size, eg, 8, 10, 12, 14...
+
+ACCEPTS: [ size in points | relative size eg 'smaller', 'x-large' ]
         """
-        self._fontproperties.set_size(fontsize)
+        self._fontproperties.set_size(fontsize)        
 
     def set_fontsize(self, fontsize):
-        """
-        Set the font size, eg, 8, 10, 12, 14...
-        """
+        'alias for set_size'
         self._fontproperties.set_size(fontsize)
         
     def set_fontweight(self, weight):
-        """
-        Set the font weight, one of:
-        'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
-        """
+        'alias for set_weight'
         self._fontproperties.set_weight(weight)
 
     def set_weight(self, weight):
         """
-        Set the font weight, one of:
-        'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
+Set the font weight
+
+ACCEPTS: [ 'normal' | 'bold' | 'heavy' | 'light' | 'ultrabold' | 'ultralight']
         """
         self._fontproperties.set_weight(weight)
         
-    def set_fontangle(self, style):
-        """
-        Set the font angle, one of 'normal', 'italic', 'oblique'
-        """
-        self._fontproperties.set_style(style)
-        
     def set_position(self, xy):
+        """
+Set the xy position of the text
+
+ACCEPTS: (x,y)
+"""
         self.set_x(xy[0])
         self.set_y(xy[1])
 
     def set_x(self, x):        
+        """
+Set the x position of the text
+
+ACCEPTS: float
+"""
         try: self._x.set(x)
         except AttributeError: self._x = x
 
 
     def set_y(self, y):
+        """
+Set the y position of the text
+
+ACCEPTS: float
+"""
         try: self._y.set(y)
         except AttributeError: self._y = y
         
         
     def set_rotation(self, s):
-        "Currently only s='vertical', or s='horizontal' are supported"
+        """
+Set the rotation of the text
+
+ACCEPTS: [ angle in degrees 'vertical' | 'horizontal'
+"""
         self._rotation = s
         
         
+
+    def set_va(self, align):
+        'alias for set_verticalalignment'
+        self.verticalalignment(align)
+
     def set_verticalalignment(self, align):
         """
-        Set the vertical alignment to one of
-        'center', 'top', or 'bottom'
-        """
+Set the vertical alignment
 
+ACCEPTS: [ 'center' | 'top' | 'bottom' ]
+        """
         legal = ('top', 'bottom', 'center')
         if align not in legal:
             raise ValueError('Vertical alignment must be one of %s' % str(legal))
 
         self._verticalalignment = align
         
-    def set_text(self, text):
-        "Set the text"
-        self._text = text
+    def set_text(self, s):
+        """
+Set the text string s
+
+ACCEPTS: string
+"""
+        self._text = s
 
 
-    def update_properties(self, d):
-        "Update the font attributes with the dictionary in d"
-        for k,v in d.items():
-            val = d[k]
-            funcname = 'set_' + k
-            assert(hasattr(self, funcname))
-            func = getattr(self, funcname)
-            func(val)
 
 
     def is_math_text(self):
@@ -471,6 +528,12 @@ class Text(Artist):
                  self._text.endswith('$') )
 
     def set_fontproperties(self, fp):
+        """
+Set the font properties that control the text
+
+ACCEPTS: a matplotlib.font_manager.FontProperties instance
+"""
         self._fontproperties = fp
 
+        
         

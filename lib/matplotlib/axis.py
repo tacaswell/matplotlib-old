@@ -615,10 +615,12 @@ class Axis(Artist):
 
         return ticks
 
-    def grid(self, b, which='major'): 
+    def grid(self, b=None, which='major'): 
         """
         Set the axis grid on or off; b is a boolean use which =
         'major' | 'minor' to set the grid for major or minor ticks
+
+        if b is None, toggle the grid state
         """
         if which.lower().find('minor')>=0:
             if b is None: self._gridOnMinor = not self._gridOnMinor
@@ -676,7 +678,7 @@ class Axis(Artist):
         ret = []
         for i, tick in enumerate(self.get_major_ticks()):
             if i<len(ticklabels): ret.append(tick.label1)
-            tick.label1.update_properties(override)
+            tick.label1.update(override)
         return ret
     
     def set_ticks(self, ticks):

@@ -143,9 +143,9 @@ the exception of those in mlab.py provided by matplotlib.
 from __future__ import generators
 
 
-__version__  = '0.87.5'
-__revision__ = '$Revision: 2761 $'
-__date__     = '$Date: 2006-09-05 09:37:04 -0400 (Tue, 05 Sep 2006) $'
+__version__  = '0.87.6'
+__revision__ = '$Revision: 2783 $'
+__date__     = '$Date: 2006-09-27 18:34:13 -0400 (Wed, 27 Sep 2006) $'
 
 import md5, os, re, shutil, sys, warnings
 import distutils.sysconfig

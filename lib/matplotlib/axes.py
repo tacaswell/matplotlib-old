@@ -387,6 +387,11 @@ class Axes(Artist):
 
         if len(kwargs): setp(self, **kwargs)
 
+
+    def get_window_extent(self, *args, **kwargs):
+        'get the axes bounding box in display space'
+        return self.bbox
+    
     def _init_axis(self):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = XAxis(self)
@@ -857,6 +862,7 @@ class Axes(Artist):
 
     def add_artist(self, a):
         'Add any artist to the axes'
+        a.axes = self  # refer to parent
         self.artists.append(a)
         self._set_artist_props(a)
 
@@ -1016,10 +1022,14 @@ class Axes(Artist):
             # list of (_image.Image, ox, oy)
 
 
-            ims = [(im.make_image(),0,0) for im in self.images if im.get_visible()]
+            mag = renderer.get_image_magnification()
+            ims = [(im.make_image(mag),0,0)
+                   for im in self.images if im.get_visible()]
 
 
-            im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
+            im = _image.from_images(self.bbox.height()*mag,
+                                    self.bbox.width()*mag,
+                                    ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
             # composite images need special args so they will not

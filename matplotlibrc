@@ -27,7 +27,7 @@
 # the default backend; one of GTK GTKAgg GTKCairo FltkAgg QtAgg TkAgg
 #     Agg Cairo GD GDK Paint PS PDF SVG Template
 backend      : GTKAgg
-numerix      : numpy  # numpy, Numeric or numarray
+numerix      : Numeric  # numpy, Numeric or numarray
 interactive  : False      # see http://matplotlib.sourceforge.net/interactive.html
 toolbar      : toolbar2   # None | classic | toolbar2
 timezone     : UTC        # a pytz timezone string, eg US/Central or Europe/Paris
@@ -171,7 +171,7 @@ grid.linewidth   :   0.5     # in points
 
 ### Legend
 legend.isaxes        : True
-legend.numpoints     : 4      # the number of points in the legend line
+legend.numpoints     : 2      # the number of points in the legend line
 legend.fontsize      : 14
 legend.pad           : 0.2    # the fractional whitespace inside the legend border
 legend.markerscale   : 1.0    # the relative size of legend markers vs. original

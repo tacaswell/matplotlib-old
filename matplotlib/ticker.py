@@ -28,6 +28,8 @@ The basic generic  locators are
 
   * NullLocator     - No ticks
 
+  * IndexLocator    - locator for index plots (eg where x = range(len(y))
+  
   * LinearLocator   - evenly spaced ticks from min to max
 
   * LogLocator      - logarithmically ticks from min to max
@@ -84,6 +86,8 @@ axis.
 
   * FormatStrFormatter - use a sprintf format string
 
+  * IndexFormatter     - cycle through fixed strings by tick position
+  
   * ScalarFormatter    - default formatter for scalars; autopick the fmt string
 
   * LogFormatter       - formatter for log axes
@@ -92,7 +96,7 @@ axis.
 
 You can derive your own formatter from the Formatter base class by
 simply overriding the __call__ method.  The formatter class has access
-to the axis view, data and display limits as attributes.
+to the axis view and data limits.
 
 To control the major and minor tick label formats, use one of the
 following methods::
@@ -109,8 +113,8 @@ examples of using date locators and formatters.
 DEVELOPERS NOTE
 
 If you are implementing your own class or modifying one of these, it
-is critical that you use viewlim, datalim and displaylim in READ ONLY
-MODE so multiple axes can share the same locator w/o side effects!
+is critical that you use viewlim and dataInterval READ ONLY MODE so
+multiple axes can share the same locator w/o side effects!
 
 
 """
@@ -124,23 +128,34 @@ from mlab import linspace
 from numerix import arange, array, asarray, ones, zeros, \
      nonzero, take, Float, log10, logical_and
 
-class Formatter:
+class TickHelper:
+
+    viewInterval = None
+    dataInterval = None
+
+    def verify_intervals(self):
+        if self.dataInterval is None:
+            raise RuntimeError("You must set the data interval to use this function")
+
+        if self.viewInterval is None:
+            raise RuntimeError("You must set the view interval to use this function")
+
+    
+    def set_view_interval(self, interval):
+        self.viewInterval = interval
+
+    def set_data_interval(self, interval):
+        self.dataInterval = interval
+
+class Formatter(TickHelper):
     """
     Convert the tick location to a string
     """
-    viewlim = None
-    datalim = None
-    displaylim = None
 
     def __call__(self, x, pos):
         'Return the format for tick val x at position pos'
         raise NotImplementedError('Derived must overide')
 
-    def set_lim(self, viewlim, datalim, displaylim):
-        'set the view, data and display limits of the axis'
-        self.viewlim = viewlim
-        self.displaylim = displaylim
-        self.datalim = datalim
 
 class NullFormatter(Formatter):
     'Always return the empty string'
@@ -185,9 +200,30 @@ class FormatStrFormatter(Formatter):
         'Return the format for tick val x at position pos'
         return self.fmt % x
 
+
+class IndexDateFormatter(Formatter):
+    """
+    Use with IndexLocator to cycle format strings by index.  
+    """
+    def __init__(self, t, fmt, converter):
+        """
+        t is a sequence of epoch dates.  fmt is a strftime format string
+        """
+        self.t = t
+        self.fmt = fmt
+        self.converter = converter
+
+    def __call__(self, x, pos):
+        'Return the label for time x'
+        ind = int(x)
+        if ind>=len(t) or ind<=0: return ''
+        e = converter.epoch(t[ind])
+        return time.strftime(self.fmt, time.localtime(e))
+
+
 class ScalarFormatter(Formatter):
     """
-    Tick location is a plain old number.  If viewlim is set, the
+    Tick location is a plain old number.  If viewInterval is set, the
     formatter will use %d, %1.#f or %1.ef as appropriate.  If it is
     not set, the formatter will do str conversion
     """
@@ -196,8 +232,8 @@ class ScalarFormatter(Formatter):
 
     def __call__(self, x, pos):
         'Return the format for tick val x at position pos'        
-        if self.viewlim is None: return str(x)
-        d = abs(self.viewlim.interval())
+        self.verify_intervals()
+        d = abs(self.viewInterval.span())
 
         return self.pprint_val(x,d)
 
@@ -205,22 +241,26 @@ class ScalarFormatter(Formatter):
         #if the number is not too big and it's an int, format it as an
         #int
         if abs(x)<1e4 and x==int(x): return '%d' % x
-
+ 
         # if the value is just a fraction off an int, use the int
-        if abs(x-int(x))<0.0001*d: return '%d' % int(x + 0.5)
-
+        #if abs(x-long(x))<0.0001*d: return '%d' % long(x + 0.5)
+        if abs(x-long(x))<0.0001*d: 
+            if x<=10000: return '%d' % long(x + 0.5)
+            else: return '%1.0e'%long(x)
+ 
         # use exponential formatting for really big or small numbers,
         # else use float
 
         if d < 1e-2: fmt = '%1.2e'
         elif d < 1e-1: fmt = '%1.3f'
-        elif d > 1e5: fmt = '%1.3e'
+        elif d > 1e5: fmt = '%1.1e'
         elif d > 10 : fmt = '%1.1f'
         elif d > 1 : fmt = '%1.2f'
         else: fmt = '%1.3f'
         s =  fmt % x
         #print d, fmt, x, s
         # strip trailing zeros, remove '+', and handle exponential formatting
+
         m = self._zerorgx.match(s)
         if m:
             s = m.group(1)
@@ -235,16 +275,19 @@ class LogFormatter(ScalarFormatter):
 
     def __call__(self, x, pos):
         'Return the format for tick val x at position pos'        
-        if self.viewlim is None: return str(x)
-        d = abs(self.viewlim.interval())
+        self.verify_intervals()
+        d = abs(self.viewInterval.span())
 
         # only label the decades
-        fx = log10(x)
-        isdecade = abs(fx-int(fx))<1e-10
-        if not isdecade: return ''
-        else:
-            return self.pprint_val(x,d)
-    
+        fx = math.log10(x)
+        isdecade = abs(fx-long(fx))<1e-10
+        if not isdecade: s = ''
+        elif x>10000: s= '%1.0e'%x
+        #elif x<1: s = '$10^{%d}$'%fx
+        #elif x<1: s =  '10^%d'%fx
+        elif x<1: s =  '%1.0e'%x
+        else        : s =  self.pprint_val(x,d)
+        return s
 
 
 class DateFormatter(Formatter):
@@ -264,13 +307,10 @@ class DateFormatter(Formatter):
 
 
 
-class Locator:
+class Locator(TickHelper):
     """
     Determine the tick locations
     """
-    viewlim = None
-    datalim = None
-    displaylim = None
 
     def __call__(self):
         'Return the locations of the ticks'
@@ -278,13 +318,8 @@ class Locator:
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
-        return None
+        raise NotImplementedError('Derived must override')
 
-    def set_lim(self, viewlim, datalim, displaylim):
-        'set the view, data and display limits of the axis'
-        self.viewlim = viewlim
-        self.datalim = datalim
-        self.displaylim = displaylim        
 
 
     def pan(self, numsteps):
@@ -295,18 +330,40 @@ class Locator:
         if numticks>2:
             step = numsteps*abs(ticks[0]-ticks[1])
         else:            
-            step = numsteps*self.viewlim.interval()/6
-        self.viewlim.shift(step)
+            step = numsteps*self.viewInterval.span()/6
+
+        self.viewInterval.shift(step)
 
     def zoom(self, direction):
         "Zoom in/out on axis; if direction is >0 zoom in, else zoom out"
-        vmin, vmax = self.viewlim.bounds()
-        interval = self.viewlim.interval()
+        vmin, vmax = self.viewInterval.get_bounds()
+        interval = self.viewInterval.span()
         step = 0.1*interval*direction
-        self.viewlim.set_min(vmin + step)
-        self.viewlim.set_max(vmax - step)
+        self.viewInterval.set_bounds(vmin + step, vmax - step)
 
 
+class IndexLocator(Locator):
+    """
+    Place a tick on every multiple of some base number of points
+    plotted, eg on every 5th point.  It is assumed that you are doing
+    index plotting; ie the axis is 0, len(data).  This is mainly
+    useful for x ticks.
+    """
+    def __init__(self, base, offset=0):
+        'place ticks on the i-th data points where (i-offset)%base==0'
+        self.base = base
+        self.offset = offset
+
+    def __call__(self):
+        'Return the locations of the ticks'
+        dmin, dmax = self.dataInterval.get_bounds()
+        return arange(offset, dmax+1, base)
+
+    def autoscale(self):
+        'autoscale the view limits'
+        self.verify_intervals()
+
+        return  self.dataInterval.get_bounds()
 
 class FixedLocator(Locator):
     """
@@ -352,11 +409,8 @@ class LinearLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
 
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
-
-        
-        vmin, vmax = self.viewlim.bounds()
+        self.verify_intervals()
+        vmin, vmax = self.viewInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
@@ -379,12 +433,9 @@ class LinearLocator(Locator):
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
+        self.verify_intervals()        
+        vmin, vmax = self.dataInterval.get_bounds()
 
-        if self.viewlim is None: return
-        if self.datalim is None: return
-        
-        vmin, vmax = self.datalim.bounds()
-        if vmin is None or vmax is None: return
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
@@ -453,7 +504,7 @@ class Base:
 class MultipleLocator(Locator):
     """
     Set a tick on every integer that is multiple of base in the
-    viewlim
+    viewInterval
     """
 
     def __init__(self, base=1.0):
@@ -462,11 +513,9 @@ class MultipleLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
 
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
+        self.verify_intervals()
         
-        
-        vmin, vmax = self.viewlim.bounds()
+        vmin, vmax = self.viewInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
@@ -481,9 +530,8 @@ class MultipleLocator(Locator):
         contain the data
         """
 
-        if self.viewlim is None or self.datalim is None: return
-        
-        dmin, dmax = self.datalim.bounds()
+        self.verify_intervals()
+        dmin, dmax = self.dataInterval.get_bounds()
         vmin = self.base.le(dmin)
         vmax = self.base.ge(dmax)        
         if vmin==vmax:
@@ -515,12 +563,10 @@ class LogLocator(Locator):
 
     def __call__(self):
         'Return the locations of the ticks'
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
-
-        vmin, vmax = self.viewlim.bounds()
-        vmin = log10(vmin)
-        vmax = log10(vmax)
+        self.verify_intervals()
+        vmin, vmax = self.viewInterval.get_bounds()
+        vmin = math.log10(vmin)
+        vmax = math.log10(vmax)
 
         if vmax<vmin:
             vmin, vmax = vmax, vmin
@@ -539,11 +585,8 @@ class LogLocator(Locator):
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
-
-        if self.viewlim is None: return
-        if self.datalim is None: return
-        
-        vmin, vmax = self.datalim.bounds()
+        self.verify_intervals()
+        vmin, vmax = self.dataInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
         
@@ -564,17 +607,15 @@ class AutoLocator(Locator):
 
     def __call__(self):
         'Return the locations of the ticks'
-        d = self.viewlim.interval()
+        d = self.viewInterval.span()
         self._locator = self.get_locator(d)
         return self._locator()
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
 
-        if self.viewlim is None: return
-        if self.datalim is None: return
-
-        d = abs(self.datalim.interval())
+        self.verify_intervals()
+        d = abs(self.dataInterval.span())
         self._locator = self.get_locator(d)
         return self._locator.autoscale()
 
@@ -585,7 +626,11 @@ class AutoLocator(Locator):
             locator = MultipleLocator(0.2)
         else:
 
-            ld = log10(d)
+            try: ld = math.log10(d)
+            except OverflowError:
+                print >> sys.stderr, 'AutoLocator illegal dataInterval range %s; returning NullLocator'%d
+                return NullLocator()
+
             fld = math.floor(ld)
             base = 10**fld
 
@@ -595,18 +640,14 @@ class AutoLocator(Locator):
             if   d >= 5*base : ticksize = base
             elif d >= 2*base : ticksize = base/2.0
             else             : ticksize = base/5.0
-            #print 'base, ticksize, d', base, ticksize, d, self.viewlim
+            #print 'base, ticksize, d', base, ticksize, d, self.viewInterval
 
-            #print self.datalim, d, ticksize
+            #print self.dataInterval, d, ticksize
             locator = MultipleLocator(ticksize)
 
-        locator.set_lim(self.viewlim, self.datalim, self.displaylim)
+        locator.set_view_interval(self.viewInterval)
+        locator.set_data_interval(self.dataInterval)
         return locator
-    
-    def set_lim(self, viewlim, datalim, displaylim):
-        'set the view, data and display limits of the axis'
-        Locator.set_lim(self, viewlim, datalim, displaylim)
-        self._locator.set_lim(viewlim, datalim, displaylim)
 
 
 ### Date locators matplotlib assumes dates are plotted as seconds
@@ -627,10 +668,8 @@ class MonthLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
 
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
-
-        vmin, vmax = self.viewlim.bounds()
+        self.verify_intervals()
+        vmin, vmax = self.viewInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
@@ -654,12 +693,9 @@ class MonthLocator(Locator):
         contain the data
         """
         
-        if self.viewlim is None or self.datalim is None:
-            return
-        
-        dmin, dmax = self.datalim.bounds()
-        if dmin is None or dmax is None:
-            return
+        self.verify_intervals()        
+        dmin, dmax = self.dataInterval.get_bounds()
+
         dmin = self.epochConverter.floor_month(dmin)
         while 1:
             y,m,d = self.epochConverter.ymd(dmin)
@@ -692,10 +728,8 @@ class YearLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
 
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
-
-        vmin, vmax = self.viewlim.bounds()
+        self.verify_intervals()
+        vmin, vmax = self.viewInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
@@ -716,9 +750,8 @@ class YearLocator(Locator):
         contain the data
         """
         
-        if self.viewlim is None or self.datalim is None: return
-        
-        dmin, dmax = self.datalim.bounds()
+        self.verify_intervals()        
+        dmin, dmax = self.dataInterval.get_bounds()
         year, month, day = self.epochConverter.ymd(dmin)
         ymin = self.base.le(year)
         vmin = self.epochConverter.ymdhms_to_epoch(
@@ -779,11 +812,8 @@ class WeekdayLocator(Locator):
 
         day = self.day
 
-        if self.viewlim is None:
-            raise RuntimeError('You must first set the viewlim range')
-        dmin, dmax = self.viewlim.bounds()
-
-        #print self.epochConverter.strftime('%Y-%b-%d',dmin), self.epochConverter.strftime('%Y-%b-%d',dmax)
+        self.verify_intervals()
+        dmin, dmax = self.viewInterval.get_bounds()
         t = dmin
         # find the first weekday>dmin
         while 1:
@@ -807,10 +837,9 @@ class WeekdayLocator(Locator):
         specified day that contains the data
         """
 
-        if self.viewlim is None or self.datalim is None: return
-        
-        dmin, dmax = self.datalim.bounds()
-        if dmin is None or dmax is None: return
+        self.verify_intervals()        
+        dmin, dmax = self.dataInterval.get_bounds()
+
         # find the first weekday <= tmin
         dmin = self.epochConverter.floor_day(dmin)
         day = self.epochConverter.day_of_week(dmin) 
@@ -832,50 +861,3 @@ class WeekdayLocator(Locator):
             raise RuntimeError('You must first set the tlim')
         return self.ticks
         
-class Ticker:
-    locator = NullLocator()
-    formatter = NullFormatter()
-
-    def get_locs(self):
-        'get the locations of the ticks'
-        return self.locator()
-
-    def get_labels(self):
-        'get the tick labels as list of strings'
-        return [self.formatter(val) for val in self.get_locs()]
-
-    def get_numticks(self):
-        'get the number of ticks'        
-        return len(self.get_locs())
-
-    def set_lim(self, viewlim, datalim, displaylim):
-        'set the view, data and display limits of the axis'
-        self.locator.set_lim(viewlim, datalim, displaylim)
-        self.formatter.set_lim(viewlim, datalim, displaylim)
-    
-class LinearTicker(Ticker):
-    'linear ticks'        
-    def __init__(self):
-        self.locator = LinearLocator()
-        self.formatter = ScalarFormatter()
-
-class AutoTicker(Ticker):
-    'best linear ticks'        
-    def __init__(self):
-        self.locator = AutoLocator()
-        self.formatter = ScalarFormatter()
-
-class LogTicker(Ticker):
-    'log ticks'    
-    def __init__(self):
-        self.locator = LogLocator()
-        self.formatter = LogFormatter()
-
-class NullTicker(Ticker):
-    'no ticks'
-    def __init__(self):
-        self.locator = NullLocator()
-        self.formatter = NullFormatter()
-
-
-

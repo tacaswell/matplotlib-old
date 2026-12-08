@@ -9,10 +9,13 @@ import mlab
 from artist import Artist
 from axis import XTick, YTick, XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, True, False
-from colors import ColormapJet, Grayscale
+from collections import RegularPolyCollection, PolyCollection
+from colors import ColormapJet, Grayscale, colorConverter
 from dates import SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
 from ticker import YearLocator, MonthLocator, WeekdayLocator, \
      DayLocator, HourLocator, MinuteLocator, DateFormatter
+from ticker import AutoLocator, LogLocator
+from ticker import ScalarFormatter, LogFormatter
 
 from image import Image
 from legend import Legend
@@ -23,7 +26,9 @@ from matplotlib import rcParams
 from patches import Rectangle, Circle, Polygon, bbox_artist
 from table import Table
 from text import Text, _process_text_args
-from transforms import Bound2D, Transform
+from transforms import Bbox, Point, Value, Affine
+from transforms import  Log, Identity
+from transforms import get_bbox_transform, unit_bbox
 from font_manager import FontProperties
 
 # build a string to constants dict for images
@@ -115,11 +120,7 @@ class _process_plot_var_args:
         firstColor = colors[0]
 
     Ncolors = len(colors)
-    def __init__(self, dpi, bbox, transx, transy, command='plot'):
-        self.dpi = dpi
-        self.bbox = bbox
-        self.transx = transx
-        self.transy = transy
+    def __init__(self, command='plot'):
         self.count = 0
         self.command = command
         
@@ -148,10 +149,8 @@ class _process_plot_var_args:
         else:
             color = self.colors[int(self.count % self.Ncolors)]
 
-        ret =  Line2D(self.dpi, self.bbox, arange(len(y)), y,
+        ret =  Line2D(arange(len(y)), y,
                       color = color,
-                      transx = self.transx,
-                      transy = self.transy,	
                       )
         self.set_lineprops(ret, **kwargs)
         self.count += 1
@@ -162,11 +161,8 @@ class _process_plot_var_args:
             assert self.command == 'plot', 'fill needs at least 2 non-string arguments'
             y, fmt = tup2
             linestyle, marker, color = _process_plot_format(fmt)
-            ret =  Line2D(self.dpi, self.bbox,
-                          xdata=arange(len(y)), ydata=y,
+            ret =  Line2D(xdata=arange(len(y)), ydata=y,
                           color=color, linestyle=linestyle, marker=marker,
-                          transx = self.transx,
-                          transy = self.transy,	
                           )
             self.set_lineprops(ret, **kwargs)
             return ret
@@ -174,44 +170,31 @@ class _process_plot_var_args:
             x,y = tup2
             #print self.count, self.Ncolors, self.count % self.Ncolors
             if self.command == 'plot':
-                ret =  Line2D(self.dpi, self.bbox, x, y,
+                ret =  Line2D(x, y,
                               color = self.colors[self.count % self.Ncolors],
-                              transx = self.transx,
-                              transy = self.transy,	
                               )
                 self.set_lineprops(ret, **kwargs)
                 self.count += 1
             elif self.command == 'fill':
-                ret = Polygon(
-                    self.dpi, self.bbox,
-                    zip(x,y),
-                    fill=True,
-                    transx = self.transx, 
-                    transy = self.transy, 
-                    )
+                ret = Polygon( zip(x,y), fill=True, )
                 self.set_patchprops(ret, **kwargs)
+
             return ret
 
     def _plot_3_args(self, tup3, **kwargs):
         if self.command == 'plot':
             x, y, fmt = tup3
             linestyle, marker, color = _process_plot_format(fmt)
-            ret = Line2D(self.dpi, self.bbox,
-                          x, y, color=color, linestyle=linestyle, marker=marker,
-                          transx = self.transx,
-                          transy = self.transy,	
-                          )
+            ret = Line2D(x, y, color=color,
+                         linestyle=linestyle, marker=marker,
+                         )
             self.set_lineprops(ret, **kwargs)
         if self.command == 'fill':
             x, y, facecolor = tup3
-            ret = Polygon(
-                self.dpi, self.bbox,
-                zip(x,y),
-                facecolor = facecolor,
-                fill=True, 
-                transx = self.transx, 
-                transy = self.transy, 
-                )
+            ret = Polygon(zip(x,y),
+                          facecolor = facecolor,
+                          fill=True, 
+                          )
             self.set_patchprops(ret, **kwargs)
         return ret
 
@@ -259,39 +242,68 @@ class Axes(Artist):
 
     """
 
-    def __init__(self, fig, position,
+    def __init__(self, fig, rect,
                  axisbg = rcParams['axes.facecolor'],
                  frameon = True):
-        bbox = Bound2D(0,0,1,1) # resize will update
-        Artist.__init__(self, fig.dpi, bbox) 
-
-        self._position = position
-        self.figure = fig
-        # these next two calls must be made immediately after both
-        # axis are built since they are tightly coupled
+        Artist.__init__(self)
+        self.set_figure(fig)
+        self._position = [Value(val) for val in rect]
         self._axisbg = axisbg
         self._frameon = frameon
-        
+    
+        l, b, w, h = self._position
 
+        xmin = fig.bbox.ll().x()
+        xmax = fig.bbox.ur().x()
+        ymin = fig.bbox.ll().y()
+        ymax = fig.bbox.ur().y()
+        figw = xmax-xmin
+        figh = ymax-ymin
+        self.left   =  l*figw
+        self.bottom =  b*figh
+        self.right  =  (l+w)*figw
+        self.top    =  (b+h)*figh
+
+        self.bbox = Bbox( Point(self.left, self.bottom),
+                          Point(self.right, self.top ),
+                          )
+        #these will be updated later as data is added
+        self.dataLim = unit_bbox()
+        self.viewLim = unit_bbox()
+
+        
+        self.transData = get_bbox_transform(self.viewLim, self.bbox)
+        self.transAxes = get_bbox_transform(unit_bbox(), self.bbox)
+
+        self._hold = rcParams['axes.hold']
         self.cla()
 
+
+
+    def has_data(self):
+        return (self._image is not None or
+                (len(self._lines) + len(self._patches) > 0)
+                )
+
+    def _set_artist_props(self, a):
+        a.set_figure(self.figure)
+        if not a.is_transform_set():
+            a.set_transform(self.transData)
 
     def cla(self):
         """
         Clear the current axes        
         """
+
+        # init these w/ some arbitrary numbers - they'll be updated as
+        # data is added to the axes
+
         self.xaxis = XAxis(self)
         self.yaxis = YAxis(self)
-        self.xaxis.build_artists()
-        self.yaxis.build_artists()
-        self.resize()  # compute bounding box
 
-        self._get_lines = _process_plot_var_args(
-            self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData)
+        self._get_lines = _process_plot_var_args()
 
-        self._get_patches_for_fill = _process_plot_var_args(
-            self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData,
-            command='fill')
+        self._get_patches_for_fill = _process_plot_var_args('fill')
 
         self._gridOn = rcParams['axes.grid']
         self._lines = []
@@ -300,74 +312,109 @@ class Axes(Artist):
         self._tables = []
         self._artists = []
         self._legend = None
+        self._collections = []  # collection.Collection instances
+
         self._image = None
         self._imExtent = None
 
         self.grid(self._gridOn)
         self._title =  Text(
-            self.dpi, 
-            self.bbox, 
             x=0.5, y=1.02, text='',
             fontproperties=FontProperties(size=rcParams['axes.titlesize']),
             verticalalignment='bottom',
             horizontalalignment='center',
-            transx = self.xaxis.transAxis,
-            transy = self.yaxis.transAxis,            
             )
-        self._title.set_clip_on(False)
+        self._title.set_transform(self.transAxes)
 
+        self._set_artist_props(self._title)
+        
         self._axesPatch = Rectangle(
-            self.dpi, self.bbox,
             xy=(0,0), width=1, height=1,
             facecolor=self._axisbg,
             edgecolor=rcParams['axes.edgecolor'],
-            transx = self.xaxis.transAxis,
-            transy = self.yaxis.transAxis,            
             )
+        self._axesPatch.set_figure(self.figure)
+        self._axesPatch.set_transform(self.transAxes)
         self._axesPatch.set_linewidth(rcParams['axes.linewidth'])
-        self._axesPatch.set_clip_on(False)
         self.axison = True
 
-
-    def _pass_func(self, *args, **kwargs):
-        pass
 
     def add_artist(self, a):
         "Add any artist to the axes"
         self._artists.append(a)
+        self._set_artist_props(a)
 
-    def add_line(self, line):
+    def add_collection(self, collection):
+        self._collections.append(collection)
+        self._set_artist_props(collection)
+        collection.set_clip_box(self.bbox)
+        
+    def update_datalim(self, xys):
+        """
+        Update the data lim bbox with seq of xy tups
+        """
+        # if no data is set currently, the bbox will ignore it's
+        # limits and set the bound to be the bounds of the xydata.
+        # Otherwise, it will compute the bounds of it's current data
+        # and the data in xydata
+
+        self.dataLim.update(xys, not self.has_data())
+
+    def add_line(self, l):
         "Add a line to the list of plot lines"
+        self._set_artist_props(l)
 
-        xdata = line.get_xdata()
-        if line.transx != self.xaxis.transData:
-            # data is not in axis data units.  We must transform it to
-            # display and then back to data to get it in data units
-            displayx = line.transx.positions(xdata)
-            xdata = self.xaxis.transData.inverse_positions(displayx)
+        
+        xdata = l.get_xdata()
+        ydata = l.get_ydata()
+        if l.get_transform() != self.transData:
+            xys = self._get_verts_in_data_coords(
+                l.get_transform(), zip(xdata, ydata))
+            self.update_datalim(xys)
+        else:
+            # the data are already using the data coord system - no
+            # transforms necessary
+            minx, maxx = min(xdata), max(xdata)
+            miny, maxy = min(ydata), max(ydata)
+            corners = ( (minx, miny), (maxx, maxy) )
 
-        ydata = line.get_ydata()
-        if line.transy != self.yaxis.transData:
-            # data is not in axis data units.  We must transform it to
-            # display and then back to data to get it in data units
-            displayy = line.transy.positions(ydata)
-            ydata = self.yaxis.transData.inverse_positions(displayy)
+            self.update_datalim(corners)
 
-            
-        self.xaxis.datalim.update(xdata)
-        self.yaxis.datalim.update(ydata)
-        self._lines.append(line)
+        l.set_clip_box(self.bbox)
+        self._lines.append(l)
 
-    def add_patch(self, patch):
+    def _get_verts_in_data_coords(self, trans, xys):
+        if trans == self.transData:
+            return xys
+        # data is not in axis data units.  We must transform it to
+        # display and then back to data to get it in data units
+        xys = trans.seq_xy_tups(xys)
+        return [ self.transData.inverse_xy_tup(xy) for xy in xys]
+        
+    def add_patch(self, p):
         "Add a line to the list of plot lines"
-        self._patches.append(patch)
+        self._set_artist_props(p)
+        xys = self._get_verts_in_data_coords(
+            p.get_transform(), p.get_verts())
+        self.update_datalim(xys)
+        p.set_clip_box(self.bbox)
+        self._patches.append(p)
 
     def add_table(self, tab):
         "Add a table instance to the list of axes tables"
+        self._set_artist_props(tab)
         self._tables.append(tab)
 
-    
 
+    def autoscale_view(self):
+
+        tup = self.xaxis.get_major_locator().autoscale()
+        vmin, vmax = tup
+        self.viewLim.intervalx().set_bounds(vmin, vmax)
+        tup = self.yaxis.get_major_locator().autoscale()
+        vmin, vmax = tup
+
+        self.viewLim.intervaly().set_bounds(vmin, vmax)
 
     def bar(self, left, height, width=0.8, bottom=0,
             color='b', yerr=None, xerr=None, capsize=3
@@ -398,7 +445,7 @@ class Axes(Artist):
         This enables you to use bar as the basis for stacked bar
         charts, or candlestick plots
         """
-
+        if not self._hold: self.cla()
         
         left = asarray(left)
         height = asarray(height)
@@ -429,14 +476,12 @@ class Axes(Artist):
         assert len(height)==N, 'bar arg height must be len(left) or scalar'
         assert len(color)==N, 'bar arg color must be len(left) or scalar'
 
-        self.xaxis.datalim.update(left)
-        self.xaxis.datalim.update(left+width)
-        self.yaxis.datalim.update(bottom)
-        self.yaxis.datalim.update(bottom+height)
+        right = left + width
+        top = bottom + height
+        self.update_datalim( zip(left, bottom) )
+        self.update_datalim( zip(right, top) )
 
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()
-
+        self.autoscale_view()
 
         args = zip(left, bottom, width, height, color)
         for l, b, w, h, c in args:            
@@ -444,14 +489,10 @@ class Axes(Artist):
                 b += h
                 h = abs(h)
             r = Rectangle(
-                self.dpi, self.bbox,
                 xy=(l, b), width=w, height=h,
                 facecolor=c,
-                transx = self.xaxis.transData, 
-                transy = self.yaxis.transData, 
                 )
-
-            self._patches.append(r)
+            self.add_patch(r)
             patches.append(r)
  
 
@@ -490,7 +531,7 @@ class Axes(Artist):
             Procedures, John Wiley & Sons (1986)
 
         """
-
+        if not self._hold: self.cla()
         cxy, freqs = mlab.cohere(x, y, NFFT, Fs, detrend, window, noverlap)
 
         self.plot(freqs, cxy)
@@ -527,7 +568,7 @@ class Axes(Artist):
             Procedures, John Wiley & Sons (1986)
 
         """
-
+        if not self._hold: self.cla()
         pxy, freqs = mlab.csd(x, y, NFFT, Fs, detrend, window, noverlap)
         pxy.shape = len(freqs),
         # pxy is complex
@@ -536,7 +577,7 @@ class Axes(Artist):
         self.set_xlabel('Frequency')
         self.set_ylabel('Cross Spectrum Magnitude (dB)')
         self.grid(True)
-        vmin, vmax = self.yaxis.viewlim.bounds()
+        vmin, vmax = self.viewLim.intervaly().get_bounds()
 
         intv = vmax-vmin
         step = 10*int(log10(intv))
@@ -546,30 +587,30 @@ class Axes(Artist):
 
         return pxy, freqs
 
-        
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer, *args, **kwargs):
         "Draw everything (plot lines, axes, labels)"
 
-        if not ( self.xaxis.viewlim.defined() and
-                 self.yaxis.viewlim.defined() ):
-            self.update_viewlim()
+        self.transData.freeze()  # eval the lazy objects
+        self.transAxes.freeze()  # eval the lazy objects
 
         if self.axison:
             if self._frameon: self._axesPatch.draw(renderer)
 
+        if self._image is not None:
+            self._image.draw(renderer)
+
         if self.axison:
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
-
-
-        if self._image is not None:
-            self._image.draw(renderer)
 
         for p in self._patches:
             p.draw(renderer)
 
         for line in self._lines:
             line.draw(renderer)
+
+        for c in self._collections:
+            c.draw(renderer)
 
         for t in self._text:
             t.draw(renderer)
@@ -586,6 +627,10 @@ class Axes(Artist):
 
         for table in self._tables:
             table.draw(renderer)
+
+        self.transData.thaw()  # release the lazy objects
+        self.transAxes.thaw()  # release the lazy objects
+
 
 
     def errorbar(self, x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
@@ -611,7 +656,7 @@ class Axes(Artist):
 
         capsize is the size of the error bar caps in points
         """
-
+        if not self._hold: self.cla()
         # make sure all the args are iterable arrays
         if not iterable(x): x = asarray([x])
         else: x = asarray(x)
@@ -636,29 +681,25 @@ class Axes(Artist):
 
         
         def get_ybar_cap(x, y):
-            xtrans = self.xaxis.get_pts_transform(
-                x, self.xaxis.transData)
-            line = Line2D( self.dpi, self.bbox,
-                           xdata=(-capsize, capsize), ydata=(y, y),
-                           color='k',
-                           transx = xtrans,
-                           transy = self.yaxis.transData,
-                           )
-            line.set_data_clipping(False)
-            return line
+            l = Line2D( xdata=(x, x), ydata=(y, y),
+                        color='k',
+                        marker='_',
+                        markersize=capsize,
+                        )
+            self._set_artist_props(l)
+            l.set_data_clipping(False)
+            return l
 
         def get_xbar_cap(x, y):
-            ytrans = self.yaxis.get_pts_transform(
-                y, self.yaxis.transData)
+            l = Line2D( xdata=(x, x), ydata=(y, y),
+                        color='k',
+                        marker='|',
+                        markersize=capsize,
+                        )
+            self._set_artist_props(l)
+            l.set_data_clipping(False)
+            return l
 
-            line = Line2D( self.dpi, self.bbox,
-                           xdata=(x,x), ydata=(-capsize, capsize),
-                           color='k',
-                           transx = self.xaxis.transData,
-                           transy = ytrans,
-                           )
-            line.set_data_clipping(False)
-            return line
 
         # horizontal errorbars
         if xerr is not None:
@@ -703,10 +744,8 @@ class Axes(Artist):
                 self.add_line(l1)
                 self.add_line(l2)
                 l.extend( (l1,l2) )
-        #print 'before xaxis', self.xaxis.datalim
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()        
-        #print 'after xaxis', self.xaxis.datalim
+
+        self.autoscale_view()
         return (l0, l)
 
 
@@ -724,17 +763,13 @@ class Axes(Artist):
           a.fill(x1, y1, 'g', x2, y2, 'r')  
 
         Returns a list of patches that were added.
-
-
         """
+        if not self._hold: self.cla()
         patches = []
         for poly in self._get_patches_for_fill(*args, **kwargs):
             self.add_patch( poly )
-            self.xaxis.datalim.update(poly.get_xlim())
-            self.yaxis.datalim.update(poly.get_ylim())
             patches.append( poly )
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()
+        self.autoscale_view()
         return patches
     
     def get_axis_bgcolor(self):
@@ -772,7 +807,7 @@ class Axes(Artist):
 
     def get_xlim(self):
         "Get the x axis range [xmin, xmax]"
-        return self.xaxis.viewlim.bounds()
+        return self.viewLim.intervalx().get_bounds()
 
 
     def get_xticklabels(self):
@@ -794,7 +829,7 @@ class Axes(Artist):
 
     def get_ylim(self):
         "Get the y axis range [ymin, ymax]"
-        return self.yaxis.viewlim.bounds()
+        return self.viewLim.intervalx().get_bounds()
 
     def get_ygridlines(self):
         "Get the y grid lines as a list of Line2D instances"
@@ -817,7 +852,7 @@ class Axes(Artist):
         self.xaxis.grid(b)
         self.yaxis.grid(b)
 
-    def hist(self, x, bins=10, normed=0):
+    def hist(self, x, bins=10, normed=0, bottom=0):
         """
         Compute the histogram of x.  bins is either an integer number of
         bins or a sequence giving the bins.  x are the data to be binned.
@@ -833,31 +868,42 @@ class Axes(Artist):
         n/(len(x)*dbin)
 
         """
+        if not self._hold: self.cla()
         n,bins = mlab.hist(x, bins, normed)
         width = 0.9*(bins[1]-bins[0])
-        patches = self.bar(bins, n, width=width)
+        patches = self.bar(bins, n, width=width, bottom=bottom)
         return n, bins, patches
 
+    def hold(self, b=None):
+        """
+        Set the hold state.  If hold is None (default), toggle the
+        hold state.  Else set the hold state to boolean value b.
+
+        Eg
+        hold()      # toggle hold
+        hold(True)  # hold is on
+        hold(False) # hold is off
+        """
+        if b is None: self._hold = not self._hold
+        else: self._hold = b
 
     def set_frame_on(self, b):
         """
         Set whether the axes rectangle patch is drawn with boolean b
         """
         self._frameon = b
+
     def set_image_extent(self, xmin, xmax, ymin, ymax):
         """
-        Set the dat units of the image.  This is useful if you want to
+        Set the data units of the image.  This is useful if you want to
         plot other things over the image, eg, lines or scatter
         """
         self._imExtent = xmin, xmax, ymin, ymax
         if self._image is not None:
             self._image.set_data_extent(*self._imExtent)
 
-
-        self.xaxis.datalim.set_bounds(xmin, xmax)
-        self.yaxis.datalim.set_bounds(ymin, ymax)
-        self.xaxis.viewlim.set_bounds(xmin, xmax)
-        self.yaxis.viewlim.set_bounds(ymin, ymax)
+        self.viewLim.intervalx().set_bounds(xmin, xmax)
+        self.viewLim.intervaly().set_bounds(ymin, ymax)
         #self.set_axis_off()
 
         
@@ -877,7 +923,8 @@ class Axes(Artist):
         the 0,0 index is the upper left of the image and the -1,-1
         index is the lower right
         """
-
+        if not self._hold: self.cla()
+        
         if (cmap is None or cmap.color == "gray") and len(X.shape) == 2:
             is_grayscale = 1
         else:
@@ -886,7 +933,7 @@ class Axes(Artist):
         if cmap is not None:
             X = cmap.array_as_rgb(X)
 
-        im = Image(self.dpi, self.bbox, self.xaxis.viewlim, self.yaxis.viewlim)
+        im = Image(self.viewLim, self.dataLim, self.bbox)
         im.fromarray(X)
         im._im.is_grayscale = is_grayscale
         self._image = im
@@ -901,8 +948,7 @@ class Axes(Artist):
         return im
         
     def in_axes(self, xwin, ywin):
-        return self.bbox.x.in_interval(xwin) and \
-               self.bbox.y.in_interval(ywin)
+        return self.bbox.contains(xwin, ywin)
 
     def hlines(self, y, xmin, xmax, fmt='k-'):
         """
@@ -933,11 +979,8 @@ class Axes(Artist):
         lines = []
         for (thisY, thisMin, thisMax) in zip(y,xmin,xmax):            
             line = Line2D(
-                self.dpi, self.bbox,
                 [thisMin, thisMax], [thisY, thisY],
                 color=color, linestyle=linestyle, marker=marker,
-                transx = self.xaxis.transData, 
-                transy = self.yaxis.transData,
                 )
             self.add_line( line )
             lines.append(line)
@@ -1002,14 +1045,16 @@ class Axes(Artist):
 
         """
 
-        loc = 1
+        loc = kwargs.get('loc', 1)
         if len(args)==0:
             labels = [line.get_label() for line in self._lines]
             lines = self._lines
+
         elif len(args)==1:
             # LABELS
             labels = args[0]
             lines = [line for line, label in zip(self._lines, labels)]
+
         elif len(args)==2:
             if is_string_like(args[1]) or isinstance(args[1], int):
                 # LABELS, LOC
@@ -1018,6 +1063,7 @@ class Axes(Artist):
             else:
                 # LINES, LABELS
                 lines, labels = args
+
         elif len(args)==3:
             # LINES, LABELS, LOC
             lines, labels, loc = args
@@ -1025,7 +1071,7 @@ class Axes(Artist):
             raise RuntimeError('Invalid arguments to legend')
 
         lines = flatten(lines)
-        self._legend = Legend(self.dpi, self.bbox, lines, labels, loc)
+        self._legend = Legend(self, lines, labels, loc)
         return self._legend
 
     def loglog(self, *args, **kwargs):
@@ -1034,7 +1080,7 @@ class Axes(Artist):
         to semilog x are the same as the args to plot.  See help plot for
         more info
         """
-
+        if not self._hold: self.cla()
         self.set_xscale('log')
         self.set_yscale('log')
         l = self.plot(*args, **kwargs)
@@ -1044,7 +1090,7 @@ class Axes(Artist):
     def panx(self, numsteps):
         "Pan the x axis numsteps (plus pan right, minus pan left)"
         self.xaxis.pan(numsteps)
-        xmin, xmax = self.xaxis.viewlim.bounds()
+        xmin, xmax = self.viewLim.intervalx().get_bounds()
         for line in self._lines:
             line.set_xclip(xmin, xmax)
 
@@ -1096,8 +1142,109 @@ class Axes(Artist):
         will make the x and y axes in the plot agree with the numrows
         and numcols of Z
         """
+        if not self._hold: self.cla()
+
+        shading = kwargs.get('shading', 'faceted')
+
+        if len(args)==1:
+            C = args[0]
+            numRows, numCols = C.shape
+            #X, Y = meshgrid(range(numRows), range(numCols) )
+            X, Y = meshgrid(arange(numCols), arange(numRows) )
+        elif len(args)==3:
+            X, Y, C = args
+        else:
+            raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
+        
+
+        
+        Nx, Ny = X.shape
+        
+
+        cmap = kwargs.get('cmap', ColormapJet(256))
+        cmin = MLab.min(MLab.min(C))
+        cmax = MLab.max(MLab.max(C))
+
+        patches = []
+
+        verts =  [ ( (X[i,j], Y[i,j]),     (X[i,j], Y[i+1,j]),
+                     (X[i,j+1], Y[i+1,j]), (X[i,j+1], Y[i,j]))
+                   for i in range(Nx-1)   for j in range(Ny-1)]
+        
+        facecolors = [cmap.get_color_alpha(C[i,j], cmin, cmax, alpha=1) for i in range(Nx-1)  for j in range(Ny-1)]
+
+        if shading == 'faceted':
+            edgecolors =  (0,0,0,1), 
+        else:
+            edgecolors = facecolors
 
 
+        collection = PolyCollection(
+            verts,
+            facecolors   = facecolors,
+            edgecolors   = edgecolors,
+            antialiaseds = (0,),
+            linewidths   = (0.25,),
+            )
+
+        self.add_collection(collection)
+        self.grid(0)
+
+        minx = MLab.min(MLab.min(X))
+        maxx = MLab.max(MLab.max(X))
+        miny = MLab.min(MLab.min(Y))
+        maxy = MLab.max(MLab.max(Y))
+
+        corners = (minx, miny), (maxx, maxy) 
+        self.update_datalim( corners)
+        self.autoscale_view()
+        return collection
+
+    def pcolor_classic(self, *args, **kwargs):
+        """
+        pcolor(C) - make a pseudocolor plot of matrix C
+
+        pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+
+        pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
+        matrix C using rectangle patches using a custom colormap derived
+        from matplotlib.colors.Colormap.  You must pass this as a kwarg.
+
+        Shading:
+
+          The optional keyword arg shading ('flat' or 'faceted') will
+          determine whether a black grid is drawn around each pcolor
+          square.  Default 'faceteted'
+             e.g.,   
+             pcolor(C, shading='flat')  
+             pcolor(X, Y, C, shading='faceted')
+
+        returns a list of patch objects
+
+        Note, the behavior of meshgrid in matlab is a bit
+        counterintuitive for x and y arrays.  For example,
+
+          x = arange(7)
+          y = arange(5)
+          X, Y = meshgrid(x,y)
+
+          Z = rand( len(x), len(y))
+          pcolor(X, Y, Z)
+
+        will fail in matlab and matplotlib.  You will probably be
+        happy with
+
+         pcolor(X, Y, transpose(Z))
+
+        Likewise, for nonsquare Z,
+
+         pcolor(transpose(Z))
+
+        will make the x and y axes in the plot agree with the numrows
+        and numcols of Z
+        """
+
+        if not self._hold: self.cla()
         shading = kwargs.get('shading', 'faceted')
 
         if len(args)==1:
@@ -1129,10 +1276,7 @@ class Axes(Artist):
                 width = X[i,j+1]-left
                 height = Y[i+1,j]-bottom
                 rect = Rectangle(
-                    self.dpi, self.bbox,
                     (left, bottom), width, height,
-                    transx = self.xaxis.transData,
-                    transy = self.yaxis.transData,
                     )
                 rect.set_facecolor(color)
                 if shading == 'faceted':
@@ -1141,6 +1285,8 @@ class Axes(Artist):
                 else:
                     rect.set_edgecolor(color)
                 self._patches.append(rect)
+                rect.set_figure(self.figure)
+                rect.set_transform(self.transData)
                 patches.append(rect)
         self.grid(0)
 
@@ -1148,10 +1294,10 @@ class Axes(Artist):
         maxx = MLab.max(MLab.max(X))
         miny = MLab.min(MLab.min(Y))
         maxy = MLab.max(MLab.max(Y))
-        self.xaxis.datalim.update((minx, maxx))
-        self.yaxis.datalim.update((miny, maxy))
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()
+
+        corners = (minx, miny), (maxx, maxy) 
+        self.update_datalim( corners)
+        self.autoscale_view()
         return patches
 
 
@@ -1172,13 +1318,13 @@ class Axes(Artist):
 
         Returns a list of lines that were added
         """
-
+        if not self._hold: self.cla()
         lines = []
         for line in self._get_lines(*args, **kwargs):
             self.add_line(line)
             lines.append(line)
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()
+
+        self.autoscale_view()
         return lines
 
     def plot_date(self, d, y, converter, fmt='bo', **kwargs):
@@ -1191,6 +1337,8 @@ class Axes(Artist):
         format string.  kwargs are passed on to plot.  See plot for more
         information.
         """
+
+        if not self._hold: self.cla()
         e = array([converter.epoch(thisd) for thisd in d])
         assert(len(e))
         self.plot(e, y, fmt, **kwargs)
@@ -1259,6 +1407,7 @@ class Axes(Artist):
             Procedures, John Wiley & Sons (1986)
 
         """
+        if not self._hold: self.cla()
         pxx, freqs = mlab.psd(x, NFFT, Fs, detrend, window, noverlap)
         pxx.shape = len(freqs),
 
@@ -1266,7 +1415,7 @@ class Axes(Artist):
         self.set_xlabel('Frequency')
         self.set_ylabel('Power Spectrum Magnitude (dB)')
         self.grid(True)
-        vmin, vmax = self.yaxis.viewlim.bounds()
+        vmin, vmax = self.viewLim.intervaly().get_bounds()
         intv = vmax-vmin
         step = 10*int(log10(intv))
         ticks = arange(math.floor(vmin), math.ceil(vmax)+1, step)
@@ -1278,23 +1427,40 @@ class Axes(Artist):
         """
         Return the axes position 
         """
-        return self._position
+        return [val.get() for val in self._position]
 
     def set_position(self, pos):
         """
         Set the axes position with pos = left, bottom, width, height
         in relative 0,1 coords
         """
-        self._position = pos
-        self.resize()
+        for num,val in zip(pos, self._position):
+            val.set(num)
+
+    def stem(self, x, y, linefmt='b-', markerfmt='bo', basefmt='r-'):
+        """
+
+        A stem plot plots vertical lines (using linefmt) at each x
+        location from the baseline to y, and places a marker there using
+        markerfmt.  A horizontal line at 0 is is plotted using basefmt
+
+        return value is markerline, stemlines, baseline
+
+        See
+        http://www.mathworks.com/access/helpdesk/help/techdoc/ref/stem.html
+        for details and examples/stem_plot.py for a demo.
+        """
+        if not self._hold: self.cla()
+        markerline, = self.plot(x, y, markerfmt)
+
+        stemlines = []
+        for thisx, thisy in zip(x, y):
+            l, = self.plot([thisx,thisx], [0, thisy], linefmt)
+            stemlines.append(l)
+
+        baseline, = self.plot([min(x), max(x)], [0,0], basefmt)
+        return markerline, stemlines, baseline
         
-    def resize(self):
-        l,b,w,h = self.figure.bbox.get_bounds()
-        l = l + self._position[0]*w
-        b = b + self._position[1]*h
-        w *= self._position[2]
-        h *= self._position[3]
-        self.bbox.set_bounds(l,b,w,h)
         
     def set_axis_off(self):
         self.axison = False
@@ -1302,7 +1468,93 @@ class Axes(Artist):
     def set_axis_on(self):
         self.axison = True
 
-    def scatter(self, x, y, s=None, c='b'):
+    def scatter(self, x, y, s=3, c='b',
+                marker = 'o',
+                cmap=ColormapJet(),
+                alpha=1.0):
+        """
+        Make a scatter plot of x versus y.  s is a size in points^2 a
+        scalar or an array of the same length as x or y.  c is a color
+        and can be a single color format string or an length(x) array
+        of intensities which will be mapped by the
+        matplotlib.colors.colormap instance cmap
+
+        The marker can be one of
+        
+            's' : square
+            'o' : circle
+            '^' : triangle up
+            '>' : triangle right
+            'v' : triangle down
+            '<' : triangle left
+            'd' : diamond
+            'p' : pentagram
+            'h' : hexagon
+            '8' : octogon
+
+        s is a size argument in points squared.
+        """
+        if not self._hold: self.cla()
+
+        syms =  { # a dict from symbol to (numsides, angle)           
+            's' : (4, math.pi/4.0),  # square
+            'o' : (20, 0),           # circle
+            '^' : (3,0),             # triangle up
+            '>' : (3,math.pi/2.0),   # triangle right
+            'v' : (3,math.pi),       # triangle down
+            '<' : (3,3*math.pi/2.0), # triangle left
+            'd' : (4,0),             # diamond
+            'p' : (5,0),             # pentagram
+            'h' : (6,0),             # hexagon
+            '8' : (8,0),             # octogon
+            }
+
+        if not syms.has_key(marker):
+            raise ValueError('Unknown marker symbol to scatter')
+
+
+        numsides, rotation = syms[marker]
+        if iterable(c) and len(c)==len(x):            
+            rgbs = cmap.get_colors(c)
+            colors = [ (r,g,b,alpha) for r,g,b in rgbs ]
+        else:
+            colors = ( colorConverter.to_rgba(c, alpha), )
+
+        if not iterable(s):
+            scales = (s,)
+        else:
+            scales = s
+
+        collection = RegularPolyCollection(
+            self.figure.dpi,
+            numsides, rotation, scales,
+            facecolors = colors,
+            offsets = zip(x,y),
+            transOffset = self.transData,             
+            )
+
+        self.add_collection(collection)
+
+        minx = min(x)
+        maxx = max(x)
+        miny = min(y)
+        maxy = max(y)
+
+        w = maxx-minx
+        h = maxy-miny
+
+        # the pad is a little hack to deal with the fact that we don't
+        # want to transform all the symbols whose scales are in points
+        # to data coords to get the exact bounding box for efficiency
+        # reasons.  It can be done right if this is deemed important
+        padx, pady = 0.05*w, 0.05*h
+        corners = (minx-padx, miny-pady), (maxx+padx, maxy+pady) 
+        self.update_datalim( corners)
+        self.autoscale_view()
+        return collection
+
+
+    def scatter_classic(self, x, y, s=None, c='b'):
         """
         Make a scatter plot of x versus y.  s is a size (in data
         coords) and can be either a scalar or an array of the same
@@ -1312,7 +1564,7 @@ class Axes(Artist):
 
         If size is None a default size will be used
         """
-
+        if not self._hold: self.cla()
         if is_string_like(c):
             c = [c]*len(x)
         elif not iterable(c):
@@ -1333,18 +1585,14 @@ class Axes(Artist):
 
         patches = []
         for thisX, thisY, thisS, thisC in zip(x,y,s,c):
-            circ = Circle( self.dpi, self.bbox, (thisX, thisY),
+            #print thisX, thisY, thisS, thisC
+            circ = Circle( (thisX, thisY),
                            radius=thisS,
-                           transx = self.xaxis.transData,
-                           transy = self.yaxis.transData,
                            )
             circ.set_facecolor(thisC)
-            self._patches.append(circ)
+            self.add_patch(circ)
             patches.append(circ)
-        self.xaxis.datalim.update(x)
-        self.yaxis.datalim.update(y)
-        self.xaxis.autoscale_view()
-        self.yaxis.autoscale_view()
+        self.autoscale_view()
         return patches
 
     def semilogx(self, *args, **kwargs):
@@ -1410,16 +1658,20 @@ class Axes(Artist):
 
     def set_xlim(self, v):
         "Set the limits for the xaxis; v = [xmin, xmax]"
+        self.viewLim.intervalx().set_bounds(*v)
 
-        xmin, xmax = v
-
-        self.xaxis.viewlim.set_bounds(xmin, xmax)
-        self.xaxis.viewlimset = True
-        for line in self._lines:
-            line.set_xclip(xmin, xmax)
-        
     def set_xscale(self, value):
-        self.xaxis.set_scale(value)
+        assert(value.lower() in ('log', 'linear', ))
+        self._xscale = value
+        if value == 'log':
+            self.xaxis.set_major_locator(LogLocator())
+            self.xaxis.set_major_formatter(LogFormatter())
+            self.transData.set_funcx( Log() )
+        elif value == 'linear':
+            self.xaxis.set_major_locator(AutoLocator())
+            self.xaxis.set_major_formatter(ScalarFormatter())
+            self.transData.set_funcx( Identity() )
+        
 
     def set_xticklabels(self, labels, fontdict=None, **kwargs):
         """
@@ -1455,14 +1707,22 @@ class Axes(Artist):
         return label
 
     def set_ylim(self, v):
-        "Set the limits for the xaxis; v = [ymin, ymax]"
-        ymin, ymax = v
-        self.yaxis.viewlim.set_bounds(ymin, ymax)
-        self.yaxis.viewlimset = True
+        "Set the limits for the xaxis; v = [ymin, ymax]"    
+        self.viewLim.intervaly().set_bounds(*v)
         
     def set_yscale(self, value):
-        self.yaxis.set_scale(value)
+        assert(value.lower() in ('log', 'linear', ))
+        self._yscale = value
+        if value == 'log':
+            self.yaxis.set_major_locator(LogLocator())
+            self.yaxis.set_major_formatter(LogFormatter())
+            self.transData.set_funcy(Log())
+        elif value == 'linear':
+            self.yaxis.set_major_locator(AutoLocator())
+            self.yaxis.set_major_formatter(ScalarFormatter())
+            self.transData.set_funcy(Identity())
 
+            
 
     def set_yticklabels(self, labels, fontdict=None, **kwargs):
         """
@@ -1494,6 +1754,7 @@ class Axes(Artist):
         Pxx is a len(times) x len(freqs) array of power
         im is a matplotlib image
         """
+        if not self._hold: self.cla()
         Pxx, freqs, bins = mlab.specgram(x, NFFT, Fs, detrend,
              window, noverlap)
 
@@ -1631,10 +1892,9 @@ class Axes(Artist):
             'horizontalalignment' : 'left'
             'rotation'            : 'horizontal',
             'verticalalignment'   : 'bottom',
-            'transx'              : self.xaxis.transData,
-            'transy'              : self.yaxis.transData,            
+            'transform'           : self.transData,
 
-        transx and transy specify that text is in data coords,
+        the default transform specifies that text is in data coords,
         alternatively, you can specify text in axis coords (0,0 lower
         left and 1,1 upper right).  The example below places text in
         the center of the axes
@@ -1643,8 +1903,7 @@ class Axes(Artist):
         text(0.5, 0.5,'matplotlib', 
              horizontalalignment='center',
              verticalalignment='center',
-             transx = ax.xaxis.transAxis,
-             transy = ax.yaxis.transAxis,
+             transform = ax.transAxes,
         )
                 
 
@@ -1653,34 +1912,20 @@ class Axes(Artist):
             'fontproperties': FontProperties(),
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left',
-            'transx' : self.xaxis.transData,
-            'transy' : self.yaxis.transData,            
+            #'verticalalignment' : 'top',            
+            #'fontsize' : 'small',
+            'transform' : self.transData,
             }
 
         override = _process_text_args(override, fontdict, **kwargs)
         t = Text(
-            dpi=self.dpi,
-            bbox = self.bbox,
             x=x, y=y, text=text,
             )
+        self._set_artist_props(t)
         t.update_properties(override)
-
         self._text.append(t)
         return t
     
-    def update_viewlim(self):
-        'Update the view limits with all the data in self'
-
-        for line in self._lines:
-            xdata = line.get_xdata()
-            self.xaxis.viewlim.update(xdata)
-            ydata = line.get_ydata()
-            self.yaxis.viewlim.update(ydata)
-
-        for p in self._patches:
-            l,b,w,h = p.get_data_extent().get_bounds()
-            self.xaxis.viewlim.update( (l, l+w) )
-            self.yaxis.viewlim.update( (b, b+h) )
 
 
     def vlines(self, x, ymin, ymax, color='k'):
@@ -1713,10 +1958,7 @@ class Axes(Artist):
         lines = []
         for thisX, thisY in zip(x,Y):
             line = Line2D(
-                self.dpi, self.bbox,
                 [thisX, thisX], thisY, color=color, linestyle='-',
-                transx = self.xaxis.transData,
-                transy = self.yaxis.transData,
                 )
             self.add_line(line)
             lines.append(line)
@@ -1728,7 +1970,7 @@ class Axes(Artist):
         Zoom in on the x xaxis numsteps (plus for zoom in, minus for zoom out)
         """
         self.xaxis.zoom(numsteps)
-        xmin, xmax = self.xaxis.viewlim.bounds()
+        xmin, xmax = self.viewLim.intervalx().get_bounds()
         for line in self._lines:
             line.set_xclip(xmin, xmax)
 

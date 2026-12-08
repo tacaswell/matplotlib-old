@@ -101,19 +101,27 @@ text.color          : k       # black
 ### AXES
 # default face and edge color, default tick sizes,
 # default fontsizes for ticklabels, and so on
+axes.hold           : True    # whether to clear the axes by default on
 axes.facecolor      : w       # background color; white
 axes.edgecolor      : k       # edge color; black
-axes.linewidth      : 0.5     # edge linewidth
+axes.linewidth      : 1.0     # edge linewidth
 axes.grid           : False   # display grid or not
 axes.titlesize      : 14      # fontsize of the axes title
 axes.labelsize      : 12      # fontsize of the x any y labels
 axes.labelcolor     : k       # black 
 
 ### TICKS
-tick.major.size     : 5      # major tick size in points
-tick.minor.size     : 3      # minor tick size in points
+tick.major.size     : 4      # major tick size in points
+tick.minor.size     : 2      # minor tick size in points
+tick.major.pad      : 4       # distance to major tick label in points
+tick.minor.pad      : 4       # distance to the minor tick label in points
 tick.color          : k      # color of the tick labels 
 tick.labelsize      : 10     # fontsize of the tick labels
+
+### Grids
+grid.color       :   k       # grid color
+grid.linestyle   :   :       # dotted
+grid.linewidth   :   0.5     # in points            
 
 ### FIGURE
 figure.figsize   : 8, 6    # figure size in inches

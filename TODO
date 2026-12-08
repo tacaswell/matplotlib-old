@@ -280,7 +280,7 @@
 
 -- rotated mathtext
 
--- fix mathtext sub and super layout
+-- DONE fix mathtext sub and super layout
 
 -- DONE get a sf request to remove fonttools and ttfquery
 
@@ -290,17 +290,17 @@
 
 -- DONE support fontdicts, with deprecation as necessary
 
--- move text layout to front end and support newlines with rotation.
+-- DONE move text layout to front end and support newlines with rotation.
 
--- aligment test of backend_ps and table_demo on all backends
+-- DONE aligment test of backend_ps and table_demo on all backends
 
 -- fix the sqrt mathtext bug revealed by Flavio's example
 
 -- fix the parser for sqrt,
 
--- fix the parser for over/under subscripts
+-- DONE fix the parser for over/under subscripts
 
--- add \/ for TeX
+-- DONE add \/ for TeX
 
 -- fix kerning for TeX
 
@@ -310,7 +310,7 @@
 
 -- DONE ps backend fails alignment test
 
--- ps backend is slow!  Almost all of this is eaten by parsing afm
+-- DONE ps backend is slow!  Almost all of this is eaten by parsing afm
    files
 
 -- decreasing log axes needs fix
@@ -319,22 +319,77 @@
 
 -- Check for empty quote data returns
 
--- toolbar not showing up in wx os x
+-- DONE toolbar not showing up in wx os x
 
 -- fromstring examples need byte order in darwin
 
--- PS not centering properly
+-- DONE PS not centering properly
 
 -- DONE gary's win crash
 
 -- get a standard way to show windows w/o entering mainloop
 
--- wx tooltips
+-- DONE wx tooltips
 
--- close wx return to interpreter
+-- DONE close wx return to interpreter
 
 -- allow sharing of locators
 
 -- check out epydoc
 
 -- fix color on errorbar lines
+
+-- savefig to file handle.
+
+-- add agg and and image generic tostring methods
+
+-- DONE expose line set dashes
+
+-- DONE fix vertical layout in PS
+
+-- DONE y clipping broken
+
+-- DONE fix data lim problem with image; see image_demo2
+
+-- DONE handle space in roman/font text
+
+-- DONE scatter demos whacked
+
+-- DONE fix small artist bboxing problems
+
+-- DONE fix backend image area problem for vert text in GTK - related to
+   ascender I think - same problem as above
+
+-- Tim's log y on hist.
+
+-- DONE test numarray with default draw collections
+
+-- DONE clipping for collections
+
+-- DONE Todd's nx stuff
+
+-- DONE fix object picker and eeg demo
+
+-- DONE axes bg color
+
+-- check paint vs gd/agg tick locations
+
+-- DONE PS text vert centering off
+
+-- DONE - pcolor edge color
+
+-- DONE fix log bar - worked on OSX?
+
+-- convert rank 1 arrays as per Flaviu's post
+
+-- email tim log bar code after release
+
+-- fix + 2 hack in width, height of ft2font and backend_agg and GTK
+
+-- DONE check mathtext in GTK
+
+-- DONE axes frame dim
+
+-- DONE image data scaling
+
+-- y tick outside frame?

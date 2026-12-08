@@ -113,7 +113,10 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-version = '0.53.1'
+__version__  = '0.54'
+__revision__ = '$Revision: 1.48 $'
+__date__     = '$Date: 2004/05/19 19:55:22 $'
+
 import sys, os
 import distutils.sysconfig
 
@@ -174,8 +177,8 @@ def validate_path_exists(s):
 def validate_bool(b):
     'Convert b to a boolean or raise'
     bl = b.lower()
-    if bl in ('f', 'no', 'false', 0): return False
-    elif bl in ('t', 'yes', 'true', 1): return True
+    if bl in ('f', 'no', 'false', '0', 0): return False
+    elif bl in ('t', 'yes', 'true', '1', 1): return True
     else:
         raise ValueError('Could not convert "%s" to boolean' % b)
 
@@ -187,7 +190,6 @@ def validate_float(s):
         
 def validate_numerix(s):
     'return "Numeric" or "Numarray" or raise'
-    if s is None: return None
     sl = s.lower()
     if sl=='numeric': return 'Numeric'
     elif sl=='numarray': return 'numarray'
@@ -239,10 +241,19 @@ def validate_comma_sep_str(s):
         raise ValueError('Could not convert all entries to strings')
 
 def validate_orientation(s):
-    if s in ['landscape', 'portrait']:
+    if s.lower() in ['landscape', 'portrait']:
         return True
     else:
         raise ValueError('orientation must be one of: portrait, landscape')
+
+def validate_fontsize(s):
+    if s.lower() in ['xx-small', 'x-small', 'small', 'medium', 'large', 'x-large',
+             'xx-large', 'smaller', 'larger']:
+        return s.lower()
+    try:
+        return float(s)
+    except ValueError:
+        raise ValueError('not a valid font size')
 
 
 # a map from key -> value, converter
@@ -266,7 +277,7 @@ defaultParams = {
     'font.variant'      : ['normal', str],           #
     'font.stretch'      : ['normal', str],           # 
     'font.weight'       : ['normal', str],           #
-    'font.size'         : ['medium', str],           #
+    'font.size'         : ['medium', validate_fontsize], #
     'font.serif'        : ['serif', validate_comma_sep_str],
     'font.sans-serif'   : ['sans-serif', validate_comma_sep_str],
     'font.cursive'      : ['cursive', validate_comma_sep_str],
@@ -279,22 +290,29 @@ defaultParams = {
     'text.fontangle'    : ['normal', str],
     'text.fontvariant'  : ['normal', str],
     'text.fontweight'   : ['normal', str],
-    'text.fontsize'     : ['medium', str],
+    'text.fontsize'     : ['medium', validate_fontsize],
 
     # axes props
+    'axes.hold'         : [True, validate_bool],    # background color; white    
     'axes.facecolor'    : ['w', validate_color],    # background color; white
     'axes.edgecolor'    : ['k', validate_color],    # edge color; black
     'axes.linewidth'    : [1.0, validate_float],    # edge linewidth
-    'axes.titlesize'    : [14, validate_float],     # fontsize of the axes title
-    'axes.grid'         : [False,   validate_bool], # display grid or not
-    'axes.labelsize'    : [12, validate_float],     # fontsize of the x any y labels
-    'axes.labelcolor'   : ['k', validate_color],   # color of axis label
+    'axes.titlesize'    : ['large', validate_fontsize], # fontsize of the axes title
+    'axes.grid'         : [False, validate_bool],   # display grid or not
+    'axes.labelsize'    : ['medium', validate_fontsize], # fontsize of the x any y labels
+    'axes.labelcolor'   : ['k', validate_color],    # color of axis label
 
     # tick properties
-    'tick.major.size'         : [5, validate_float],    # major tick size in points
-    'tick.minor.size'         : [2, validate_float],    # minor tick size in points    
-    'tick.color'        : ['k', validate_color],  # color of the tick labels 
-    'tick.labelsize'    : [10, validate_float],   # fontsize of the tick labels
+    'tick.major.size'   : [5, validate_float],      # major tick size in points
+    'tick.minor.size'   : [2, validate_float],      # minor tick size in points    
+    'tick.major.pad'   : [3, validate_float],      # distance to label in points
+    'tick.minor.pad'   : [3, validate_float],      # distance to label in points
+    'tick.color'        : ['k', validate_color],    # color of the tick labels 
+    'tick.labelsize'    : ['small', validate_fontsize], # fontsize of the tick labels
+
+    'grid.color'       :   ['k', validate_color],       # grid color
+    'grid.linestyle'   :   [':', str],       # dotted
+    'grid.linewidth'   :   ['0.5', validate_float],     # in points            
 
     # figure props
     # figure size in inches: width by height

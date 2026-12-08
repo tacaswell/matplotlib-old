@@ -27,8 +27,8 @@ from artist import Artist
 from patches import Rectangle
 from cbook import enumerate, True, False, is_string_like, flatten
 from text import Text
-from transforms import Bound1D, Transform, bound2d_all, \
-     transform_bound2d, inverse_transform_bound2d
+from transforms import Bbox, inverse_transform_bbox, bbox_all, unit_bbox, \
+     get_bbox_transform
 
 
 
@@ -40,34 +40,34 @@ class Cell(Rectangle):
     """
     PAD = 0.1  # padding between text and rectangle
 
-    def __init__(self, dpi, bbox, xy, width, height,
+    def __init__(self, xy, width, height,
                  edgecolor='k', facecolor='w',                
                  fill=True,
                  text='',
                  loc=None,
-                 transx=Transform(),
-                 transy=Transform(),
-                 transw=None,
-                 transh=None,
                  ):
 
         # Call base
-        Rectangle.__init__(self, dpi, bbox, xy, width=width, height=height,
+        Rectangle.__init__(self, xy, width=width, height=height,
                  edgecolor=edgecolor, facecolor=facecolor,                
-                 transx=transx,
-                 transy=transy,
-                 transw=transw,
-                 transh=transh,
                  )
         self.set_clip_on(False)
         
         # Create text object
         if loc is None: loc = 'right'
         self._loc = loc
-        self._text = Text(dpi, bbox, x=xy[0], y=xy[1], text=text)
+        self._text = Text(x=xy[0], y=xy[1], text=text)
         self._text.set_clip_on(False)
 
 
+    def set_transform(self, trans):
+        Rectangle.set_transform(self, trans)
+        # the text does not get the transform!
+        
+    def set_figure(self, fig):
+        Rectangle.set_figure(self, fig)
+        self._text.set_figure(fig)
+        
     def get_text(self):
 
         return self._text
@@ -91,15 +91,14 @@ class Cell(Rectangle):
 
         return fontsize
 
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer):
 
         # draw the rectangle
-        Rectangle._draw(self, renderer, *args, **kwargs)
+        Rectangle.draw(self, renderer)
 
         # position the text
         self._set_text_position()
-
-        self._text._draw(renderer)
+        self._text.draw(renderer)
 
     def _set_text_position(self):
         """ Set text up so it draws in the right place.
@@ -129,7 +128,7 @@ class Cell(Rectangle):
     def get_text_bounds(self, renderer):
         """ Get text bounds in axes co-ordinates. """
         bbox = self._text.get_window_extent(renderer)
-        bboxa = inverse_transform_bound2d(bbox, self.transx, self.transy)
+        bboxa = inverse_transform_bbox(self._transform, bbox)
         return bboxa.get_bounds()
 
     def get_required_width(self, renderer):
@@ -176,22 +175,21 @@ class Table(Artist):
     FONTSIZE = 10
     AXESPAD = 0.02    # the border between the axes and table edge
 
-    def __init__(self, axis, loc=None, bbox=None):
+    def __init__(self, ax, loc=None, bbox=None):
 
-        Artist.__init__(self, axis.dpi, axis.bbox)
+        Artist.__init__(self)
 
         if is_string_like(loc) and not self.codes.has_key(loc):
             print >>sys.stderr, 'Unrecognized location %s. Falling back on bottom; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys()))
             loc = 'bottom'
         if is_string_like(loc): loc = self.codes.get(loc, 1)
-
-        self._axis = axis
+        self.set_figure(ax.figure)
+        self._axes = ax
         self._loc = loc
         self._bbox = bbox
 
         # use axes coords
-        self.transx = Transform( Bound1D(0,1), self.bbox.x )
-        self.transy = Transform( Bound1D(0,1), self.bbox.y )
+        self.set_transform(ax.transAxes)
 
         self._texts = []
         self._cells = {}
@@ -203,17 +201,17 @@ class Table(Artist):
         """ Add a cell to the table. """
         xy = (0,0)
 
-        cell = Cell(self.dpi, self.bbox, xy,
-                    transx=self.transx, transy=self.transy,
-                    *args, **kwargs)
+        cell = Cell(xy, *args, **kwargs)
+        cell.set_figure(self.figure)
+        cell.set_transform(self._transform)
 
         cell.set_clip_on(False)
         self._cells[(row, col)] = cell
 
     def _approx_text_height(self):
-        return self.FONTSIZE/72.0*self.dpi.get()/self.bbox.y.interval() * 1.2
+        return self.FONTSIZE/72.0*self.figure.dpi.get()/self._axes.bbox.height() * 1.2
             
-    def _draw(self, renderer):
+    def draw(self, renderer):
 
         self._update_positions(renderer)
 
@@ -228,21 +226,21 @@ class Table(Artist):
         """Get a bbox, in axes co-ordinates for the cells.
 
         Only include those in the range (0,0) to (maxRow, maxCol)"""
-        boxes = [self._cells[pos].get_window_extent()
+        boxes = [self._cells[pos].get_window_extent(renderer)
                  for pos in self._cells.keys()
                  if pos[0] >= 0 and pos[1] >= 0]
 
-        bbox = bound2d_all(boxes)
-        return inverse_transform_bound2d(bbox, self.transx, self.transy)
+        bbox = bbox_all(boxes)
+        return inverse_transform_bbox(self._transform, bbox)
 
     def get_child_artists(self):
 
         return self._cells.values()
             
-    def get_window_extent(self):
+    def get_window_extent(self, renderer=None):
 
-        boxes = [c.get_window_extent() for c in self._cells]
-        return bound2d_all(boxes)
+        boxes = [c.get_window_extent(renderer) for c in self._cells]
+        return bbox_all(boxes)
 
     def _do_cell_alignment(self):
         """ Calculate row heights and column widths.

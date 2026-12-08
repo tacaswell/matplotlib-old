@@ -32,6 +32,20 @@ from numerix import MLab, array, arange, Float, take, Float, Int, where, \
 
 from cbook import True, False, enumerate, is_string_like, iterable
 
+def looks_like_color(c):
+    if is_string_like(c):
+        if len(c)==1: return True
+        elif len(s)==7 and c.startswith('#') and len(s)==7: return True
+        else: return False
+    elif iterable(c) and len(c)==3:
+        try:
+            rgb = [float(val) for val in c]
+            return True
+        except:
+            return False
+    else:
+        return False
+    
 def hex2color(s):
     "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"
     if s.find('#')!=0 or len(s)!=7:
@@ -85,6 +99,15 @@ class ColorConverter:
 
         self.cache[arg] = color
         return color
+
+    def to_rgba(self, arg, alpha=1.0):
+        """
+        returns a tuple of four floats from 0-1.  arg can be a matlab
+        format string, a html hex color string, an rgb tuple, or a
+        float between 0 and 1.  In the latter case, grayscale is used
+        """
+        r,g,b = self.to_rgb(arg)
+        return r,g,b,alpha
 
 colorConverter = ColorConverter()
 
@@ -160,6 +183,17 @@ class Colormap:
        ind = self.indmax*(val-valmin)/(valmax-valmin)
        return self.rgbs[self._bound_ind(ind)]
 
+   def get_color_alpha(self, val, valmin, valmax, alpha=1.0):
+       # map val to a range from 0 to 1
+       if iterable(val):
+          s = "val must be a scalar.  Perhaps you meant to call get_colors?"
+          raise ValueError, s
+       #print valmin, valmax
+       ind = self.indmax*(val-valmin)/(valmax-valmin)
+       r,g,b = self.rgbs[self._bound_ind(ind)]
+       return r,g,b,alpha
+
+
 
    def _bound_ind(self, ind):
       if ind < 0: return 0
@@ -168,6 +202,15 @@ class Colormap:
       
 
    def get_colors(self, vals, valmin=None, valmax=None):
+      # map Numeric array vals to colors
+      vals = asarray(vals)
+      if valmin is None: valmin = min(vals)
+      if valmax is None: valmax = max(vals)
+      if valmin==valmax: return self.rgbs[0]
+      ind = (self.N-1.0)/(valmax-valmin)*(vals-valmin)
+      return [self.rgbs[self._bound_ind(i)] for i in ind]
+
+   def get_colors_alpha(self, vals, valmin=None, valmax=None, alpha=1.0):
       # map Numeric array vals to colors
       vals = asarray(vals)
       if valmin is None: valmin = min(vals)

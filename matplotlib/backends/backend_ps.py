@@ -19,7 +19,7 @@ from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.text import Text
-from matplotlib.transforms import Bound1D, Bound2D, Transform
+
 from matplotlib import rcParams
 
 from matplotlib.numerix import fromstring, UInt8, Float32
@@ -42,48 +42,43 @@ def _int_or_float(val, fmt='%1.3f'):
     if val==ival: return str(ival)
     else: return fmt%val
 
+fontd = {}
 class RendererPS(RendererBase):
-    def __init__(self, pswriter):
+
+    def __init__(self, width, height, pswriter):
+        self.width = width
+        self.height = height
         self._pswriter = pswriter
 
-    def compute_text_offsets(self, t):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
 
-        prop = t.get_font_properties()
-        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return self.width, self.height
 
-        text = t.get_text()
-        l,b,w,h = font.get_str_bbox(text)
+    def get_text_width_height(self, s, prop, ismath):
+        """
+        get the width and height in display coords of the string s
+        with FontPropertry prop
+        """
+        font = self._get_font(prop)
+        l,b,w,h = font.get_str_bbox(s)
 
         fontsize = prop.get_size_in_points()
         w *= 0.001*fontsize
         h *= 0.001*fontsize
+        return w, h
+    
+    def flipy(self):
+        return False
 
-        halign = t.get_horizontalalignment()
-        valign = t.get_verticalalignment()
-        if t.get_rotation()=='vertical':
-            w, h = h, w
 
-            if halign=='center': offsetx = w/2
-            elif halign=='right': offsetx = 0
-            else: offsetx = w
-            
-            if valign=='center': offsety = -h/2
-            elif valign=='top': offsety = -h
-            else: offsety = 0
-        else:
-            if halign=='center': offsetx = -w/2
-            elif halign=='right': offsetx = -w
-            else: offsetx = 0
-
-            if valign=='center': offsety = -h/2
-            elif valign=='top': offsety = -h
-            else: offsety = 0
-        
-        return (offsetx, offsety)
+    def _get_font(self, prop):
+        key = hash(prop)
+        font = fontd.get(key)
+        if font is None:
+            font = AFM(file(fontManager.findfont(prop, fontext='afm')))
+            fontd[key] = font
+        return font
     
     def draw_postscript(self, ps):
         self._pswriter.write(ps)
@@ -137,7 +132,7 @@ class RendererPS(RendererBase):
 
     def _gray(self, im, rc=0.3, gc=0.59, bc=0.11):
         rgbat = im.as_str()
-        rgba = fromstring(rgbat[2], typecode=UInt8)
+        rgba = fromstring(rgbat[2], UInt8)
         rgba.shape = (rgbat[0], rgbat[1], 4)
         r = rgba[:,:,0].astype(Float32)
         g = rgba[:,:,1].astype(Float32)
@@ -183,36 +178,30 @@ class RendererPS(RendererBase):
         """ % locals()
         self.draw_postscript(ps)
 
-    def draw_text(self, gc, x, y, t):
+    def draw_text(self, gc, x, y, s, prop, angle, ismath):
         """
         draw a Text instance
         """
 
-        prop = t.get_font_properties()
-        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
+
+        font = self._get_font(prop)
         
-        text = t.get_text()
-        l,b,w,h = font.get_str_bbox(text)
+        l,b,w,h = font.get_str_bbox(s)
 
-        if text=='': return
+        fontsize = prop.get_size_in_points()
+        l *= 0.001*fontsize
+        b *= 0.001*fontsize
+        w *= 0.001*fontsize
+        h *= 0.001*fontsize
 
-        ox, oy = self.compute_text_offsets(t)
-
-        if t.get_rotation()=='vertical':
-            pos = _nums_to_str((x+ox, y+oy-0.001*h))
-        else:
-            pos = _nums_to_str((x+ox, y+oy))
-
-        thetext = '(%s)' % text
+        if angle==90: l,b = -b, l # todo generalize for arb rotations
+        pos = _nums_to_str((x-l, y-b))
+        thetext = '(%s)' % s
         fontname = font.get_fontname()
         fontsize = prop.get_size_in_points()
-        if t.get_rotation()=='vertical':
-            rotate = '90 rotate'
-        else:
-            rotate = ''
-
+        rotate = '%1.1f rotate' % angle
         setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
-
+        #h = 0
         ps = """\
 gsave
 /%(fontname)s findfont
@@ -231,26 +220,6 @@ grestore
         return self._pswriter.getvalue()
 
 
-    def get_text_extent(self, t):
-        x, y = t.get_xy_display()
-
-        prop = t.get_font_properties()
-        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
-        
-        text = t.get_text()
-        l,b,w,h = font.get_str_bbox(text)
-
-        fontsize = prop.get_size_in_points()
-        l *= 0.001*fontsize
-        b *= 0.001*fontsize
-        w *= 0.001*fontsize
-        h *= 0.001*fontsize
-        ox, oy = self.compute_text_offsets(t)
-        left = x+ox+l
-        bottom = y+oy+b
-        if t.get_rotation()=='vertical':
-            w,h = h,w
-        return Bound2D(left, bottom, w, h)
     
     def finish(self):
         self._pswriter.write('showpage\n')
@@ -348,9 +317,10 @@ class FigureCanvasPS(FigureCanvasBase):
             isLandscape = False
             defaultWidth, defaultHeight = defaultPaperSize
 
-        dpi = self.figure.dpi.get()
-        xo = dpi*0.5*(defaultWidth - self.figure.figsize[0])
-        yo = dpi*0.5*(defaultHeight - self.figure.figsize[1])
+
+        width, height = self.figure.get_size_inches()
+        xo = 72*0.5*(defaultWidth - width)
+        yo = 72*0.5*(defaultHeight - height)
 
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
@@ -366,12 +336,13 @@ class FigureCanvasPS(FigureCanvasBase):
         if ext.lower().startswith('.ep'):
 
             # looks like encapsulated postscript
-            bounds = self.figure.bbox.get_bounds()
-            llx = bounds[0] + xo
-            lly = bounds[1] + yo
-            urx = llx + bounds[2]
-            ury = lly + bounds[3]
+            l, b, w, h = self.figure.bbox.get_bounds()
+            llx = xo
+            lly = yo
+            urx = llx + w 
+            ury = lly + h 
             bboxstr = '%%BoundingBox:    %d %d %d %d' % (llx, lly, urx, ury)
+
             pstype = 'PS-Adobe-3.0 EPSF-3.0'
         else:
             pstype = 'PS'
@@ -380,7 +351,7 @@ class FigureCanvasPS(FigureCanvasBase):
         self._pswriter.write(_psProlog % (pstype, bboxstr))
         self._pswriter.write(_psDefs)
         if isLandscape:
-            xo, yo = dpi*defaultHeight - yo, xo
+            xo, yo = 72*defaultHeight - yo, xo
             rotation = 90
         else:
             rotation = 0
@@ -388,8 +359,8 @@ class FigureCanvasPS(FigureCanvasBase):
         self._pswriter.write('%1.3f %1.3f translate\n' % (xo, yo))
         self._pswriter.write('%d rotate\n' % rotation)
         self._pswriter.write('/figure_clip {0 0 %1.3f %1.3f clipbox} def\n' %
-                             (self.figure.figsize[0]*dpi,
-                              self.figure.figsize[1]*dpi))
+                             (width*72,
+                              height*72))
         self._pswriter.write('figure_clip\n')
 
         if 0:
@@ -397,13 +368,13 @@ class FigureCanvasPS(FigureCanvasBase):
             print "orientation:", orientation
             print "DPI:", self.figure.dpi.get()
             print "defaultWidth:",defaultWidth, "defaultHeight:",defaultHeight
-            print "figsize:",self.figure.figsize
+            print "figsize:",self.figure.get_size()
             print "bboxstr:", bboxstr
             print "pstype:", pstype
             print "translation xo, yo:", xo, yo
             print "rotation:", rotation
 
-        renderer = RendererPS(self._pswriter)
+        renderer = RendererPS(defaultWidth, defaultHeight, self._pswriter)
         self.figure.draw(renderer)
         renderer.finish()
 

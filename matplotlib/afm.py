@@ -45,6 +45,7 @@ _to_float = float
 _to_str =  str
 
 def _to_list_of_ints(s):
+    s = s.replace(',', ' ')
     return [_to_int(val) for val in s.split()]
 
 def _to_list_of_floats(s):
@@ -109,7 +110,7 @@ def _parse_header(fh):
         #key, val = line.split(' ', 1)
         try: d[key] = headerConverters[key](val)
         except ValueError: 
-            print 'Value error converting in AFM'
+            print 'Value error parsing header in AFM:', key, val
             continue
         except KeyError: 
             print 'Key error converting in AFM'
@@ -268,6 +269,11 @@ class AFM:
         self._composite = dcomposite
 
 
+    def get_bbox_char(self, c, isord=False):
+        if not isord: c=ord(c)
+        wx, name, bbox = self._metrics[c]
+        return bbox
+    
     def string_width_height(self, s):
         """
         Return the string width (including kerning) and string height
@@ -336,20 +342,22 @@ class AFM:
         wx, name, bbox = self._metrics[ord(c)]
         return name
 
-    def get_width_char(self, c):
+    def get_width_char(self, c, isord=False):
         """
         Get the width of the character from the character metric WX
         field
         """
-        wx, name, bbox = self._metrics[ord(c)]
+        if not isord: c=ord(c)
+        wx, name, bbox = self._metrics[c]
         return wx
 
-    def get_height_char(self, c):
+    def get_height_char(self, c, isord=False):
         """
         Get the height of character c from the bounding box.  This is
         the ink height (space is 0)
         """
-        wx, name, bbox = self._metrics[ord(c)]
+        if not isord: c=ord(c)
+        wx, name, bbox = self._metrics[c]
         return bbox[-1]
 
     def get_kern_dist(self, c1, c2):

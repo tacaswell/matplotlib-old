@@ -19,8 +19,7 @@ from matplotlib.backend_bases import \
      RendererBase, GraphicsContextBase, FigureManagerBase, FigureCanvasBase
 from matplotlib.figure import Figure
 from matplotlib._matlab_helpers import Gcf
-from matplotlib.numerix import Int16, asarray
-from matplotlib.transforms import Bound2D
+from matplotlib.numerix import asarray
 
 import matplotlib.windowing as windowing
 
@@ -90,10 +89,15 @@ class FigureCanvasTkAgg(FigureCanvasAgg):
         width, height = event.width, event.height
         if self._resize_callback is not None:
             self._resize_callback(event)
-        self.figure.bbox.set_bounds(0,0,width,height)
+
+        # compute desired figure size in inches
+        dpival = self.figure.dpi.get()
+        winch = width/dpival
+        hinch = height/dpival
+        self.figure.set_figsize_inches(winch, hinch)
+
+
         self._tkphoto.configure(width=width, height=height)
-        for a in self.figure.axes:
-            a.resize()
         self._tkcanvas.delete(self._tkphoto)
         self._tkphoto = Tk.PhotoImage(
             master=self._tkcanvas, width=width, height=height)
@@ -114,21 +118,9 @@ class FigureCanvasTkAgg(FigureCanvasAgg):
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',
                      orientation='portrait'):
-        
-        origDPI = self.figure.dpi.get()
-        root, ext = os.path.splitext(filename)
 
-        if ext.find('ps')>=0 or ext.find('ep') >= 0:
-            # import here for effciency
-            from backend_ps import FigureCanvasPS
-            ps = self.switch_backends(FigureCanvasPS)
-            ps.print_figure(filename, 72, facecolor, edgecolor, orientation)
-        else:
-            agg = self.switch_backends(FigureCanvasAgg)
-            agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
-
-        self.figure.dpi.set(origDPI)
-        for a in self.figure.axes: a.resize()
+        agg = self.switch_backends(FigureCanvasAgg)
+        agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
 
     def connect(self, eventname, handler):
         tkname = {
@@ -178,7 +170,7 @@ class FigureManagerTkAgg(FigureManagerBase):
         self.toolbar.configure(width=width) # , height=height)
 
     def show(self):
-	_focus = windowing.FocusManager()
+        _focus = windowing.FocusManager()
         if self.window is None:
             self.__init__(self.canvas, self._num)
         self.window.deiconify()
@@ -290,7 +282,7 @@ class NavigationToolbar(Tk.Frame):
         return b
             
     def __init__(self, canvas, figman):
-        xmin, xmax = canvas.figure.bbox.x.bounds()
+        xmin, xmax = canvas.figure.bbox.intervalx().get_bounds()
         height, width = 50, xmax-xmin
         Tk.Frame.__init__(self, master=figman.window,
                           width=width, height=height,
@@ -336,10 +328,6 @@ class NavigationToolbar(Tk.Frame):
             text="Save", file="stock_save_as.ppm",
             command=self.save_figure)
 
-        self.bClose = self._Button(
-            text="Close", file="stock_close.ppm",
-            command=self.close)
-            
         self.pack(side=Tk.BOTTOM)
         
     def close(self):
@@ -413,7 +401,7 @@ class NavigationToolbar(Tk.Frame):
             error_msg_tkpaint(msg)
 
     def update(self):
-	_focus = windowing.FocusManager()
+        _focus = windowing.FocusManager()
         self._axes = self.canvas.figure.axes
         naxes = len(self._axes)
         if not hasattr(self, "omenu"):

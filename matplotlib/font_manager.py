@@ -36,7 +36,7 @@ License   : matplotlib license (PSF compatible)
 import os, sys, glob
 from matplotlib import afm
 from matplotlib import ft2font
-from matplotlib import rcParams
+from matplotlib import rcParams, get_data_path
 
 
 font_scalings = {'xx-small': 0.579, 'x-small': 0.694, 'small': 0.833,
@@ -45,8 +45,8 @@ font_scalings = {'xx-small': 0.579, 'x-small': 0.694, 'small': 0.833,
 
 weight_dict = {'light': 200, 'normal': 400, 'regular': 400, 'book': 400,
               'medium': 500, 'roman': 500, 'semibold': 600, 'demibold': 600,
-              'demi': 600, 'bold': 700, 'heavy': 800, 'black': 900}
-
+              'demi': 600, 'bold': 700, 'heavy': 800, 'extra bold': 800,
+               'black': 900}
 
 #  OS Font paths
 MSFolders = \
@@ -220,11 +220,25 @@ from the TrueType font file.
     name = font.family_name
 
     #  Styles are: italic, oblique, and normal (default)
-     
-    if font.style_flags & ft2font.ITALIC or name.lower().find('italic') >= 0:
-        style = 'italic'
-    elif name.lower().find('oblique') >= 0:
+
+    sfnt2 = font.get_sfnt_name(2)
+    if sfnt2:
+        sfnt2 = sfnt2.lower()
+    else:
+        sfnt2 = ''
+    sfnt4 = font.get_sfnt_name(4)
+    if sfnt4:
+        sfnt4 = sfnt4.lower()
+    else:
+        sfnt4 = ''
+    if   sfnt4.find('oblique') >= 0:
         style = 'oblique'
+    elif sfnt4.find('italic') >= 0:
+        style = 'italic'
+    elif sfnt2.find('regular') >= 0:
+        style = 'normal'
+    elif font.style_flags & ft2font.ITALIC:
+        style = 'italic'
     else:
         style = 'normal'
     
@@ -240,16 +254,17 @@ from the TrueType font file.
     #    600 (semibold, demibold), 700 (bold), 800 (heavy), 900 (black)
     #    lighter and bolder are also allowed.
 
-    if   font.style_flags & ft2font.BOLD:
-        weight = 700
-    else:
-        weight = 400
-        for wght in weight_dict.keys():
-            if name.lower().find(wght) >= 0:
-                weight = wght
-                break
-        
-        weight = weight_as_number(weight)
+    weight = None
+    for w in weight_dict.keys():
+        if sfnt4.find(w) >= 0:
+            weight = w
+            break
+    if not weight:
+        if font.style_flags & ft2font.BOLD:
+            weight = 700
+        else:
+            weight = 400
+    weight = weight_as_number(weight)
 
     #  Stretch can be absolute and relative
     #  Absolute stretches are: ultra-condensed, extra-condensed, condensed,
@@ -259,8 +274,16 @@ from the TrueType font file.
     #  Child value is: inherit
 
     #  !!!!  Incomplete
-    stretch = 'normal'
-
+    if   sfnt4.find('narrow') >= 0 or sfnt4.find('condensed') >= 0 or \
+           sfnt4.find('cond') >= 0:
+        stretch = 'condensed'
+    elif sfnt4.find('demi cond') >= 0:
+        stretch = 'semi-condensed'
+    elif sfnt4.find('wide') >= 0 or sfnt4.find('expanded') >= 0:
+        stretch = 'expanded'
+    else:
+        stretch = 'normal'
+    
     #  Sizes can be absolute and relative.
     #  Absolute sizes are: xx-small, x-small, small, medium, large, x-large,
     #    and xx-large.
@@ -387,6 +410,7 @@ dictionary can optionally be created.
             prop = ttfFontProperty(font)
         elif fontext == 'afm':
             try:
+                #print 'parsing', fname
                 font = afm.AFM(file(fname))
             except RuntimeError:
                 print >> sys.stderr, "Could not open font file", fname
@@ -622,6 +646,8 @@ fantasy, or monospace."""
 
         try:
             self.__family = rcParams['font.'+family]
+            if isinstance(self.__family, str):
+                self.__family = [self.__family]
         except KeyError:
             raise KeyError, '%s - use serif, sans-serif, cursive, fantasy, or monospace.' % family
 
@@ -651,7 +677,7 @@ set_family() method.
         for name in names:
             while name in self.__family:
                 self.__family.remove(name)
-            
+
         self.__family = names + self.__family
 
     def set_style(self, style):
@@ -746,12 +772,29 @@ font dictionary can act like a font cache.
             # use anything
             self.defaultFont = self.ttffiles[0]
         
-        self.ttfdict = createFontDict(self.ttffiles)
+        cache_message = \
+"""Building TTF font cache for non-PS backends.  Saving to %s.
+Delete this file if you want the cache rebuilt the next time you run
+matplotlib.
+"""
+        ttfpath = os.environ.get('HOME', get_data_path())
+        ttfcache = os.path.join(ttfpath, '.ttffont.cache')
+        try:
+            import cPickle as pickle
+        except ImportError:
+            import pickle
+        try:
+            self.ttfdict = pickle.load(file(ttfcache))
+        except:
+            self.ttfdict = createFontDict(self.ttffiles)
+            pickle.dump(self.ttfdict, file(ttfcache, 'w'))
+            print cache_message % ttfcache
+        #self.ttfdict = createFontDict(self.ttffiles)
 
         #  Load AFM fonts for PostScript
         #  Only load file names at this stage, the font dictionary will be
         #  created when needed.
-        
+
         self.afmfiles = findSystemFonts(paths, fontext='afm') + \
                         findSystemFonts(fontext='afm')
         self.afmdict = {}
@@ -792,6 +835,11 @@ missing italic style font if present.  See the W3C Cascading Style
 Sheet, Level 1 (CSS1; http://www.w3.org/TR/1998/REC-CSS2-19980512/)
 documentation for a description of the font finding algorithm.
 """
+        cache_message = \
+"""Building AFM font cache for PS backend.  Saving to %s.
+Delete this file if you want the cache rebuilt the next time you create
+a PS file.
+"""
 
         debug = False
 
@@ -799,7 +847,18 @@ documentation for a description of the font finding algorithm.
             fontdict = self.ttfdict
         elif fontext == 'afm':
             if len(self.afmdict) == 0:
-                self.afmdict = createFontDict(self.afmfiles, fontext='afm')
+                afmpath = os.environ.get('HOME', get_data_path())
+                afmcache = os.path.join(afmpath, '.afmfont.cache')
+                try:
+                    import cPickle as pickle
+                except ImportError:
+                    import pickle
+                try:
+                    self.afmdict = pickle.load(file(afmcache))
+                except:
+                    self.afmdict = createFontDict(self.afmfiles, fontext='afm')
+                    pickle.dump(self.afmdict, file(afmcache, 'w'))
+                    print cache_message % afmcache
             fontdict = self.afmdict
 
         name    = prop.get_family()[0]

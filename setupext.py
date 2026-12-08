@@ -34,9 +34,9 @@ import os
 basedir = {
 
     'win32'  : ['win32_static',],
-    'linux2' : ['/usr',],
-    'linux'  : ['/usr',],
-    'darwin' : ['/usr/local', '/sw'],
+    'linux2' : ['/usr/local', '/usr',],
+    'linux'  : ['/usr/local', '/usr',],
+    'darwin' : ['/usr/local', '/usr', '/sw'],
     'sunos5' : [os.getenv('MPLIB_BASE') or '/usr/local',],
 }
 
@@ -75,14 +75,14 @@ def getoutput(s):
     return ret
 
 
+
 def add_agg_flags(module):
     'Add the module flags to build extensions which use agg'
 
     # before adding the freetype flags since -z comes later
     module.libraries.append('png')
     add_base_flags(module)
-    module.include_dirs.extend(['src','agg2/include'])
-
+    module.include_dirs.extend(['src','agg2/include', '.'])
 
     # put these later for correct link order
     module.libraries.extend(['stdc++', 'm'])
@@ -131,6 +131,7 @@ def add_pygtk_flags(module):
              'C:/GTK/include',
              ])
 
+    add_base_flags(module)
 
     pygtkIncludes = getoutput('pkg-config --cflags-only-I pygtk-2.0').split()
     gtkIncludes = getoutput('pkg-config --cflags-only-I gtk+-2.0').split()
@@ -144,8 +145,9 @@ def add_pygtk_flags(module):
     module.libraries.extend(
         [flag[2:] for flag in linkerFlags if flag.startswith('-l')])
 
+    
     module.library_dirs.extend(
-        [flag[2:] for dir in linkerFlags if flag.startswith('-L')])
+        [flag[2:] for flag in linkerFlags if flag.startswith('-L')])
 
 
     module.extra_link_args.extend(
@@ -184,16 +186,21 @@ def find_tcltk():
     else:
 	tk.withdraw()
 	o.tcl_lib = os.path.join((tk.getvar('tcl_library')), '../')
-
 	o.tk_lib = os.path.join((tk.getvar('tk_library')), '../')
-	o.tcl_inc = os.path.join((tk.getvar('tcl_library')), '../../include')
 	o.tkv = str(Tkinter.TkVersion)[:3]
+	o.tcl_inc = os.path.join((tk.getvar('tcl_library')), 
+				 '../../include/tcl'+o.tkv)        
         if not os.path.exists(o.tcl_inc):
-            o.tcl_inc = os.path.join((tk.getvar('tcl_library')), '../../include/tcl'+o.tkv)        
+	    o.tcl_inc = os.path.join((tk.getvar('tcl_library')), 
+				     '../../include')
+	o.tk_inc = os.path.join((tk.getvar('tk_library')), 
+				 '../../include/tk'+o.tkv)        
+        if not os.path.exists(o.tk_inc):
+	    o.tk_inc = os.path.join((tk.getvar('tk_library')), 
+				     '../../include')
         if not os.path.exists(o.tcl_inc):
             print 'cannot find tcl/tk headers. giving up.'
             sys.exit()
-
     return o
 	
 
@@ -208,7 +215,7 @@ def add_tk_flags(module):
         module.extra_link_args.extend(['-framework','Tk'])
     else:
 	o = find_tcltk()
-	module.include_dirs.append(o.tcl_inc)
+	module.include_dirs.extend([o.tcl_inc, o.tk_inc])
 	module.library_dirs.extend([o.tcl_lib, o.tk_lib])
         module.libraries.extend(['tk'+o.tkv, 'tcl'+o.tkv])
 
@@ -282,13 +289,16 @@ def build_tkagg(ext_modules, packages):
     BUILT_TKAGG = True
 
 
+
 def build_agg(ext_modules, packages):
     global BUILT_AGG
     if BUILT_AGG: return # only build it if you you haven't already
     
-    deps = ['src/_backend_agg.cpp', 'src/ft2font.c'] 
+    deps = ['src/_backend_agg.cpp', 'src/ft2font.c']
     deps.extend(glob.glob('agg2/src/*.cpp'))
-                       
+    deps.extend(glob.glob('CXX/*.cxx'))
+    deps.extend(glob.glob('CXX/*.c'))
+
     module = Extension(
         'matplotlib.backends._backend_agg',
         deps

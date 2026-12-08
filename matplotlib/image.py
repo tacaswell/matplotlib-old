@@ -6,34 +6,25 @@ operations.
 from __future__ import division
 from artist import Artist
 from numerix import arange
-from transforms import Bound1D
-
-try: import _image
-except ImportError:
-    class Image: pass
-    
-
+import _image
 
 class Image(Artist):
 
 
-    def __init__(self, dpi, bbox,
-                 viewlimx, viewlimy,
-                 datalimx=None, datalimy=None):
+    def __init__(self, viewlim, datalim, displaylim):
         """
-        The viewlim are Bound1d instances that give the x and y
-        viewlimits so that the image can respond to changes in
-        pan/zoom etc...
+        The viewlim instance that give the x and y viewlimits so that
+        the image can respond to changes in pan/zoom etc...
 
         The x and y datalim give the data range of the image.  Eg if
-        datalimx = Bound1D(xmin, xmax), then the 0th column is at
+        datalim.interalx() = (xmin, xmax), then the 0th column is at
         point x = xmin and the last image column is at point x = xmax;
         likewise for y.  The default data lim are 0, width-1 and 0,
         height-1
 
         A linear scaling between datalim and viewlim is assumed
         """
-        Artist.__init__(self, dpi, bbox)
+        Artist.__init__(self)
 
         # map interpolation strings to module constants
         self._interpd = {
@@ -56,6 +47,7 @@ class Image(Artist):
             'preserve' : _image.ASPECT_PRESERVE,
         }
 
+        self.displaylim = displaylim
         # reverse interp dict
         self._interpdr = dict([ (v,k) for k,v in self._interpd.items()])
 
@@ -63,13 +55,10 @@ class Image(Artist):
         self._aspectdr = dict([ (v,k) for k,v in self._aspectd.items()])
 
         self._im = None
-        self._viewlimx = viewlimx
-        self._viewlimy = viewlimy
-        self._datalimx = datalimx
-        self._datalimy = datalimy
-        
+        self._viewlim = viewlim
+        self._datalim = datalim
 
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer, *args, **kwargs):
         if self._im is None:
             raise ValueError('You must first set the image')
 
@@ -77,24 +66,24 @@ class Image(Artist):
         numrows, numcols = self._im.get_size()
         self._im.reset_matrix()
 
-        dxintv = self._datalimx.interval()
-        dyintv = self._datalimy.interval()
+        dxintv = self._datalim.width()
+        dyintv = self._datalim.height()
 
         # the viewport scale factor
-        sx = dxintv/self._viewlimx.interval()
-        sy = dyintv/self._viewlimy.interval()
+        sx = dxintv/self._viewlim.width()
+        sy = dyintv/self._viewlim.height()
 
 
 
         # the viewport translation
-        tx = (self._datalimx.min()-self._viewlimx.min())/dxintv * numcols
+        tx = (self._datalim.xmin()-self._viewlim.xmin())/dxintv * numcols
         if renderer.flipy():
-            ty = (self._datalimy.max()-self._viewlimy.max())/dyintv * numrows
+            ty = (self._datalim.ymax()-self._viewlim.ymax())/dyintv * numrows
         else:
-            ty = (self._datalimy.min()-self._viewlimy.min())/dyintv * numrows
+            ty = (self._datalim.ymin()-self._viewlim.ymin())/dyintv * numrows
 
         if renderer.flipy(): ty = -ty
-        l, b, widthDisplay, heightDisplay = self.bbox.get_bounds()
+        l, b, widthDisplay, heightDisplay = self.displaylim.get_bounds()
 
         self._im.apply_translation(tx, ty)
         self._im.apply_scaling(sx, sy)
@@ -112,14 +101,6 @@ class Image(Artist):
             
         self._im.resize(int(heightDisplay), int(widthDisplay))
 
-        if 0:
-            print 'drawing'
-            print '\tinput', numcols, numrows
-            print '\tviewlim', self._viewlimx, self._viewlimy
-            print '\tdatalim', self._datalimx, self._datalimy
-            print '\toutput', widthDisplay, heightDisplay
-            print '\tscale', sx, sy
-            print '\ttranslation', tx, ty
         renderer.draw_image(l, b+heightDisplay, self._im)
 
 
@@ -177,11 +158,8 @@ class Image(Artist):
         """
 
         width, height = self._im.get_size()
-        if self._datalimx is None or self._datalimy is None:
-            self.set_data_extent(0, width-1, 0, height-1)
+        self.set_data_extent(0, width-1, 0, height-1)
         
-        #self._indx = arange(width)
-        #self._indy = arange(height)
 
     def set_aspect(self, s):
         """
@@ -225,8 +203,8 @@ class Image(Artist):
         are using the matlab interface, use Axes.set_image_extent
         instead
         """
-        self._datalimx = Bound1D(xmin, xmax)
-        self._datalimy = Bound1D(ymin, ymax)
+        self._datalim.intervalx().set_bounds(xmin, xmax)
+        self._datalim.intervaly().set_bounds(ymin, ymax)
 
 
         

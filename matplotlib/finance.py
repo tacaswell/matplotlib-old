@@ -3,16 +3,20 @@ A collection of modules for collecting, analyzing and plotting
 financial data.   User contributions welcome!
 
 """
-from __future__ import division
+#from __future__ import division  
 import sys, os, math
 from urllib import urlopen
 
 from artist import Artist
+from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.colors import colorConverter
 from dates import EpochConverter,\
      MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY,\
      SEC_PER_DAY
-from lines import Line2D
+from lines import Line2D, TICKLEFT, TICKRIGHT
 from patches import Rectangle
+from matplotlib.transforms import scale_transform, Value, zero, one, \
+     scale_sep_transform, blend_xy_sep_transform
 
 from matplotlib.matlab import gca
 
@@ -61,7 +65,7 @@ def quotes_historical_yahoo(ticker, date1, date2,
 
 
         
-def plot_day_summary(ax, quotes, ticksize=0.2,
+def plot_day_summary(ax, quotes, ticksize=3,
                      colorup='k', colordown='r',
                      converter = EpochConverter(),
                      ):
@@ -73,7 +77,7 @@ def plot_day_summary(ax, quotes, ticksize=0.2,
     tick is the close.
 
     ax          : an Axes instance to plot to
-    ticksize    : fraction of a day for the open and close ticks
+    ticksize    : open/close tick marker in points
     colorup     : the color of the lines where close >= open
     colordown   : the color of the lines where close <  open    
     converter   : dates.DateConverter instance used to convert your times.    
@@ -81,11 +85,8 @@ def plot_day_summary(ax, quotes, ticksize=0.2,
     return value is a list of lines added
     """
 
-    TICKSIZE = ticksize * SEC_PER_DAY
 
 
-    dpi = ax.dpi
-    bbox = ax.bbox
 
     lines = []
     for q in quotes:
@@ -98,28 +99,25 @@ def plot_day_summary(ax, quotes, ticksize=0.2,
         else           : color = colordown
 
         vline = Line2D(
-            dpi, bbox,
             xdata=(t, t), ydata=(low, high),
             color=color,
             antialiased=False,   # no need to antialias vert lines
-            transx = ax.xaxis.transData,
-            transy = ax.yaxis.transData)
+            )
 
         oline = Line2D(
-            dpi, bbox,
-            xdata=(t - TICKSIZE, t), ydata=(open, open),
+            xdata=(t, t), ydata=(open, open),
             color=color,
-            antialiased=False, 
-            transx = ax.xaxis.transData,
-            transy = ax.yaxis.transData)
+            antialiased=False,
+            marker=TICKLEFT,
+            markersize=ticksize,
+            )
 
         cline = Line2D(
-            dpi, bbox,
-            xdata=(t, t + TICKSIZE), ydata=(close, close),
+            xdata=(t, t), ydata=(close, close),
             color=color,
-            antialiased=False, 
-            transx = ax.xaxis.transData,
-            transy = ax.yaxis.transData)
+            antialiased=False,
+            markersize=ticksize,
+            marker=TICKRIGHT)
 
         lines.extend((vline, oline, cline))
         ax.add_line(vline)
@@ -127,8 +125,8 @@ def plot_day_summary(ax, quotes, ticksize=0.2,
         ax.add_line(cline)
 
 
-    ax.xaxis.autoscale_view()
-    ax.yaxis.autoscale_view()
+    ax.autoscale_view()
+
     return lines
 
 
@@ -162,8 +160,6 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
     WIDTH = width * SEC_PER_DAY
     OFFSET = WIDTH/2.0
     
-    dpi = ax.dpi
-    bbox = ax.bbox
 
     lines = []
     patches = []
@@ -182,24 +178,19 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
             height = open-close
 
         vline = Line2D(
-            dpi, bbox,
             xdata=(t, t), ydata=(low, high),
             color='k',
             linewidth=0.5,
             antialiased=True,   
-            transx = ax.xaxis.transData,
-            transy = ax.yaxis.transData)
-        
+            )        
 
         rect = Rectangle(
-            dpi, bbox,
             xy    = (t-OFFSET, lower),
             width = WIDTH,
             height = height, 
             facecolor = color,
             edgecolor = color,            
-            transx = ax.xaxis.transData,
-            transy = ax.yaxis.transData)
+            )
         rect.set_alpha(alpha)
 
         lines.append(vline)
@@ -207,9 +198,182 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
         ax.add_line(vline)
         ax.add_patch(rect)        
 
-    ax.xaxis.autoscale_view()
-    ax.yaxis.autoscale_view()
+    ax.autoscale_view()
+
     return lines, patches
+
+
+def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
+                      colorup='k', colordown='r',
+                     ):
+    """
+    
+    Represent the time, open, close, high, low as a vertical line
+    ranging from low to high.  The left tick is the open and the right
+    tick is the close.
+
+    ax          : an Axes instance to plot to
+    ticksize    : size of open and close ticks in points
+    colorup     : the color of the lines where close >= open
+    colordown   : the color of the lines where close <  open    
+
+    return value is a list of lines added
+    """
+
+    # note this code assumes if any value open, close, low, high is
+    # missing they all are missing
+
+    rangeSegments = [ (i, low, i, high) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
+
+    # the ticks will be from ticksize to 0 in points at the origin and
+    # we'll translate these to the i, close location
+    openSegments = [  (-ticksize, 0, 0, 0) ]
+
+    # the ticks will be from 0 to ticksize in points at the origin and
+    # we'll translate these to the i, close location
+    closeSegments = [ (0, 0, ticksize, 0) ]
+
+
+    offsetsOpen = [ (i, open) for i, open in zip(xrange(len(opens)), opens) if open != -1 ]
+
+    offsetsClose = [ (i, close) for i, close in zip(xrange(len(closes)), closes) if close != -1 ]
+
+
+    scale = ax.figure.dpi * Value(1/72.0)
+    
+    tickTransform = scale_transform( scale, zero())
+
+    r,g,b = colorConverter.to_rgb(colorup)
+    colorup = r,g,b,1
+    r,g,b = colorConverter.to_rgb(colordown)
+    colordown = r,g,b,1
+    colord = { True : colorup,
+               False : colordown,
+               }
+    colors = [colord[open>=close] for open, close in zip(opens, closes) if open!=-1 and close !=-1]
+
+    assert(len(rangeSegments)==len(offsetsOpen))
+    assert(len(offsetsOpen)==len(offsetsClose))
+    assert(len(offsetsClose)==len(colors))
+
+    useAA = 0,   # use tuple here
+    lw = 2,   # and here
+    rangeCollection = LineCollection(rangeSegments,
+                                     colors       = colors,
+                                     linewidths   = lw,
+                                     antialiaseds = useAA,
+                                     )
+
+    openCollection = LineCollection(openSegments,
+                                    colors       = colors,
+                                    antialiaseds = useAA,
+                                    linewidths   = lw,
+                                    offsets      = offsetsOpen,
+                                    transOffset  = ax.transData,
+                                   )
+    openCollection.set_transform(tickTransform)
+    
+    closeCollection = LineCollection(closeSegments,
+                                     colors       = colors,
+                                     antialiaseds = useAA,
+                                     linewidths   = lw,
+                                     offsets      = offsetsClose,
+                                     transOffset  = ax.transData,
+                                     )
+    closeCollection.set_transform(tickTransform)
+    ax.add_collection(rangeCollection)
+    ax.add_collection(openCollection)
+    ax.add_collection(closeCollection)
+
+    ax.set_xlim( (0, len(rangeSegments)) )
+    ax.set_ylim( (min([low for low in lows if low !=-1]),
+                  max([high for high in highs if high != -1]) ) )
+
+    return rangeCollection, openCollection, closeCollection
+
+
+def candlestick2(ax, opens, closes, highs, lows, width=4,
+                 colorup='k', colordown='r',
+                 alpha=0.75,
+                ):
+    """
+    
+    Represent the open, close as a bar line and high low range as a
+    vertical line.
+
+
+    ax          : an Axes instance to plot to
+    width       : the bar width in points
+    colorup     : the color of the lines where close >= open
+    colordown   : the color of the lines where close <  open    
+    alpha       : bar transparency
+    
+    return value is a list of lines added
+    """
+
+    # note this code assumes if any value open, close, low, high is
+    # missing they all are missing
+    right = width/2.0
+    left = -width/2.0
+    
+    barVerts = [ ( (left, 0), (left, close-open), (right, close-open), (right, 0) ) for open, close in zip(opens, closes) if open != -1 and close!=-1 ]
+
+    rangeSegments = [ (i, low, i, high) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
+
+
+
+    offsetsBars = [ (i, open) for i,open in zip(xrange(len(opens)), opens) if open != -1 ]
+
+    sx = ax.figure.dpi * Value(1/72.0)
+    sy = (ax.figure.bbox.ur().y() - ax.figure.bbox.ll().y()) / (ax.viewLim.ur().y() - ax.viewLim.ll().y()) 
+
+    barTransform = scale_sep_transform(sx,sy)
+                                           
+
+    
+    r,g,b = colorConverter.to_rgb(colorup)
+    colorup = r,g,b,alpha
+    r,g,b = colorConverter.to_rgb(colordown)
+    colordown = r,g,b,alpha
+    colord = { True : colorup,
+               False : colordown,
+               }
+    colors = [colord[open>=close] for open, close in zip(opens, closes) if open!=-1 and close !=-1]
+
+
+    assert(len(barVerts)==len(rangeSegments))
+    assert(len(rangeSegments)==len(offsetsBars))
+    assert(len(offsetsBars)==len(colors))
+
+    useAA = 0,  # use tuple here
+    lw = 0.5,   # and here
+    rangeCollection = LineCollection(rangeSegments,
+                                     colors       = ( (0,0,0,1), ),
+                                     linewidths   = lw,
+                                     antialiaseds = useAA,
+                                     )
+
+
+    barCollection = PolyCollection(barVerts,
+                                   facecolors   = colors,
+                                   edgecolors   = ( (0,0,0,1), ),
+                                   antialiaseds = useAA,
+                                   linewidths   = lw,
+                                   offsets      = offsetsBars,
+                                   transOffset  = ax.transData,
+                                   )
+    barCollection.set_transform(barTransform)
+
+
+
+    ax.add_collection(barCollection)
+    ax.add_collection(rangeCollection)
+    
+    ax.set_xlim( (0, len(rangeSegments)) )
+    ax.set_ylim( (min([low for low in lows if low !=-1]),
+                  max([high for high in highs if high != -1]) ) )
+
+    return rangeCollection, barCollection
 
 if __name__=='__main__':
 
@@ -220,3 +384,6 @@ if __name__=='__main__':
         
         for t, open, close, high, low, volume in quotes:
             print t, open, close, high, low, volume
+
+
+

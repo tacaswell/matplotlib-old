@@ -18,6 +18,12 @@ OVERVIEW
 
   The fonts \cal, \rm, \it, and \tt are allowed.
 
+  The spacing elements \/ and \hspace{num} are provided.  \/ inserts a
+  small space, and \hspace{num} inserts a fraction of the current
+  fontsize.  Eg, if num=0.5 and the fontsize is 12.0, hspace{0.5}
+  inserts 6 points of space
+
+  
   If you find TeX expressions that don't parse or render properly,
   please email me, but please check KNOWN ISSUES below first.
 
@@ -34,6 +40,13 @@ LICENSING:
   For commercial use, please consult the licenses in fonts/ttf and the
   author Basil K. Malyshev - see also
   http://www.mozilla.org/projects/mathml/fonts/encoding/license-bakoma.txt
+  and the file BaKoMa-CM.Fonts in the matplotlib fonts dir.
+
+  Note that all the code in this module is distributed under the
+  matplotlib license, and a truly free implementation of mathtext for
+  either freetype or ps would simply require deriving another concrete
+  implementation from the Fonts class defined in this module which
+  used free fonts.
 
 USAGE:
 
@@ -65,30 +78,31 @@ USAGE:
 
   Allowed TeX symbols:
 
-  \Delta \Downarrow \Gamma \Im \LEFTangle \LEFTbrace \LEFTbracket
+  \/ \Delta \Downarrow \Gamma \Im \LEFTangle \LEFTbrace \LEFTbracket
   \LEFTparen \Lambda \Leftarrow \Leftbrace \Leftbracket \Leftparen
   \Leftrightarrow \Omega \P \Phi \Pi \Psi \RIGHTangle \RIGHTbrace
   \RIGHTbracket \RIGHTparen \Re \Rightarrow \Rightbrace \Rightbracket
   \Rightparen \S \SQRT \Sigma \Sqrt \Theta \Uparrow \Updownarrow
-  \Upsilon \Vert \Xi \aleph \alpha \approx \ast \asymp \backslash
-  \beta \bigcap \bigcirc \bigcup \bigodot \bigoplus \bigotimes
-  \bigtriangledown \bigtriangleup \biguplus \bigvee \bigwedge \bot
-  \bullet \cap \cdot \chi \circ \clubsuit \coprod \cup \dag \dashv
-  \ddag \delta \diamond \diamondsuit \div \downarrow \ell \emptyset
-  \epsilon \equiv \eta \exists \flat \forall \frown \gamma \geq \gg
-  \heartsuit \imath \in \infty \int \iota \jmath \kappa \lambda
-  \langle \lbrace \lceil \leftangle \leftarrow \leftbrace \leftbracket
-  \leftharpoondown \leftharpoonup \leftparen \leftrightarrow \leq
-  \lfloor \ll \mid \mp \mu \nabla \natural \nearrow \neg \ni \nu
-  \nwarrow \odot \oint \omega \ominus \oplus \oslash \otimes \phi \pi
-  \pm \prec \preceq \prime \prod \propto \psi \rangle \rbrace \rceil
-  \rfloor \rho \rightangle \rightarrow \rightbrace \rightbracket
-  \rightharpoondown \rightharpoonup \rightparen \searrow \sharp \sigma
-  \sim \simeq \slash \smile \spadesuit \sqcap \sqcup \sqrt \sqsubseteq
-  \sqsupseteq \subset \subseteq \succ \succeq \sum \supset \supseteq
-  \swarrow \tau \theta \times \top \triangleleft \triangleright
-  \uparrow \updownarrow \uplus \upsilon \varepsilon \varphi \varphi
-  \varrho \varsigma \vartheta \vdash \vee \wedge \wp \wr \xi \zeta
+  \Upsilon \Vert \Xi \aleph \alpha \approx \angstrom \ast \asymp
+  \backslash \beta \bigcap \bigcirc \bigcup \bigodot \bigoplus
+  \bigotimes \bigtriangledown \bigtriangleup \biguplus \bigvee
+  \bigwedge \bot \bullet \cap \cdot \chi \circ \clubsuit \coprod \cup
+  \dag \dashv \ddag \delta \diamond \diamondsuit \div \downarrow \ell
+  \emptyset \epsilon \equiv \eta \exists \flat \forall \frown \gamma
+  \geq \gg \heartsuit \hspace \imath \in \infty \int \iota \jmath
+  \kappa \lambda \langle \lbrace \lceil \leftangle \leftarrow
+  \leftbrace \leftbracket \leftharpoondown \leftharpoonup \leftparen
+  \leftrightarrow \leq \lfloor \ll \mid \mp \mu \nabla \natural
+  \nearrow \neg \ni \nu \nwarrow \odot \oint \omega \ominus \oplus
+  \oslash \otimes \phi \pi \pm \prec \preceq \prime \prod \propto \psi
+  \rangle \rbrace \rceil \rfloor \rho \rightangle \rightarrow
+  \rightbrace \rightbracket \rightharpoondown \rightharpoonup
+  \rightparen \searrow \sharp \sigma \sim \simeq \slash \smile
+  \spadesuit \sqcap \sqcup \sqrt \sqsubseteq \sqsupseteq \subset
+  \subseteq \succ \succeq \sum \supset \supseteq \swarrow \tau \theta
+  \times \top \triangleleft \triangleright \uparrow \updownarrow
+  \uplus \upsilon \varepsilon \varphi \varphi \varrho \varsigma
+  \vartheta \vdash \vee \wedge \wp \wr \xi \zeta
 
   
 BACKENDS
@@ -106,8 +120,8 @@ BACKENDS
 
 KNOWN ISSUES:
 
- - some hackish ways I deal with a strange offset in cmex10
- - nested subscripts, eg, x_i_i not working
+ - FIXED in 0.54 - some hackish ways I deal with a strange offset in cmex10
+ - nested subscripts, eg, x_i_j not working; but you can do x_{i_j}
  - nesting fonts changes in sub/superscript groups not parsing
  - I would also like to add a few more layout commands, like \frac.
 
@@ -118,611 +132,645 @@ License   : matplotlib license (PSF compatible)
 """
 from __future__ import division
 import os, sys
+from cStringIO import StringIO
+
 from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, \
      Combine, Group, Optional, Forward, NotAny, alphas, nums, alphanums
 
-from matplotlib.artist import DPI
-from matplotlib.cbook import True, False, enumerate, iterable
+from matplotlib.afm import AFM
+from matplotlib.cbook import True, False, enumerate, iterable, Bunch
 from matplotlib.ft2font import FT2Font
+from matplotlib._mathtext_data import bakoma_truetype, ams_type1
 from matplotlib.numerix import absolute
-from matplotlib.transforms import Bound2D, bound2d_all
 from matplotlib import get_data_path
 
-# the cmex fonts don't align with the other cm* fonts for reasons I
-# haven't been able to figure out.  This is a correction factor (512
-# is 0.25 size of em; this is a hack that I hope to clean up
-OFFSET_EX10 = 256.0/64
 
-# symbolx that have the sub and suprscrips over/under 
+# symbolx that have the sub and superscripts over/under 
 overunder = { r'\sum'    : 1,
               r'\int'    : 1,
               r'\prod'   : 1,
               r'\coprod' : 1,
               }
-              
-fonttable = {
-
-    '.'      : ('cmmi10.ttf', '3A'),
-    ','      : ('cmmi10.ttf', '3B'),
-    '<'      : ('cmmi10.ttf', '3C'),
-    '/'      : ('cmmi10.ttf', '3D'),
-    '>'      : ('cmmi10.ttf', '3E'),
-
-    '+'      : ('cmr10.ttf', '2B'),
-    '-'      : ('cmr10.ttf', '2D'),
-    '='      : ('cmr10.ttf', '3D'),
-    ':'      : ('cmr10.ttf', '3A'),
-    ';'      : ('cmr10.ttf', '3B'),
-
-    '0'      : ('cmr10.ttf', '30'),
-    '1'      : ('cmr10.ttf', '31'),
-    '2'      : ('cmr10.ttf', '32'),
-    '3'      : ('cmr10.ttf', '33'),
-    '4'      : ('cmr10.ttf', '34'),
-    '5'      : ('cmr10.ttf', '35'),
-    '6'      : ('cmr10.ttf', '26'),
-    '7'      : ('cmr10.ttf', '37'),
-    '8'      : ('cmr10.ttf', '38'),
-    '9'      : ('cmr10.ttf', '39'),
-
-
-    # Math symbol font
-    r'\leftarrow'      : ('cmsy10.ttf', '21'),
-    r'\uparrow'        : ('cmsy10.ttf', '22'),
-    r'\downarrow'      : ('cmsy10.ttf', '23'),
-    r'\leftrightarrow' : ('cmsy10.ttf', '24'),
-    r'\nearrow'        : ('cmsy10.ttf', '25'),
-    r'\searrow'        : ('cmsy10.ttf', '26'),
-    r'\simeq'          : ('cmsy10.ttf', '27'),
-
-    r'\Leftarrow'      : ('cmsy10.ttf', '28'),
-    r'\Rightarrow'     : ('cmsy10.ttf', '29'),
-    r'\Uparrow'        : ('cmsy10.ttf', '2A'),
-    r'\Downarrow'      : ('cmsy10.ttf', '2B'),
-    r'\Leftrightarrow' : ('cmsy10.ttf', '2C'),
-    r'\nwarrow'        : ('cmsy10.ttf', '2D'),
-    r'\swarrow'        : ('cmsy10.ttf', '2E'),
-    r'\propto'         : ('cmsy10.ttf', '2F'),
-
-    r'\prime'           : ('cmsy10.ttf', '30'),
-    r'\infty'           : ('cmsy10.ttf', '31'),
-    r'\in'              : ('cmsy10.ttf', '32'),
-    r'\ni'              : ('cmsy10.ttf', '33'),
-    r'\bigtriangleup'   : ('cmsy10.ttf', '34'),
-    r'\bigtriangledown' : ('cmsy10.ttf', '35'),
-    r'\slash'           : ('cmsy10.ttf', '36'),
-    #''                 : ('cmsy10.ttf', '37'),
-    r'\forall'          : ('cmsy10.ttf', '38'),
-    r'\exists'          : ('cmsy10.ttf', '39'),
-    r'\neg'             : ('cmsy10.ttf', '3A'),
-    r'\emptyset'        : ('cmsy10.ttf', '3B'),
-    r'\Re'              : ('cmsy10.ttf', '3C'),
-    r'\Im'              : ('cmsy10.ttf', '3D'),
-    r'\top'             : ('cmsy10.ttf', '3E'),
-    r'\bot'             : ('cmsy10.ttf', '3F'),
-
-    r'\aleph'  : ('cmsy10.ttf', '40'),
-    r'\cup'    : ('cmsy10.ttf', '5B'),
-    r'\cap'    : ('cmsy10.ttf', '5C'),
-    r'\uplus'  : ('cmsy10.ttf', '5D'),
-    r'\wedge'  : ('cmsy10.ttf', '5E'),
-    r'\vee'    : ('cmsy10.ttf', '5F'),
-
-    r'\vdash'       : ('cmsy10.ttf', '60'),
-    r'\dashv'       : ('cmsy10.ttf', '61'),
-    r'\lfloor'      : ('cmsy10.ttf', '62'),
-    r'\rfloor'      : ('cmsy10.ttf', '63'),
-    r'\lceil'       : ('cmsy10.ttf', '64'),
-    r'\rceil'       : ('cmsy10.ttf', '65'),
-    r'\lbrace'      : ('cmsy10.ttf', '66'),
-    r'\rbrace'      : ('cmsy10.ttf', '67'),
-    r'\langle'      : ('cmsy10.ttf', '68'),
-    r'\rangle'      : ('cmsy10.ttf', '69'),
-    r'\mid'         : ('cmsy10.ttf', '6A'),
-    r'\Vert'        : ('cmsy10.ttf', '6B'),
-    r'\updownarrow' : ('cmsy10.ttf', '6C'),
-    r'\Updownarrow' : ('cmsy10.ttf', '6D'),
-    r'\backslash'   : ('cmsy10.ttf', '6E'),
-    r'\wr'          : ('cmsy10.ttf', '6F'),
-
-    #r'\surd'       : ('cmsy10.ttf', '70'),
-
-    r'\nabla'       : ('cmsy10.ttf', '72'),
-    r'\sqcup'       : ('cmsy10.ttf', '74'),
-    r'\sqcap'       : ('cmsy10.ttf', '75'),
-    r'\sqsubseteq'  : ('cmsy10.ttf', '76'),
-    r'\sqsupseteq'  : ('cmsy10.ttf', '77'),
-    r'\S'           : ('cmsy10.ttf', '78'),
-    r'\dag'         : ('cmsy10.ttf', '79'),
-    r'\ddag'        : ('cmsy10.ttf', '7A'),
-    r'\P'           : ('cmsy10.ttf', '7B'),
-    r'\clubsuit'    : ('cmsy10.ttf', '7C'),
-    r'\diamondsuit' : ('cmsy10.ttf', '7D'),
-    r'\heartsuit'   : ('cmsy10.ttf', '7E'),
-
-    '-'         : ('cmsy10.ttf', 'A1'),  
-    r'\cdot'    : ('cmsy10.ttf', 'A2'),
-    r'\times'   : ('cmsy10.ttf', 'A3'),
-    r'\ast'     : ('cmsy10.ttf', 'A4'),
-    '*'         : ('cmsy10.ttf', 'A4'),
-    r'\div'     : ('cmsy10.ttf', 'A5'),
-    r'\diamond' : ('cmsy10.ttf', 'A6'),
-    r'\pm'      : ('cmsy10.ttf', 'A7'),
-    r'\mp'      : ('cmsy10.ttf', 'A8'),
-    r'\oplus'    : ('cmsy10.ttf', 'A9'),
-    r'\ominus'   : ('cmsy10.ttf', 'AA'),
-    r'\otimes'   : ('cmsy10.ttf', 'AD'),
-    r'\oslash'   : ('cmsy10.ttf', 'AE'),
-    r'\odot'     : ('cmsy10.ttf', 'AF'),
-
-    r'\bigcirc'  : ('cmsy10.ttf', 'B0'),
-    r'\circ'     : ('cmsy10.ttf', 'B1'),
-    r'\bullet'   : ('cmsy10.ttf', 'B2'),
-    r'\asymp'    : ('cmsy10.ttf', 'B3'),
-    r'\equiv'    : ('cmsy10.ttf', 'B4'),
-    r'\subseteq' : ('cmsy10.ttf', 'B5'),
-    r'\supseteq' : ('cmsy10.ttf', 'B6'),
-    r'\leq'      : ('cmsy10.ttf', 'B7'),
-    r'\geq'      : ('cmsy10.ttf', 'B8'),
-    r'\preceq'   : ('cmsy10.ttf', 'B9'),
-    r'\succeq'   : ('cmsy10.ttf', 'BA'),
-    r'\sim'      : ('cmsy10.ttf', 'BB'),
-    r'\approx'   : ('cmsy10.ttf', 'BC'),
-    r'\subset'   : ('cmsy10.ttf', 'BD'),
-    r'\supset'   : ('cmsy10.ttf', 'BE'),
-    r'\ll'       : ('cmsy10.ttf', 'BF'),
-
-    r'\gg'         : ('cmsy10.ttf', 'C0'),
-    r'\prec'       : ('cmsy10.ttf', 'C1'),
-    r'\succ'       : ('cmsy10.ttf', 'C2'),
-    r'\rightarrow' : ('cmsy10.ttf', 'C3'),
-    r'\spadesuit'  : ('cmsy10.ttf', 'C4'),
-
-
-    # Math italic font
-    r'\Gamma'   : ('cmmi10.ttf', 'A1'),
-    r'\Delta'   : ('cmmi10.ttf', 'A2'),
-    r'\Theta'   : ('cmmi10.ttf', 'A3'),
-    r'\Lambda'  : ('cmmi10.ttf', 'A4'),
-    r'\Xi'      : ('cmmi10.ttf', 'A5'),
-    r'\Pi'      : ('cmmi10.ttf', 'A6'),
-    r'\Sigma'   : ('cmmi10.ttf', 'A7'),
-    r'\Upsilon' : ('cmmi10.ttf', 'A8'),
-    r'\Phi'     : ('cmmi10.ttf', 'A9'),
-    r'\Psi'     : ('cmmi10.ttf', 'AA'),
-    r'\Omega'   : ('cmmi10.ttf', 'AD'),
-    r'\alpha'   : ('cmmi10.ttf', 'AE'),
-    r'\beta'    : ('cmmi10.ttf', 'AF'),
-
-    r'\gamma'   : ('cmmi10.ttf', 'B0'),
-    r'\delta'   : ('cmmi10.ttf', 'B1'),
-    r'\epsilon' : ('cmmi10.ttf', 'B2'),
-    r'\zeta'    : ('cmmi10.ttf', 'B3'),
-    r'\eta'     : ('cmmi10.ttf', 'B4'),
-    r'\theta'   : ('cmmi10.ttf', 'B5'),
-    r'\iota'    : ('cmmi10.ttf', 'B6'),
-    r'\kappa'   : ('cmmi10.ttf', 'B7'),
-    r'\lambda'  : ('cmmi10.ttf', 'B8'),
-    r'\mu'      : ('cmmi10.ttf', 'B9'),
-    r'\nu'      : ('cmmi10.ttf', 'BA'),
-    r'\xi'      : ('cmmi10.ttf', 'BB'),
-    r'\pi'      : ('cmmi10.ttf', 'BC'),
-    r'\rho'     : ('cmmi10.ttf', 'BD'),
-    r'\sigma'   : ('cmmi10.ttf', 'BE'),
-    r'\tau'     : ('cmmi10.ttf', 'BF'),
-
-    r'\upsilon'    : ('cmmi10.ttf', 'C0'),
-    r'\phi'        : ('cmmi10.ttf', 'C1'),
-    r'\chi'        : ('cmmi10.ttf', 'C2'),
-    r'\psi'        : ('cmmi10.ttf', 'C3'),
-
-
-    r'\omega'      : ('cmmi10.ttf', '21'),
-    r'\varepsilon' : ('cmmi10.ttf', '22'),
-    r'\vartheta'   : ('cmmi10.ttf', '23'),
-    r'\varphi'     : ('cmmi10.ttf', '24'),
-    r'\varrho'     : ('cmmi10.ttf', '25'),
-    r'\varsigma'   : ('cmmi10.ttf', '26'),
-    r'\varphi'     : ('cmmi10.ttf', '27'),
-    r'\leftharpoonup'    : ('cmmi10.ttf', '28'),
-    r'\leftharpoondown'  : ('cmmi10.ttf', '29'),
-    r'\rightharpoonup'   : ('cmmi10.ttf', '2A'),
-    r'\rightharpoondown' : ('cmmi10.ttf', '2B'),
-    #''                  : ('cmmi10.ttf', '2C'),
-    #''                  : ('cmmi10.ttf', '2D'),
-    r'\triangleright'    : ('cmmi10.ttf', '2E'),
-    r'\triangleleft'     : ('cmmi10.ttf', '2F'),
-
-
-    r'\flat'    : ('cmmi10.ttf', '5B'),
-    r'\natural' : ('cmmi10.ttf', '5C'),
-    r'\sharp'   : ('cmmi10.ttf', '5D'),
-    r'\smile'   : ('cmmi10.ttf', '5E'),
-    r'\frown'   : ('cmmi10.ttf', '5F'),
-
-    r'\ell'       : ('cmmi10.ttf', '60'),
-    r'\imath'     : ('cmmi10.ttf', '7B'),
-    r'\jmath'     : ('cmmi10.ttf', '7C'),
-    r'\wp'        : ('cmmi10.ttf', '7D'),
-
-    # Math extension font
-
-    # To make parsing easier, I'm going to make up names for left(,
-    # left[, etc...  LEFT is bigger than Left is bigger than left.
-    # We can add more from this table as needed
-
-    #'('             : ('cmex10.ttf', 'A1'),
-    #r'\leftparen'   : ('cmex10.ttf', 'A1'),
-    #')'             : ('cmex10.ttf', 'A2'),
-    #r'\rightparen'  : ('cmex10.ttf', 'A2'),
-
-    #'['              : ('cmex10.ttf', 'A3'),
-    #r'\leftbracket'  : ('cmex10.ttf', 'A3'),
-    #']'              : ('cmex10.ttf', 'A4'),
-    #r'\rightbracket' : ('cmex10.ttf', 'A4'),    
-
-    '('             : ('cmr10.ttf', '28'),
-    r'\leftparen'   : ('cmr10.ttf', '28'),
-    ')'             : ('cmr10.ttf', '29'),
-    r'\rightparen'  : ('cmr10.ttf', '29'),
-
-    '['              : ('cmr10.ttf', '5B'),
-    r'\leftbracket'  : ('cmr10.ttf', '5B'),
-    ']'              : ('cmr10.ttf', '5D'),
-    r'\rightbracket' : ('cmr10.ttf', '5D'),    
-
-    '{'              : ('cmex10.ttf', 'A9'),
-    r'\leftbrace'    : ('cmex10.ttf', 'A9'),
-    '}'              : ('cmex10.ttf', 'AA'),    
-    r'\rightbrace'   : ('cmex10.ttf', 'AA'),
-
-    r'\leftangle'    : ('cmex10.ttf', 'AD'),
-    r'\rightangle'   : ('cmex10.ttf', 'AE'),
-
-    r'\Leftparen'    : ('cmex10.ttf', 'B3'),
-    r'\Rightparen'   : ('cmex10.ttf', 'B4'),
-
-    r'\LEFTparen'    : ('cmex10.ttf', 'B5'),
-    r'\RIGHTparen'   : ('cmex10.ttf', 'B6'),
-    r'\LEFTbracket'  : ('cmex10.ttf', 'B7'),
-    r'\RIGHTbracket' : ('cmex10.ttf', 'B8'),
-    r'\LEFTbrace'    : ('cmex10.ttf', 'BD'), # 
-    r'\RIGHTbrace'   : ('cmex10.ttf', 'BE'),
-    r'\LEFTangle'    : ('cmex10.ttf', 'BF'),
-    r'\RIGHTangle'   : ('cmex10.ttf', 'C0 '),
-
-    r'\oint'      : ('cmex10.ttf', '49'),
-    r'\bigodot'   : ('cmex10.ttf', '4B'),
-    r'\bigoplus'  : ('cmex10.ttf', '4D'),
-    r'\bigotimes' : ('cmex10.ttf', '4F'),
-
-    #todo , multiple sigms
-    r'\sum'      : ('cmex10.ttf', '58'),
-    r'\prod'     : ('cmex10.ttf', '59'),
-    r'\int'      : ('cmex10.ttf', '5A'),
-    r'\bigcup'   : ('cmex10.ttf', '5B'),
-    r'\bigcap'   : ('cmex10.ttf', '5C'),
-    r'\biguplus' : ('cmex10.ttf', '5D'),
-    r'\bigwedge' : ('cmex10.ttf', '5E'),
-    r'\bigvee'   : ('cmex10.ttf', '5F'),
-
-    r'\coprod'       : ('cmex10.ttf', '61'),
-    r'\Leftbracket'  : ('cmex10.ttf', '68'),
-    r'\Rightbracket' : ('cmex10.ttf', '69'),    
-    r'\Leftbrace'    : ('cmex10.ttf', '6E'),    
-    r'\Rightbrace'   : ('cmex10.ttf', '6F'),
-
-    # making up some names for big sqrt symbols
-    r'\sqrt'  : ('cmex10.ttf', '70'),
-    r'\Sqrt'  : ('cmex10.ttf', '71'),
-    r'\SQRT'  : ('cmex10.ttf', '72'),
+# a character over another character
+charOverChars = {
+    # The first 2 entires in the tuple are (font, char, sizescale) for
+    # the two symbols under and over.  The third entry is the space
+    # between the two symbols in points
+    r'\angstrom' : (  ('rm', 'A', 1.0), (None, '\circ', 0.5), 0.0 ),
     }
 
+class Fonts:
+    """
+    An abstract base class for fonts that want to render mathtext
 
+    The class must be able to take symbol keys and font file names and
+    return the character metrics as well as do the drawing
+    """
 
-class MathText:
+    def get_metrics(self, font, sym, fontsize, dpi):
+        """
+        font is one of tt, it, rm, cal or None
 
-    fontfile = 'cmmi10.ttf'
-    size = 12
-    ox = 0
-    oy = 0
-    nx = 0
-    ny = 0
-    dpi = 200
+        sym is an single symbol(alphanum, punct) or a special symbol
+          like \sigma.
 
-            
+        fontsize is in points
         
-    def set_origin(self, ox, oy):
-        'Set the pen location where drawing should begin'
-        self.ox = ox
-        self.oy = oy
-
-    def set_next(self, nx, ny):
-        """
-        Set the pen location where drawing should begin for the
-        following MathText
-        """
-        self.nx = nx
-        self.ny = ny
-
-
-    def get_bbox(self):
-        bboxes = [c.get_bbox() for c in self.get_children()]
-        return bound2d_all(bboxes)
-            
-    def get_children(self):
-        raise NotImplementedError('Derived must override')
-
-    def set_offsets(self, previous):
-        """
-        Set the offsets assuming previous is the symbol before
-        you. return a new previous
-        """
-        nx, ny = previous.nx, previous.ny
-        self.ox = nx
-        self.oy = ny
-
-        for child in self.get_children():
-            previous = child.set_offsets(previous)
-            
-        left, top, width, height = self.get_bbox().get_bounds()
-        self.nx = self.ox+width
-        self.ny = self.oy
-        return previous
-
-    def draw(self, baseline):
-        for child in self.get_children():
-            child.draw(baseline)
-
-    def load_glyphs(self):
-        for child in self.get_children():
-            child.load_glyphs()
-
-    def set_size(self, size):
-        for child in self.get_children():
-            child.set_size(size)
-
-    def set_fontfile(self, fontfile):
-        for child in self.get_children():
-            child.set_fontfile(fontfile)
+        Return object has attributes - see
+        http://www.freetype.org/freetype2/docs/tutorial/step2.html for
+        a pictoral representation of these attributes
         
-class Expr(MathText):
-    def __init__(self, objs):
-        self.objs = objs
-    def __repr__(self):
-        return "Expr\n\t%s"%'\n\t'.join(['%s'%obj for obj in self.objs])
+          advance
+          height
+          width
+          xmin, xmax, ymin, ymax  - the ink rectangle of the glyph
+          """
+        raise NoteImplementedError('Derived must override')
 
-    def get_children(self):
-        return self.objs
+    def set_canvas_size(self, w, h):
+        'Dimension the drawing canvas; may be a noop'
+        self.width, self.height = w, h
 
+    def render(self, ox, oy, font, sym, fontsize, dpi):
+        pass
+        
+class BakomaTrueTypeFonts(Fonts):
+    """
+    Use the Bakoma true type fonts for rendering
+    """
+    fnames = ('cmmi10', 'cmsy10', 'cmex10',
+              'cmtt10', 'cmr10')
+    # allocate a new set of fonts
+    basepath = get_data_path()
     
-class Single(MathText):
-    def __init__(self, c):
-        self.c = c
-        if fonttable.has_key(self.c):    
-            self.fontfile, num  = fonttable[self.c]
+    fontmap = { 'cal' : 'cmsy10',
+                'rm'  : 'cmr10',
+                'tt'  : 'cmtt10',
+                'it'  : 'cmmi10',
+                None  : 'cmmi10',
+                }
+
+    def __init__(self):
+        self.glyphd = {}
+        self.fonts = dict(
+            [ (name, FT2Font(os.path.join(self.basepath, name) + '.ttf'))
+              for name in self.fnames])
+
+        for font in self.fonts.values():
+            font.clear()
+            
+    def get_metrics(self, font, sym, fontsize, dpi):
+        cmfont, metrics, glyph, offset  = \
+                self._get_info(font, sym, fontsize, dpi) 
+        return metrics
+
+
+    def _get_info (self, font, sym, fontsize, dpi):
+        'load the cmfont, metrics and glyph with caching'
+        key = font, sym, fontsize, dpi
+        tup = self.glyphd.get(key)
+
+        if tup is not None: return tup
+
+        basename = self.fontmap[font]
+
+        if bakoma_truetype.has_key(sym):    
+            basename, num  = bakoma_truetype[sym]
             num = int(num, 16)
-        elif len(self.c)==1:
-            num = ord(self.c)
+        elif len(sym)==1:
+            num = ord(sym)
         else:
-            raise ValueError('unrecognized symbol "%s"' % self.c)
+            raise ValueError('unrecognized symbol "%s"' % sym)
+        
 
-        self.num = num
-        self.glyph = None
+        cmfont = self.fonts[basename]
+        cmfont.set_size(fontsize, dpi) 
+        glyph = cmfont.load_char(num)
 
-    
-    def get_alignment(self):
-        'return the descent below baseline'
-
-        if self.fontfile=='cmex10.ttf':
-            d =   self.glyph.height/64.0/2 + OFFSET_EX10
+        if basename=='cmex10':
+            # handle strange descent problem w/ cmex
+            offset =  glyph.height/64.0/2 + 256.0/64.0*dpi/72.0
         else:
-            xmin, ymin, xmax, ymax = [val/64.0 for val in self.glyph.bbox]
-            d =  ymax
-        return abs(d)
-    
-    def load_glyphs(self):
-        self.fonts[self.fontfile].set_size(self.size, self.dpi) 
-        self.glyph = self.fonts[self.fontfile].load_char(self.num) 
+            offset = 0
 
+        xmin, ymin, xmax, ymax = [val/64.0 for val in glyph.bbox]
+        metrics = Bunch(
+            advance  = glyph.horiAdvance/64.0,
+            height   = glyph.height/64.0,
+            width    = glyph.width/64.0,
+            xmin = xmin,
+            xmax = xmax,
+            ymin = ymin+offset,
+            ymax = ymax+offset,
+            )
 
-    def get_bbox(self):
-        xmin, ymin, xmax, ymax = [val/64.0 for val in self.glyph.bbox]
-        width = xmax-xmin
-        height = ymax-ymin
-        return Bound2D(self.ox, self.oy, width, height)
+                
+        self.glyphd[key] = cmfont, metrics, glyph, offset
+        return self.glyphd[key]
 
-    def get_children(self):
-        return [self]
-    
-    def __repr__(self):
-        return "Single '%s'"%self.c
+    def set_canvas_size(self, w, h):
+        'Dimension the drawing canvas; may be a noop'
+        self.width = int(w)
+        self.height = int(h)
+        for font in self.fonts.values():
+            font.set_bitmap_size(int(w), int(h)) 
 
-    def set_offsets(self, previous):
-        xmin, ymin, xmax, ymax = [val/64.0 for val in self.glyph.bbox]
-
-
-        self.ox = previous.nx + xmin
-        self.oy = previous.ny - self.get_alignment()
-
-        self.nx = self.ox + self.glyph.horiAdvance/64.0
-        self.ny = previous.ny
-        return self
+    def render(self, ox, oy, font, sym, fontsize, dpi):
+        cmfont, metrics, glyph, offset = \
+                self._get_info(font, sym, fontsize, dpi)
         
-    def draw(self, baseline):
-        self.fonts[self.fontfile].draw_glyph_to_bitmap(
-            int(self.ox), int(baseline + self.oy), self.glyph)
+        cmfont.draw_glyph_to_bitmap(
+            int(ox),  int(self.height - oy - metrics.ymax), glyph)
 
-    def set_size(self, size):
-        self.size = size
-
-    def set_fontfile(self, fontfile):
-        if self.glyph is not None:
-            raise RuntimeError("You cannot set font after glyph loaded")
-        self.fontfile = fontfile
-        
+class BakomaPSFonts(Fonts):
+    """
+    Use the Bakoma postscript fonts for rendering to backend_ps
+    """
+    fnames = ('cmmi10', 'cmsy10', 'cmex10',
+              'cmtt10', 'cmr10')
+    # allocate a new set of fonts
+    basepath = get_data_path()
     
-class Grp(MathText):
-    def __init__(self, members):
-        self.members = members
+    fontmap = { 'cal' : 'cmsy10',
+                'rm'  : 'cmr10',
+                'tt'  : 'cmtt10',
+                'it'  : 'cmmi10',
+                None  : 'cmmi10',
+                }
 
-    def __repr__(self):
-        return "Group [%s]"%', '.join(['%s'%x for x in self.members])
+    def __init__(self):
+        self.glyphd = {}
+        self.fonts = {}
+        for name in self.fnames:
+            #print 'loading', name
+            fullpath = os.path.join(self.basepath, name) + '.afm'
+            self.fonts[name] = AFM(file(fullpath))
 
-    def get_children(self):
-        return self.members
-
-
-class Font(MathText):
-    symmap = { r'\cal' : 'cmsy10.ttf',
-               r'\rm'  : 'cmr10.ttf',
-               r'\tt'  : 'cmtt10.ttf',
-               r'\it'  : 'cmmi10.ttf',
-               }
-                          
-    def __init__(self, name, grp):
-        self.name = name
-        self.grp = grp
-        self.fontfile = self.symmap[name]
-        for child in self.get_children():
-            child.set_fontfile(self.fontfile)
-
-    def __repr__(self):
-        return "Font %s %s" % (self.name, self.grp)
-
-    def get_children(self):
-        return self.grp.get_children()
-
-
-class SubSup(MathText):
-    SUBSCALE = 0.7
-    SUBOFFSET = 0.5
-    SUPOFFSET = 0.75
-    
-    def __init__(self, type, obj):
-        self.obj = obj   
-        self.type = type
-        self.set_size(self.size)
-        
-    #def __repr__(self):
-    #    return "SubSup %s "% ' '.join(['%s'%obj for obj in self.obj])
-
-    def __repr__(self):
-        return "SubSup %s %s" % (self.type, self.obj)
-
-    def get_children(self):
-        #return self.obj.get_children()
-        #print 'gc', self.obj, type(self.obj)
-        #return [o for o in self.obj]
-        return [self.obj]
-
-
-    def set_size(self, size):
-
-        self.size = size
-        for child in self.get_children():
-            child.set_size(size*self.SUBSCALE)
-
-
-    def set_offsets(self, previous):
-
-        # set offset of children with dummy instance to get width
-        # height of children
-        class Previous: nx, ny = 0, 0
-        tmp = Previous()
-        for child in self.get_children():
-            tmpprev = child.set_offsets(tmp)
-
-        # ou is True for Over/Under layout 
-        ou = (isinstance(previous, Single) and
-              overunder.has_key(previous.c))
-
-
-        if ou:
-            # estimate self width, height for centering
-            cumw = 0
-            height = 0
-            left, top, width, height = self.get_bbox().get_bounds()
-
-            l,t,w,h = previous.get_bbox().get_bounds()
-            bottomPrev = t + h
-
+    def set_canvas_size(self, w, h):
+        'Dimension the drawing canvas; may be a noop'
+        self.pswriter = StringIO()
             
-            
-            midx = l+w/2.0
-            pad = 0.05*h
+    def get_metrics(self, font, sym, fontsize, dpi):
+        fontname, metrics, num, offset  = \
+                self._get_info(font, sym, fontsize, dpi) 
+        return metrics
 
-            self.ox = midx-width/2.0  # centered on x
 
-            if self.type == '_':
-                self.oy = bottomPrev + pad + (top-t) # this is wrong; implement ascender
+    def _get_info (self, font, sym, fontsize, dpi):
+        'load the cmfont, metrics and glyph with caching'
+        key = font, sym, fontsize, dpi
+        tup = self.glyphd.get(key)
+
+        if tup is not None: return tup
+
+        fontname = self.fontmap[font]
+
+        if ams_type1.has_key(sym):    
+            fontname, num  = ams_type1[sym]
+            num = int(num, 16)
+        elif len(sym)==1:
+            num = ord(sym)
+        else:
+            raise ValueError('unrecognized symbol "%s"' % sym)
+        
+
+        cmfont = self.fonts[fontname]
+
+        [llx, lly, urx, ury] = [fontsize*0.001*val for val in cmfont.get_bbox_char(num, isord=True)]
+        width  = fontsize*0.001*cmfont.get_width_char(num, isord=True)
+        height = ury - lly
+
+        metrics = Bunch(
+            advance  = width,
+            height   = height,
+            width    = width,
+            xmin = llx,
+            xmax = urx,
+            ymin = lly,
+            ymax = ury,
+            )
+
+        offset = 0
+        return fontname, metrics, num, offset
+
+    def render(self, ox, oy, font, sym, fontsize, dpi):
+        cmfont, metrics, num, offset = \
+                self._get_info(font, sym, fontsize, dpi)
+
+        pos = '%1.3f %1.3f' % (ox, oy)
+        
+        ps = """\
+/%(cmfont)s findfont
+%(fontsize)s scalefont
+setfont
+%(pos)s rmoveto
+(%(num)d#) show
+""" % locals()
+
+        self.pswriter.write(ps)
+        
+class Element:
+    fontsize = 12
+    dpi = 72
+    font = 'it'
+    _padx, _pady = 2, 2  # the x and y padding in points
+    _scale = 1.0
+    
+    def __init__(self):
+        # a dict mapping the keys above, below, subscript,
+        # superscript, right to Elements in that position
+        self.neighbors = {}
+        self.ox, self.oy = 0, 0
+        
+    def advance(self):
+        'get the horiz advance'
+        raise NotImplementedError('derived must override')
+
+    def height(self):
+        'get the element height: ymax-ymin'
+        raise NotImplementedError('derived must override')        
+
+    def width(self):
+        'get the element width: xmax-xmin'
+        raise NotImplementedError('derived must override')        
+
+    def xmin(self):
+        'get the xmin of ink rect'
+        raise NotImplementedError('derived must override')        
+
+    def xmax(self):
+        'get the xmax of ink rect'
+        raise NotImplementedError('derived must override')        
+
+    def ymin(self):
+        'get the ymin of ink rect'
+        raise NotImplementedError('derived must override')        
+
+    def ymax(self):
+        'get the ymax of ink rect'
+        raise NotImplementedError('derived must override')        
+
+
+    def set_font(self, font):
+        'set the font (one of tt, it, rm , cal)'
+        raise NotImplementedError('derived must override')        
+
+    def render(self):
+        'render to the fonts canvas'
+        for element in self.neighbors.values():
+            element.render()
+
+
+    def set_origin(self, ox, oy):
+        self.ox, self.oy = ox, oy
+
+        # order matters! right needs to be evaled last
+        keys = ('above', 'below', 'subscript', 'superscript', 'right')
+        for loc in keys:
+            element = self.neighbors.get(loc)
+            if element is None: continue
+
+            if loc=='above':
+                nx = self.centerx() - element.width()/2.0
+                ny = self.ymax() + self.pady()
+            elif loc=='below':
+                nx = self.centerx() - element.width()/2.0
+                ny = self.ymin() - self.pady() - element.height()
+            elif loc=='superscript':
+                nx = self.xmax() 
+                ny = self.ymax() - self.pady()
+            elif loc=='subscript':
+                nx = self.xmax() 
+                ny = self.oy - 0.5*element.height() 
+            elif loc=='right':
+                nx = self.ox + self.advance()
+                if self.neighbors.has_key('subscript'):
+                    o = self.neighbors['subscript']
+                    nx = max(nx, o.ox + o.advance())
+                if self.neighbors.has_key('superscript'):
+                    o = self.neighbors['superscript']
+                    nx = max(nx, o.ox + o.advance())
+                    
+                ny = self.oy
+            element.set_origin(nx, ny)
+
+
+    def set_size_info(self, fontsize, dpi):
+        self.fontsize = self._scale*fontsize
+        self.dpi = dpi
+        for loc, element in self.neighbors.items():
+            if loc in ('subscript', 'superscript'):
+                element.set_size_info(0.7*self.fontsize, dpi)
             else:
-                self.oy = t-pad
-
-            self.nx = self.ox
-            self.ny = self.oy
-        else:
-            l,t,w,h = previous.get_bbox().get_bounds()
-            if self.type == '_': deltay = self.SUBOFFSET*h
-            else: deltay = -self.SUPOFFSET*h
-
-            # move the sub/supscript back a little from a normal
-            # offset
-            deltax = -0.1*(previous.nx-previous.ox)
+                element.set_size_info(self.fontsize, dpi)
 
 
-            self.ox = previous.nx
-            self.oy = previous.ny
+    def pady(self):
+        return self.dpi/72.0*self._pady
+        
+    def padx(self):
+        return self.dpi/72.0*self._padx
 
-            # set the temporarily for setting child offsets in tmpprev
-            # below and then restore
-            self.nx = previous.nx + deltax
-            self.ny = previous.ny + deltay
+    def set_padx(self, pad):
+        'set the y padding in points'
+        self._padx = pad
+
+    def set_pady(self, pad):
+        'set the y padding in points'
+        self._pady = pad
+
+    def set_scale(self, scale):
+        'scale the element by scale'
+        self._scale = scale
+        
+    def centerx(self):
+        return self.ox + self.advance()/2.0
+
+    def centery(self):
+        return 0.5 * (self.ymax() + self.ymin() ) 
+
+    def __repr__(self):
+        return str(self.__class__) + str(self.neighbors)
+               
+class SpaceElement(Element):
+    'blank horizontal space'
+    def __init__(self, space):
+        'space is the amount of blank space in fraction of fontsize'
+        Element.__init__(self)
+        self.space = space
+
+    def advance(self):
+        'get the horiz advance'
+        return self.dpi/72.0*self.space*self.fontsize
+
+    def height(self):
+        'get the element height: ymax-ymin'
+        return 0
+
+    def width(self):
+        'get the element width: xmax-xmin'
+        return self.advance()
+        
+    def xmin(self):
+        'get the minimum ink in x'
+        return self.ox 
+
+    def xmax(self):
+        'get the max ink in x'
+        return self.ox + self.advance()
+
+    def ymin(self):
+        'get the minimum ink in y'
+        return self.oy 
+
+    def ymax(self):
+        'get the max ink in y'
+        return self.oy 
+
+    def set_font(self, f):
+        # space doesn't care about font, only size
+        pass
+    
+class SymbolElement(Element):
+    def __init__(self, sym):
+        Element.__init__(self)
+        self.sym = sym
+
+    def set_font(self, font):
+        'set the font (one of tt, it, rm , cal)'
+        self.font = font
+
+    def set_origin(self, ox, oy):
+        Element.set_origin(self, ox, oy)
+
+    def set_size_info(self, fontsize, dpi):        
+        Element.set_size_info(self, fontsize, dpi)
+        self.metrics = Element.fonts.get_metrics(
+            self.font, self.sym, self.fontsize, dpi)
+
+    def advance(self):
+        'get the horiz advance'
+        return self.metrics.advance
 
 
-        tmp = self
-        for child in self.get_children():
-            tmp = child.set_offsets(tmp)
-            
-        if ou: return previous
-        else:
-            # now restore the proper offsets
-            self.nx = child.nx
-            self.ny = child.ny - deltay
-            return self
+    def height(self):
+        'get the element height: ymax-ymin'
+        return self.metrics.height
+
+    def width(self):
+        'get the element width: xmax-xmin'
+        return self.metrics.width
+        
+    def xmin(self):
+        'get the minimum ink in x'
+        return self.ox + self.metrics.xmin
+
+    def xmax(self):
+        'get the max ink in x'
+        return self.ox + self.metrics.xmax
+
+    def ymin(self):
+        'get the minimum ink in y'
+        return self.oy + self.metrics.ymin
+
+    def ymax(self):
+        'get the max ink in y'
+        return self.oy + self.metrics.ymax
+
+    def render(self):
+        'render to the fonts canvas'
+        Element.render(self)
+        Element.fonts.render(
+            self.ox, self.oy, 
+            self.font, self.sym, self.fontsize, self.dpi)
+
+    def __repr__(self):
+        return self.sym
+
+    
+class GroupElement(Element):
+    """
+    A group is a collection of elements
+    """
+    def __init__(self, elements):
+        Element.__init__(self)
+        self.elements = elements
+        for i in range(len(elements)-1):
+            self.elements[i].neighbors['right'] = self.elements[i+1]
+
+    def set_font(self, font):
+        'set the font (one of tt, it, rm , cal)'
+        for element in self.elements:
+            element.set_font(font)
+        
+    def set_size_info(self, fontsize, dpi):        
+        self.elements[0].set_size_info(self._scale*fontsize, dpi)
+        Element.set_size_info(self, fontsize, dpi)
+
+    def set_origin(self, ox, oy):
+        self.elements[0].set_origin(ox, oy)
+        Element.set_origin(self, ox, oy)
+
+
+    def advance(self):
+        'get the horiz advance'
+        return self.elements[-1].xmax() - self.elements[0].ox 
+
+
+    def height(self):
+        'get the element height: ymax-ymin'
+        ymax = max([e.ymax() for e in self.elements])
+        ymin = min([e.ymin() for e in self.elements])
+        return ymax-ymin
+    
+    def width(self):
+        'get the element width: xmax-xmin'
+        xmax = max([e.xmax() for e in self.elements])
+        xmin = min([e.xmin() for e in self.elements])
+        return xmax-xmin
+
+    def render(self):
+        'render to the fonts canvas'
+        Element.render(self)
+        self.elements[0].render()
+
+    def xmin(self):
+        'get the minimum ink in x'
+        return min([e.xmin() for e in self.elements])
+
+    def xmax(self):
+        'get the max ink in x'
+        return max([e.xmax() for e in self.elements])        
+
+
+    def ymin(self):
+        'get the minimum ink in y'
+        return max([e.ymin() for e in self.elements])        
+
+    def ymax(self):
+        'get the max ink in y'
+        return max([e.ymax() for e in self.elements])                
+
+    def __repr__(self):
+        return 'Group: [ %s ]' % ' '.join([str(e) for e in self.elements])
+
+class ExpressionElement(GroupElement):
+    """
+    The entire mathtext expression
+    """
+
+    def __repr__(self):
+        return 'Expression: [ %s ]' % ' '.join([str(e) for e in self.elements])
+
+
 
 class Handler:
+    symbols = []
     
-    def expr(self, s, loc, toks):
-        self.expr = Expr(toks)
+    def clear(self):
+        self.symbols = []
+
+    def expression(self, s, loc, toks):
+        self.expr = ExpressionElement(toks)
         return loc, [self.expr]
 
-    def singlesym(self, s, loc, toks):
+    def space(self, s, loc, toks):
         assert(len(toks)==1)
-        #print 'singlesym', toks
-        single = Single(toks[0])
-        return loc, [single]
+
+        if toks[0]==r'\ ': num = 0.30 # 50% of fontsize        
+        elif toks[0]==r'\/': num = 0.1 # 10% of fontsize
+        else:  # vspace
+            num = float(toks[0][1]) # get the num out of \hspace{num}
+            
+        element = SpaceElement(num)
+        self.symbols.append(element)
+        return loc, [element]
+
+    def symbol(self, s, loc, toks):
+
+        assert(len(toks)==1)
+
+        s  = toks[0]
+        #print 'sym', toks[0]
+        if charOverChars.has_key(s):
+            under, over, pad = charOverChars[s]
+            font, tok, scale = under
+            sym = SymbolElement(tok)
+            if font is not None:
+                sym.set_font(font)
+            sym.set_scale(scale)
+            sym.set_pady(pad)
+
+            font, tok, scale = over
+            sym2 = SymbolElement(tok)
+            if font is not None:
+                sym2.set_font(font)
+            sym2.set_scale(scale)
+
+            sym.neighbors['above'] = sym2
+            self.symbols.append(sym2)
+        else:
+            #if toks[0]==' ': print 'space!'
+            sym = SymbolElement(toks[0])
+        self.symbols.append(sym)
+        
+        return loc, [sym]
     
-    def grp(self, s, loc, toks):
+    def group(self, s, loc, toks):
         assert(len(toks)==1)
         #print 'grp', toks
-        grp = Grp(toks[0])
+        grp = GroupElement(toks[0])
         return loc, [grp]
 
-    def fontgrp(self, s, loc, toks):
+    def font(self, s, loc, toks):
+
         assert(len(toks)==1)
         name, grp = toks[0]
         #print 'fontgrp', toks
-        font = Font(name, grp)
-        return loc, [font]
+        grp.set_font(name[1:])  # suppress the slash
+        return loc, [grp]
 
-    def subsupgrp(self, s, loc, toks):
+    def subscript(self, s, loc, toks):
         assert(len(toks)==1)
         #print 'subsup', toks
-        updown = toks[0][0]
-        objs = toks[0][1]
-        subsup = SubSup(updown, objs)
-        return loc, [SubSup(updown, objs)]
+        prev, under, next = toks[0]
+
+        if self.is_overunder(prev):
+            prev.neighbors['below'] = next
+        else:
+            prev.neighbors['subscript'] = next
+
+        return loc, [prev]
+
+    def is_overunder(self, prev):
+        return isinstance(prev, SymbolElement) and overunder.has_key(prev.sym)
+    
+    def superscript(self, s, loc, toks):
+        assert(len(toks)==1)
+        #print 'subsup', toks
+        prev, under, next = toks[0]
+
+        if self.is_overunder(prev):
+            prev.neighbors['above'] = next
+        else:
+            prev.neighbors['superscript'] = next
+
+        return loc, [prev]
+
+    def subsuperscript(self, s, loc, toks):
+        assert(len(toks)==1)
+        #print 'subsup', toks
+        prev, undersym, down, oversym, up = toks[0]
+
+        if self.is_overunder(prev):
+            prev.neighbors['below'] = down
+            prev.neighbors['above'] = up
+        else:
+            prev.neighbors['subscript'] = down
+            prev.neighbors['superscript'] = up
+
+        return loc, [prev]
+
 
 
 handler = Handler()
@@ -757,6 +805,7 @@ ampersand =  Literal('&')
 
 misc = exclamation | at | percent | ampersand
 
+number = Combine(Word(nums) + Optional(Literal('.')) + Optional( Word(nums) ))
 
 plus = Literal('+')
 minus = Literal('-')
@@ -764,88 +813,184 @@ times = Literal('*')
 div = Literal('/')
 binop = plus | minus | times | div
 
-underscore = Literal('_')
-superscript = Literal('^')
 
-
-roman = Literal('rm')
-cal   = Literal('cal')
-italics = Literal('it')
+roman      = Literal('rm')
+cal        = Literal('cal')
+italics    = Literal('it')
 typewriter = Literal('tt')
-fontname = roman | cal | italics | typewriter
+fontname   = roman | cal | italics | typewriter
 
 texsym = Combine(bslash + Word(alphanums) + NotAny(lbrace))
 
-char = Word(alphanums + ' ', exact=1)
+char = Word(alphanums + ' ', exact=1).leaveWhitespace()
 
-singlesym = (texsym ^ char ^ binop ^ relation ^ punctuation ^ misc ^ grouping ).setParseAction(handler.singlesym).leaveWhitespace()
+space = (Literal(r'\ ') | Literal(r'\/') | Group(Literal(r'\hspace{') + number + Literal('}'))).setParseAction(handler.space).setName('space')
 
-subsupgrp = Forward().setParseAction(handler.subsupgrp)
-symbol    = singlesym ^ subsupgrp 
-grp       = Group( lbrace +  OneOrMore(symbol) + rbrace).setParseAction(handler.grp)
-fontgrp   = Group( Combine(bslash + fontname) + grp).setParseAction(handler.fontgrp)
-#subsupgrp << Group( (underscore ^ superscript) + (symbol ^ grp ^ fontgrp ) )
-subsupgrp << Group( (underscore ^ superscript) + (symbol ^ grp ^ fontgrp ) + Optional(subsupgrp) )
+symbol = (texsym ^ char ^ binop ^ relation ^ punctuation ^ misc ^ grouping  ).setParseAction(handler.symbol).leaveWhitespace()
 
-group  = grp ^ fontgrp.leaveWhitespace() ^ subsupgrp
-#group  = grp ^ fontgrp.leaveWhitespace() ^ OneOrMore(subsupgrp)
-expr = OneOrMore(symbol ^ group).setParseAction(handler.expr)
+subscript = Forward().setParseAction(handler.subscript).setName("subscript")
+superscript = Forward().setParseAction(handler.superscript).setName("superscript")
+subsuperscript = Forward().setParseAction(handler.subsuperscript).setName("subsuperscript")
 
-def math_parse_s(s, dpi, fontsize):
+
+group = Group( lbrace + OneOrMore(symbol^subscript^superscript^subsuperscript^space) + rbrace).setParseAction(handler.group).setName("group")
+
+
+
+symgroup = symbol ^ group
+
+subscript << Group( symgroup + Literal('_') + symgroup  )
+superscript << Group( symgroup + Literal('^') + symgroup  )
+subsuperscript << Group( symgroup + Literal('_') + symgroup + Literal('^') + symgroup  )
+
+
+font = Group( Combine(bslash + fontname) + group).setParseAction(handler.font).setName("font")
+
+expression = OneOrMore(
+    space ^ font ^ symbol ^ subscript ^ superscript ^ subsuperscript ^ group ).setParseAction(handler.expression).setName("expression")
+
+####
+
+
+
+def math_parse_s_ft2font(s, dpi, fontsize):
     """
     Parse the math expression s, return the (bbox, fonts) tuple needed
     to render it.
 
     fontsize must be in points
 
-    bbox: left, bottom, width, heigt
-    fonts: a seq of FT2Fonts
+    return is width, height, fonts
     """
     cacheKey = (s, dpi, fontsize)
+    #print 'processing s', s
     s = s[1:-1]  # strip the $ from front and back
-    if math_parse_s.cache.has_key(cacheKey):
-        return math_parse_s.cache[cacheKey]
-    fnames = ('cmmi10.ttf', 'cmsy10.ttf', 'cmex10.ttf',
-              'cmtt10.ttf', 'cmr10.ttf')
-    # allocate a new set of fonts
-    basepath = get_data_path()
-    MathText.fonts = dict([ (name, FT2Font(os.path.join(basepath, name)))
-                            for name in fnames])
+    if math_parse_s_ft2font.cache.has_key(cacheKey):
+        w, h, bfonts = math_parse_s_ft2font.cache[cacheKey]
+        return w, h, bfonts.fonts.values()
 
-    MathText.dpi = dpi
-    tokens = expr.parseString( s )
-    handler.expr.set_size(fontsize)
-    handler.expr.load_glyphs()
-    #for  o in handler.expr.objs:
-    #    print o
-    #print expr
+    bakomaFonts = BakomaTrueTypeFonts()
+    Element.fonts = bakomaFonts
+    handler.clear()
+    expression.parseString( s )
 
-    class Previous:
-        nx = 0
-        ny = 0
+    handler.expr.set_size_info(fontsize, dpi)
 
-    previous = Previous()
-    handler.expr.set_offsets(previous)
+    # set the origin once to allow w, h compution
+    handler.expr.set_origin(0, 0)
+    xmin = min([e.xmin() for e in handler.symbols])
+    xmax = max([e.xmax() for e in handler.symbols])
+    ymin = min([e.ymin() for e in handler.symbols])
+    ymax = max([e.ymax() for e in handler.symbols])
 
+    # now set the true origin - doesn't affect with and height
+    w, h =  xmax-xmin, ymax-ymin
+    # a small pad for the canvas size
+    w += 2
+    h += 2
 
-    l,t,w,h  = handler.expr.get_bbox().get_bounds()
-    #h += OFFSET_EX10
-    oys = [o.oy for o in handler.expr.get_children()]
-    maxoy = abs(max(oys))
+    handler.expr.set_origin(0, h-ymax)
 
-    padx = 5
-    pady = int(max(absolute(oys)))
-    pady = 60
-    #pady = 5
+    Element.fonts.set_canvas_size(w,h)
+    handler.expr.render()
+    handler.clear()
 
-    for name, font in MathText.fonts.items():
-        font.set_bitmap_size(int(w)+padx, int(h)+pady) # todo: hack alert
+    math_parse_s_ft2font.cache[cacheKey] = w, h, bakomaFonts
+    return w, h, bakomaFonts.fonts.values()
 
-    bounds = l, t+h, w, h
-    handler.expr.draw(h)
+math_parse_s_ft2font.cache = {}
 
 
-    ret = bounds, MathText.fonts.values()
-    math_parse_s.cache[cacheKey] = ret
-    return ret
-math_parse_s.cache = {}
+def math_parse_s_ps(s, dpi, fontsize):
+    """
+    Parse the math expression s, return the (bbox, fonts) tuple needed
+    to render it.
+
+    fontsize must be in points
+
+    return is width, height, fonts
+
+    """
+    s = s[1:-1]  # strip the $ from front and back
+    fonts = BakomaPSFonts()
+    Element.fonts = fonts
+    handler.clear()
+    expression.parseString( s )
+
+    handler.expr.set_size_info(fontsize, dpi)
+
+    # set the origin once to allow w, h compution
+    handler.expr.set_origin(0, 0)
+    xmin = min([e.xmin() for e in handler.symbols])
+    xmax = max([e.xmax() for e in handler.symbols])
+    ymin = min([e.ymin() for e in handler.symbols])
+    ymax = max([e.ymax() for e in handler.symbols])
+
+    # now set the true origin - doesn't affect with and height
+    w, h =  xmax-xmin, ymax-ymin
+    # a small pad for the canvas size
+    w += 2
+    h += 2
+
+    handler.expr.set_origin(0, h-ymax)
+
+    Element.fonts.set_canvas_size(w,h)
+    handler.expr.render()
+    handler.clear()
+
+    fh = file('tmp.ps', 'w')
+    print >>fh, """\
+%!PS
+%% Created by matplotlib http://matplotlib.sourceforge.net
+%
+%%EndComments
+/inch {72 mul} def
+%%EndProlog
+"""
+
+    print  >>fh, fonts.pswriter.getvalue()
+    print  >>fh, 'showpage'
+    return 0, 0, ''
+
+
+math_parse_s_ps.cache = {}
+
+
+
+
+
+if __name__=='__main__':
+
+    
+
+    s = r'$dz/dt \/ = \/ \gamma x^2 \/ + \/ \rm{sin}(2\pi y+\phi)$'
+    #s = r'$x^1 2$'
+    #s = r'$\alpha_{i+1}^j \/ = \/ \rm{sin}(2\pi f_j t_i) e^{-5 t_i/\tau}$'
+    #s = r'$\cal{R}\prod_{i=\alpha_{i+1}}^\infty a_i\rm{sin}(2 \pi f x_i)$'
+    #s = r'$\bigodot \bigoplus \cal{R} a_i\rm{sin}(2 \pi f x_i)$'
+    #s = r'$x_i$'
+    #s = r'$5\/\angstrom\hspace{ 2.0 }\pi$'
+    #s = r'$x+1$'
+    #w, h, fonts = math_parse_s_ft2font(s, 20, 72)
+
+    w, h, fonts = math_parse_s_ps(s, 20, 72)
+
+    print 
+    if 0:  # ft2font
+        from matplotlib.backend_bases import GraphicsContextBase
+        from matplotlib.backends._backend_agg import RendererAgg
+
+        gc = GraphicsContextBase()
+        width, height = 600, 600
+        renderer = RendererAgg(width, height, 72)
+
+        for font in Element.fonts.fonts.values():
+            renderer.draw_text( font, 20, 200, (0,0,0,1))
+            renderer.draw_rectangle(gc, None, 20, height-200, w, h)
+
+
+        import Image
+        s = renderer.tostring_rgb()
+        im = Image.fromstring( "RGB", (width,height), s)
+        im.show()
+

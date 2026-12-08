@@ -16,10 +16,12 @@ from backend_gtk import gtk, FigureManagerGTK, FigureCanvasGTK,\
 from _gtkagg import agg_to_gtk_drawable
 
 
+DEBUG = 0
 def new_figure_manager(num, *args):
     """
     Create a new figure manager instance
     """
+    if DEBUG: print 'backend_gtkagg.new_figure_manager'
     thisFig = Figure(*args)
     canvas = FigureCanvasGTKAgg(thisFig)
     return FigureManagerGTK(canvas, num)
@@ -32,47 +34,41 @@ class FigureCanvasGTKAgg(FigureCanvasGTK):
         gtk.gdk.drawable.
 
         """
+        if DEBUG: print 'FigureCanvasGTKAgg.draw'        
         drawable = self.window
         if drawable is None: return
 
         agg = self.switch_backends(FigureCanvasAgg)
         agg.draw()
-
-        w, h = agg.renderer.width, agg.renderer.height
         agg_to_gtk_drawable(drawable, agg.renderer._renderer)
+        self.renderer = agg.renderer
 
-        
+
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',
                      orientation='portrait'):
-        
-        origDPI = self.figure.dpi.get()
-        root, ext = os.path.splitext(filename)
-
-        if ext.find('ps')>=0 or ext.find('ep') >= 0:
-            # import here for effciency
-            from backend_ps import FigureCanvasPS
-            ps = self.switch_backends(FigureCanvasPS)
-            ps.print_figure(filename, 72, facecolor, edgecolor, orientation)
-        else:
-            agg = self.switch_backends(FigureCanvasAgg)
-            agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
-
-        self.figure.dpi.set(origDPI)
-        for a in self.figure.axes: a.resize()
+        if DEBUG: print 'FigureCanvasGTKAgg.print_figure'
+        agg = self.switch_backends(FigureCanvasAgg)
+        agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
 
     def configure_event(self, widget, event=None):
+        if DEBUG: print 'FigureCanvasGTKAgg.configure_event'
         if widget.window is None: return 
 
         w,h = widget.window.get_size()
         if w==1 or h==1: return # empty fig
 
-        self.figure.bbox.set_bounds(0, 0, w, h)
-        for a in self.figure.axes: a.resize()
+        # compute desired figure size in inches
+        dpival = self.figure.dpi.get()
+        winch = w/dpival
+        hinch = h/dpival
+        
+        self.figure.set_figsize_inches(winch, hinch)
         
         return gtk.TRUE
     
     def expose_event(self, widget, event):
+        if DEBUG: print 'FigureCanvasGTKAgg.expose_event'        
         if widget.window is None: return 
 
         def callback(w):

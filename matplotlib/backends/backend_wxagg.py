@@ -63,7 +63,8 @@ class FigureCanvasWxAgg(FigureCanvasWx):
         """
         Render the figure to hardcopy
         """
-        pass            
+        agg = self.switch_backends(FigureCanvasAgg)
+        agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
     
 
 def new_figure_manager(num, *args):

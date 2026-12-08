@@ -29,10 +29,10 @@ from cbook import enumerate, True, False, is_string_like, iterable
 from font_manager import FontProperties
 from lines import Line2D
 from mlab import linspace
-from patches import Patch, Rectangle, bbox_artist
+from patches import Patch, Rectangle, bbox_artist, draw_bbox
 from text import Text
-from transforms import Bound1D, Transform, bound2d_all, \
-     transform_bound2d, inverse_transform_bound2d
+from transforms import Bbox, Point, Value, get_bbox_transform, bbox_all,\
+     unit_bbox, inverse_transform_bbox
 
 
 class Legend(Artist):
@@ -84,18 +84,17 @@ class Legend(Artist):
     AXESPAD = 0.02     # the border between the axes and legend edge
 
 
-    def __init__(self, dpi, bbox, handles, labels, loc):
-        Artist.__init__(self, dpi, bbox)
+    def __init__(self, parent, handles, labels, loc):
+        Artist.__init__(self)
         if is_string_like(loc) and not self.codes.has_key(loc):
             print >>sys.stderr, 'Unrecognized location %s. Falling back on upper right; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys()))
         if is_string_like(loc): loc = self.codes.get(loc, 1)
         
 
+        self.set_figure(parent.figure)
+        self.parent = parent
+        self.set_transform( get_bbox_transform( unit_bbox(), parent.bbox) )
         self._loc = loc   
-
-        # use axes coords
-        self.transx = Transform( Bound1D(0,1), self.bbox.x )
-        self.transy = Transform( Bound1D(0,1), self.bbox.y )
 
         # make a trial box in the middle of the axes.  relocate it
         # based on it's bbox
@@ -113,35 +112,56 @@ class Legend(Artist):
         bottom = top-HEIGHT
         left -= self.HANDLELEN + self.HANDLETEXTSEP + self.PAD
         self._patch = Rectangle(
-            self.dpi, self.bbox,
             xy=(left, bottom), width=0.5, height=HEIGHT*len(self._texts),
             facecolor='w', edgecolor='k',
-            transx = self.transx,
-            transy = self.transy,
             )
-
+        self._set_artist_props(self._patch)
         self._drawFrame = True
+
+    def _set_artist_props(self, a):
+        a.set_figure(self.figure)
+        a.set_transform(self._transform)
         
     def _approx_text_height(self):
-        return self.FONTSIZE/72.0*self.dpi.get()/self.bbox.y.interval()
+        return self.FONTSIZE/72.0*self.figure.dpi.get()/self.parent.bbox.height()
 
             
-    def _draw(self, renderer):
+    def draw(self, renderer):
+
         self._update_positions(renderer)
-        if self._drawFrame:
-            self._patch.draw(renderer)
-        for h in self._handles: h.draw(renderer)
+        if self._drawFrame:  self._patch.draw(renderer)
+        for h in self._handles:            
+            h.draw(renderer)
+            if 0: bbox_artist(h, renderer)
+
         for t in self._texts:
             if 0: bbox_artist(t, renderer)
             t.draw(renderer)
 
+        #draw_bbox(self.save, renderer, 'g')
+        #draw_bbox(self.ibox, renderer, 'r', self._transform)
+
     def _get_handle_text_bbox(self, renderer):
         'Get a bbox for the text and lines in axes coords'
-        boxes = [t.get_window_extent(renderer) for t in self._texts]
-        boxes.extend([h.get_window_extent() for h in self._handles])
-        bbox = bound2d_all(boxes)
-        return inverse_transform_bound2d(bbox, self.transx, self.transy)
+        boxes = []
+        bboxesText = [t.get_window_extent(renderer) for t in self._texts]
+        bboxesHandles = [h.get_window_extent(renderer) for h in self._handles]
 
+
+        if 0:
+            for box in bboxesText:
+                print 'text', box.get_bounds()
+            for box in bboxesHandles:
+                print 'handle', box.get_bounds()
+        bboxesAll = bboxesText
+        bboxesAll.extend(bboxesHandles)
+        bbox = bbox_all(bboxesAll)
+        self.save = bbox
+
+        ibox =  inverse_transform_bbox(self._transform, bbox)
+        self.ibox = ibox
+
+        return ibox
         
     def _get_handles(self, handles, texts):
         HEIGHT = self._approx_text_height()
@@ -152,23 +172,21 @@ class Legend(Artist):
             x -= self.HANDLELEN + self.HANDLETEXTSEP
             if isinstance(handle, Line2D):
                 ydata = (y-HEIGHT/2)*ones(self._xdata.shape, Float)
-                legline = Line2D(self.dpi, self.bbox, self._xdata, ydata,
-                                 transx=self.transx, transy=self.transy)
+                legline = Line2D(self._xdata, ydata)
+                self._set_artist_props(legline)
                 legline.copy_properties(handle)
                 legline.set_markersize(0.6*legline.get_markersize())
                 legline.set_data_clipping(False)
                 ret.append(legline)
             elif isinstance(handle, Rectangle):
 
-                p = Rectangle(self.dpi, self.bbox,
-                              xy=(min(self._xdata), y-3/4*HEIGHT),
+                p = Rectangle(xy=(min(self._xdata), y-3/4*HEIGHT),
                               width = self.HANDLELEN, height=HEIGHT/2,
-                              transx=self.transx, transy=self.transy)
+                              )
+                self._set_artist_props(p)
                 p.copy_properties(handle)
                 ret.append(p)
-                
-                
-                    
+                                               
         return ret
 
     def draw_frame(self, b):
@@ -201,26 +219,18 @@ class Legend(Artist):
         ret = []  # the returned list of text instances
         for l in labels:
             text = Text(
-                self.dpi, self.bbox,
                 x=x, y=pos,
                 text=l,
                 fontproperties=FontProperties(size='smaller'),
-                #fontsize=self.FONTSIZE,
                 verticalalignment='top',
                 horizontalalignment='left',
-                transx = self.transx,
-                transy = self.transy,
                 )
+            self._set_artist_props(text)
             ret.append(text)
             pos -= HEIGHT
             
         return ret
 
-    def get_child_artists(self):
-        l =  [self._patch]
-        l.extend(self._texts)
-        l.extend(self._handles)
-        return l
             
     def get_window_extent(self):
         return self._patch.get_window_extent()
@@ -250,7 +260,7 @@ class Legend(Artist):
 
         def get_tbounds(text):  #get text bounds in axes coords
             bbox = text.get_window_extent(renderer)
-            bboxa = inverse_transform_bound2d(bbox, self.transx, self.transy)
+            bboxa = inverse_transform_bbox(self._transform, bbox)
             return bboxa.get_bounds()
             
         hpos = []
@@ -274,12 +284,11 @@ class Legend(Artist):
                 handle.set_height(h/2)
 
         # Set the data for the legend patch
-        bbox = self._get_handle_text_bbox(renderer)
-        bbox.x.scale(1 + self.PAD)
-        bbox.y.scale(1 + self.PAD)
+        bbox = self._get_handle_text_bbox(renderer).deepcopy()
+        bbox.scale(1 + self.PAD, 1 + self.PAD)
         l,b,w,h = bbox.get_bounds()
         self._patch.set_bounds(l,b,w,h)
-        
+
         BEST, UR, UL, LL, LR, R, CL, CR, LC, UC, C = range(11)
         ox, oy = 0, 0                           # center
 

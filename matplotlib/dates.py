@@ -507,6 +507,31 @@ else:
             except AttributeError: return 0,0,0
 
 
+    class intdate(int, DateConverter):
+         '''Subclasses int for use as dates.'''
+         def __init__(self, ordinal):
+             int.__init__(self, ordinal)
+             self.__date = datetime.date.fromtimestamp(ordinal)
+
+         day = property(fget=lambda self:self.__date.day)
+         month = property(fget=lambda self:self.__date.month)
+         year = property(fget=lambda self:self.__date.year)
+
+         def isoformat(self): return self.__date.isoformat()
+
+         def timetuple(self): return self.__date.timetuple()
+
+         def date(self): return self.__date
+
+         def epoch(self, x):
+             'convert userland datetime instance x to epoch'
+             return x
+
+         def from_epoch(self, e):
+             'return an instance of your date from the epoch'
+             return intdate(e)
+
+
 try:
     import mx.DateTime
 except ImportError:

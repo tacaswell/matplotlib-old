@@ -334,7 +334,7 @@ def pieces(seq, num=2):
    start = 0
    while 1:
       item = seq[start:start+num]
-      if not item: break
+      if not len(item): break
       yield item
       start += num
 

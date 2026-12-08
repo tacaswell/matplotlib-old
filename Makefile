@@ -1,7 +1,19 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.29 2004/04/21 15:28:55 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.33 2004/05/19 19:55:18 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.33  2004/05/19 19:55:18  jdh2358
+# sync to 0.54
+#
+# Revision 1.32  2004/05/17 15:08:44  jdh2358
+# updated goals and what's new
+#
+# Revision 1.31  2004/05/04 20:39:16  jdh2358
+# fixed makefile and some text bugs
+#
+# Revision 1.30  2004/04/26 19:41:47  barrett
+# Added a line to the htmldocs section to create the license.html.template file with the appropriate version number.
+#
 # Revision 1.29  2004/04/21 15:28:55  jdh2358
 # sync to 0.53
 #
@@ -109,19 +121,20 @@ clean:
 
 
 release: ${DISTFILES}
-	${PYTHON} license.py ${VERSION};\
+	${PYTHON} license.py ${VERSION} license/LICENSE;\
 	${PYTHON} setup.py sdist --formats=gztar,zip;
 
 pyback: 
 	tar cvfz pyback.tar.gz *.py matplotlib/*.py examples/*.py matplotlib/backends/*.py unit/*.py
 
 htmldocs: 
-
 	cp examples/*.py htdocs/examples;\
-	cp .matplotlibrc NUMARRAY_ISSUES API_CHANGES htdocs/;\
+	cp .matplotlibrc CHANGELOG NUMARRAY_ISSUES API_CHANGES htdocs/;\
+	${PYTHON} license.py ${VERSION} htdocs/license.html.template;\
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cfz site.tar.gz *.html screenshots tut examples gd .matplotlibrc NUMARRAY_ISSUES  API_CHANGES;\
+	tar cfz site.tar.gz *.html screenshots tut examples gd .matplotlibrc CHANGELOG NUMARRAY_ISSUES  API_CHANGES;\
 	cd ..;\
-	cp -a matplotlib htdocs/;
+	cp -a matplotlib htdocs
+

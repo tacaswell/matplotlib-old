@@ -4,32 +4,22 @@ from numerix import array, arange, sin, cos, pi, Float
 from artist import Artist
 from cbook import True, False, enumerate
 from colors import colorConverter
-from transforms import Bound2D, Transform
+from transforms import bound_vertices
 
 class Patch(Artist):
     """
     A patch is a 2D thingy with a face color and an edge color
 
-    Public attributes:
-    dpi    : a DPI instance
-    bbox   : a Bound2D instance in display coords
-    transx : a Transform instance
-    transy : a Transform instance
     """
     
-    def __init__(self, dpi, bbox, edgecolor='k', facecolor='b',                
+    def __init__(self, edgecolor='k', facecolor='b',                
                  fill=1,
-                 transx=Transform(),
-                 transy=Transform(),
                  ):
-        Artist.__init__(self, dpi, bbox)
-
+        Artist.__init__(self)
         self._edgecolor = edgecolor
         self._facecolor = facecolor
         self.fill = fill
         self._linewidth=0.5
-        self.transx = transx
-        self.transy = transy
 
         
     def copy_properties(self, other):
@@ -59,109 +49,70 @@ class Patch(Artist):
     def set_fill(self, b):
         self.fill = b
 
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer):
 
         gc = renderer.new_gc()
         gc.set_foreground(self._edgecolor)
         gc.set_linewidth(self._linewidth)
         gc.set_alpha(self._alpha)
-        if self._clipOn: gc.set_clip_rectangle(self.bbox.get_bounds())
-
+        if self.get_clip_on(): gc.set_clip_rectangle(
+            self.clipbox.get_bounds())
+        gc.set_capstyle('projecting')
 
         if not self.fill or self._facecolor is None: rgbFace = None
         else: rgbFace = colorConverter.to_rgb(self._facecolor)
 
-        self._derived_draw(renderer, gc, rgbFace)
+        verts = self.get_verts()        
+        tverts = self._transform.seq_xy_tups(verts)
 
-    def _derived_draw(self, renderer, gc, rgbFace):
-        raise NotImplementedError, 'Derived must override'
+        renderer.draw_polygon(gc, rgbFace, tverts)
+        if 0: bbox_artist(self, renderer)
 
+    def get_verts(self):
+        """
+        Return the vertices of the patch
+        """
+        raise NotImplementedError('Derived must override')
 
-
+    def get_window_extent(self, renderer=None):
+        verts = self.get_verts()
+        tverts = self._transform.seq_xy_tups(verts)
+        return bound_vertices(tverts)
         
-
-
 class Rectangle(Patch):
     """
     Draw a rectangle with lower left at xy=(x,y) with specified
     width and height
 
-    Public attributes:
-    dpi     : a DPI instance
-    bbox     : a Bound2D instance in display coords
-    transx : a Transform instance for x data
-    transy : a Transform instance for y data
-    transw : a Transform instance for width data, default transx
-    transh : a Transform instance for height data, default transy
-
     """
 
-    def __init__(self, dpi, bbox, xy, width, height,
+    def __init__(self, xy, width, height,
                  edgecolor='k', facecolor='b',                
                  fill=True,
-                 transx=Transform(),
-                 transy=Transform(),
-                 transw=None,
-                 transh=None,
                  ):
         """
-        dpi is a DPI instance
-
-        bbox is the display Bound2D bounding boc
-
         xy is an x,y tuple lower, left
 
         width and height are width and height of rectangle
 
         fill is a boolean indicating whether to fill the rectangle
 
-        transy and transy are the transforms of the x and y data
-
-        transw and hccords are the transforms of the width and height data
-                if None, use transx and transy
         """
                      
-        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
-                       transx, transy)
-
-        if transw is None: self.transw = self.transx
-        else: self.transw = transw
-        if transh is None: self.transh = self.transy
-        else: self.transh = transh
+        Patch.__init__(self, edgecolor, facecolor, fill)
 
         self.xy  = array(xy, typecode=Float)
         self.width, self.height = width, height
-        
-    def _derived_draw(self, renderer, gc, rgbFace):
 
-        # I'm not using get_window_extent here to save the function
-        # calls since pcolor is slow enough
-        if self.transx==self.transw:
-            l, w = self.transx.position_scale(
-                self.xy[0], self.width, isScalarOrArray=True)
-        else:
-            l  = self.transx.positions(self.xy[0], isScalarOrArray=True)
-            w  = self.transw.scale(self.width, isScalarOrArray=True)
-
-        if self.transy==self.transh:
-            b, h = self.transy.position_scale(
-                self.xy[1], self.height, isScalarOrArray=True)
-        else:
-            b  = self.transy.positions(self.xy[1], isScalarOrArray=True)
-            h  = self.transh.scale(self.height, isScalarOrArray=True)
+    def get_verts(self):
+        """
+        Return the vertices of the rectangle
+        """
+        x, y = self.xy
+        return ( (x, y), (x, y+self.height),
+                 (x+self.width, y+self.height), (x+self.width, y),
+                 )
         
-        #print l, b, w, h
-        h = max(abs(h),1)
-        renderer.draw_rectangle(gc, rgbFace, l, b, w, h)
-
-        
-    def get_window_extent(self, renderer=None):
-        l  = self.transx.positions(self.xy[0])
-        b  = self.transy.positions(self.xy[1])
-        w  = self.transw.scale(self.width)
-        h  = self.transh.scale(self.height)
-        return Bound2D(l,b,w,h)
-            
     def get_x(self):
         "Return the left coord of the rectangle"
         return self.xy[0]
@@ -199,6 +150,7 @@ class Rectangle(Patch):
         self.width = w
         self.height = h
 
+    
 class RegularPolygon(Patch):
     """
     A regular polygon patch.  xy is a length 2 tuple (the center)
@@ -206,201 +158,63 @@ class RegularPolygon(Patch):
     from the center to each of the vertices.  Orientation is in
     radians and rotates the polygon.
 
-    Public attributes:
-    dpi     : a DPI instance
-    bbox    : a Bound2D instance in display coords
-    transx  : a Transform for the x data
-    transy  : a Transform for the y data
-    transw  : a Transform for the radius
 
     """
-    def __init__(self, dpi, bbox, xy, numVertices, radius=5, orientation=0,
+    def __init__(self, xy, numVertices, radius=5, orientation=0,
                  edgecolor='k', facecolor='b',                
                  fill=1,
-                 transx=Transform(),
-                 transy=Transform(),
-                 transr=Transform(), 
                  ):
 
-        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
-                       transx, transy)
+        Patch.__init__(self, edgecolor, facecolor, fill)
 
-        self.transr = transr
         self.xy = xy
         self.numVertices = numVertices
         self.radius = radius
         self.orientation = orientation
-        self._compute_vertices()
-
-    def _compute_vertices(self):
 
         theta = 2*pi/self.numVertices*arange(self.numVertices) + \
                 self.orientation
-        r = self.transr(self.radius)
-        self.xs = self.xy[0] + r*cos(theta)
-        self.ys = self.xy[1] + r*sin(theta)
+        r = self.radius
+        xs = self.xy[0] + r*cos(theta)
+        ys = self.xy[1] + r*sin(theta)
+        
+        self.verts = zip(xs, ys)
 
-    def _derived_draw(self, renderer, gc, rgbFace):
-
-        xs  = self.transx.positions(self.xs)
-        ys  = self.transy.positions(self.ys)
-        vertices = zip(xs, ys)
-        renderer.draw_polygon(gc, rgbFace, points=vertices)
-
-
-
-class RegularPolygon(Patch):
-    """
-    A regular polygon patch.  xy is a length 2 tuple (the center)
-    numVertices is the number of vertices.  Radius is the distance
-    from the center to each of the vertices.  Orientation is in
-    radians and rotates the polygon.
-
-    Public attributes:
-    dpi     : a DPI instance
-    bbox    : a Bound2D instance in display coords
-    transx  : a Transform for the x data
-    transy  : a Transform for the y data
-    transw  : a Transform for the radius
-
-    """
-    def __init__(self, dpi, bbox, xy, numVertices, radius=5, orientation=0,
-                 edgecolor='k', facecolor='b',                
-                 fill=1,
-                 transx=Transform(),
-                 transy=Transform(),
-                 transr=Transform(), 
-                 ):
-
-        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
-                       transx, transy)
-
-        self.transr = transr
-        self.xy = xy
-        self.numVertices = numVertices
-        self.radius = radius
-        self.orientation = orientation
-        self._compute_vertices()
-
-    def _compute_vertices(self):
-
-        theta = 2*pi/self.numVertices*arange(self.numVertices) + \
-                self.orientation
-        r = self.transr(self.radius)
-        self.xs = self.xy[0] + r*cos(theta)
-        self.ys = self.xy[1] + r*sin(theta)
-
-    def _derived_draw(self, renderer, gc, rgbFace):
-
-        xs  = self.transx.positions(self.xs)
-        ys  = self.transy.positions(self.ys)
-        vertices = zip(xs, ys)
-        renderer.draw_polygon(gc, rgbFace, points=vertices)
-
-    def get_window_extent(self):
-        xs  = self.transx.positions(self.xs)
-        ys  = self.transy.positions(self.ys)
-        l = min(xs)
-        r = max(xy)
-        b = min(ys)
-        t = max(ys)
-        return Bound2D(l,b,r-l,t-b)
+    def get_verts(self):
+        return self.verts
 
 class Polygon(Patch):
     """
     A general polygon patch.  xy is a sequence of x,y 2 tuples tuples
-
-    Public attributes:
-    dpi     : a DPI instance
-    bbox    : a Bound2D instance in display coords
-    transx  : a Transform for the x data
-    transy  : a Transform for the y data
-
     """
-    def __init__(self, dpi, bbox, xy,
-                 edgecolor='k', facecolor='b',                
+    def __init__(self, xy, edgecolor='k', facecolor='b',                
                  fill=0,
-                 transx=Transform(),
-                 transy=Transform(),
                  ):
-
-        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
-                       transx, transy)
-
+        Patch.__init__(self, edgecolor, facecolor, fill)
         self.xy = xy
 
-    def _derived_draw(self, renderer, gc, rgbFace):
-        #print self.xy
-        x = self.transx.positions([tx for tx, ty in self.xy])
-        y = self.transy.positions([ty for tx, ty in self.xy])
-        #print len(x), len(y)
-        vertices = zip(x, y)
-        renderer.draw_polygon(gc, rgbFace, vertices)
-
-    def get_xlim(self):
-        xdata = [x for x,y in self.xy]
-        return min(xdata), max(xdata)
-
-    def get_ylim(self):
-        ydata = [y for x,y in self.xy]
-        return min(ydata), max(ydata)
+    def get_verts(self):
+        return self.xy
     
-class Circle(Patch):
+    
+class Circle(RegularPolygon):
     """
     A circle patch
-
-    Public attributes:
-      dpi     : a DPI instance
-      bbox    : a Bound2D instance in display coords
-      transx : a Bound1D instance giving the x coords
-      transy : a Bound1D instance giving the y coords
-      transrx : a Bound1D instance giving the radius coords in x direction
-      transry : a Bound1D instance giving the radius coords in y direction
     """
-    def __init__(self, dpi, bbox, xy, radius=5,
+    def __init__(self, xy, radius=5,
                  edgecolor='k', facecolor='b',                
                  fill=1,
-                 transx=Transform(),
-                 transy=Transform(),
-                 transrx=None,                 
-                 transry=None,
+                 resolution=20,  # the number of vertices
                  ):
-        """
-        if transrx is None, default to transx
-        if transry is None, default to transy
-        """
-        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
-                       transx, transy)
+        RegularPolygon.__init__(self, xy,
+                                resolution,
+                                radius,
+                                orientation=0,
+                                edgecolor=edgecolor,
+                                facecolor=facecolor,                
+                                fill=fill,
+                                )
         
-        self.xy = xy
-        self.radius = radius
-
-        if transrx is None: self.transrx = transx
-        else: self.transrx = transrx
-
-        if transry is None: self.transry = transy
-        else: self.transry = transry
-
-
-    def _derived_draw(self, renderer, gc, rgbFace):
-
-        x  = self.transx.positions(self.xy[0])
-        y  = self.transy.positions(self.xy[1])
-        w  = self.transrx.scale(self.radius)
-        h  = self.transry.scale(self.radius)        
-
-        renderer.draw_arc(gc, rgbFace, x, y, 2*w, 2*h, 0, 360)
-    
-    def get_window_extent(self):
-        x  = self.transx.positions(self.xy[0])
-        y  = self.transy.positions(self.xy[1])
-        w  = self.transrx.scale(self.radius)
-        h  = self.transry.scale(self.radius)
-        return Bound2D(x-w/2, y-h/2, 2*w, 2*h)
-
-
-
-
 def bbox_artist(artist, renderer):
     """
     This is a debug function to draw a rectangle around the bounding
@@ -408,41 +222,32 @@ def bbox_artist(artist, renderer):
     the artist is returning the correct bbox
     """
 
-    #identity tranforms
-    transx=Transform(artist.bbox.x, artist.bbox.x)
-    transy=Transform(artist.bbox.y, artist.bbox.y)
-
     bbox = artist.get_window_extent(renderer)
-    r = Rectangle(artist.dpi, bbox,
-                  xy=(bbox.x.min(), bbox.y.min()),
-                  width=bbox.x.interval(),
-                  height=bbox.y.interval(),
+    l,b,w,h = bbox.get_bounds()
+    r = Rectangle(xy=(l,b), 
+                  width=w, 
+                  height=h, 
                   fill=False,
-                  transx=transx, transy=transy,
                   )
     r.set_clip_on( False )
     r.draw(renderer)
 
 
-def draw_bbox(dpi, bbox, renderer):
+def draw_bbox(bbox, renderer, color='k', trans=None):
     """
     This is a debug function to draw a rectangle around the bounding
     box returned by get_window_extent of an artist, to test whether
     the artist is returning the correct bbox
     """
 
-    #identity tranforms
-    transx=Transform(bbox.x, bbox.x)
-    transy=Transform(bbox.y, bbox.y)
-
-    r = Rectangle(dpi, bbox,
-                  xy=(bbox.x.min(), bbox.y.min()),
-                  width=bbox.x.interval(),
-                  height=bbox.y.interval(),
+    l,b,w,h = bbox.get_bounds()
+    r = Rectangle(xy=(l,b), 
+                  width=w, 
+                  height=h,
+                  edgecolor=color,
                   fill=False,
-                  transx=transx, transy=transy,
                   )
+    if trans is not None: r.set_transform(trans)
     r.set_clip_on( False )
     r.draw(renderer)
-
 

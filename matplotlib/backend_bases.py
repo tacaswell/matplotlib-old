@@ -5,18 +5,31 @@ graphics contexts must implement to serve as a matplotlib backend
 
 from __future__ import division
 import sys
-from numerix import array
+from numerix import array, sqrt, pi
 
-from axes import Axes, Subplot
 from cbook import True, False
-from patches import Rectangle
+
 from cbook import is_string_like, enumerate, True, False
-from transforms import Bound2D
 from colors import colorConverter
+from numerix import asarray, ones, Float
+from patches import Rectangle
+from transforms import lbwh_to_bbox
 
 
 class RendererBase:
 
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return 1, 1
+
+    def get_text_width_height(self, s, fontsize, ismath=False):
+        """
+        get the width and height in display coords of the string s
+        with fontsize in points
+        """
+        return 1,1
+
+                              
     def flipy(self):
         'return true if y small numbers are top for renderer'
         return True
@@ -28,12 +41,14 @@ class RendererBase:
         """
         return points  
 
-    
+    def using_ft2font(self):
+        return False
+
     def get_text_extent(self, text):
         """
         Get the text extent in window coords
         """
-        return Bound2D(0,0,1,1)  # your values here
+        return lbwh_to_bbox(0,0,1,1)  # your values here
 
 
     def draw_arc(self, gcEdge, gcFace, x, y, width, height, angle1, angle2):
@@ -58,6 +73,201 @@ class RendererBase:
         """
         pass  # derived must override
 
+    def draw_poly_collection(
+        self, verts, transform, clipbox, facecolors, edgecolors,
+        linewidths, antialiaseds, offsets, transOffset):
+        """
+        Draw a polygon collection
+
+        verts are a sequence of polygon vectors, where each polygon
+        vector is a sequence of x,y tuples of vertices
+
+        facecolors and edgecolors are a sequence of RGBA tuples
+        linewidths are a sequence of linewidths
+        antialiaseds are a sequence of 0,1 integers whether to use aa
+        """
+
+        Nface = len(facecolors)
+        Nedge = len(edgecolors)
+        Nlw = len(linewidths)
+        Naa = len(antialiaseds)
+
+        usingOffsets = offsets is not None
+        Noffsets = 0
+        Nverts = len(verts)
+        if usingOffsets:
+            Noffsets = len(offsets)
+
+        N = max(Noffsets, Nverts)
+
+        gc = self.new_gc()
+        if clipbox is not None: gc.set_clip_rectangle(clipbox.get_bounds())
+
+        for i in xrange(N):
+
+            
+            rf,gf,bf,af = facecolors[i % Nface]
+            re,ge,be,ae = edgecolors[i % Nedge]
+            if af==0: rgbFace = None
+            else: rgbFace = rf,gf,bf
+            # the draw_poly interface can't handle separate alphas for
+            # edge and face so we'll just use the maximum
+            alpha = max(af,ae)
+            
+            gc.set_foreground( (re,ge,be), isRGB=True)
+            gc.set_alpha( alpha )
+            gc.set_linewidth( linewidths[i % Nlw] )
+            gc.set_antialiased( antialiaseds[i % Naa] )
+            #print 'verts', zip(thisxverts, thisyverts)
+
+            tverts = transform.seq_xy_tups(verts[i % Nverts])
+            if usingOffsets:
+                xo,yo = transOffset.xy_tup(offsets[i % Noffsets])
+                tverts = [(x+xo,y+yo) for x,y in tverts]
+
+            self.draw_polygon(gc, rgbFace, tverts)
+
+    def draw_regpoly_collection(
+        self, clipbox, offsets, transOffset, verts, sizes,
+        facecolors, edgecolors, linewidths, antialiaseds):
+        """
+        Draw a regular poly collection
+
+        offsets is a sequence is x,y tuples and transOffset maps this
+        to display coords
+
+        verts are the vertices of the regular polygon at the origin
+
+        sizes are the area of the circle that circumscribes the
+        polygon in points^2
+
+        facecolors and edgecolors are a sequence of RGBA tuples
+        linewidths are a sequence of linewidths
+        antialiaseds are a sequence of 0,1 integers whether to use aa
+        """
+        xverts, yverts = zip(*verts)
+        xverts = asarray(xverts)
+        yverts = asarray(yverts)
+                   
+        Nface = len(facecolors)
+        Nedge = len(edgecolors)
+        Nlw = len(linewidths)
+        Naa = len(antialiaseds)
+        Nsizes = len(sizes)
+
+
+        gc = self.new_gc()
+        if clipbox is not None: gc.set_clip_rectangle(clipbox.get_bounds())
+
+        for i, loc in enumerate(offsets):
+            xo,yo = transOffset.xy_tup(loc)
+            #print 'xo, yo', loc, (xo, yo)
+            scale = sizes[i % Nsizes]
+
+            thisxverts = scale*xverts + xo
+            thisyverts = scale*yverts + yo
+            #print 'xverts', xverts
+            rf,gf,bf,af = facecolors[i % Nface]
+            re,ge,be,ae = edgecolors[i % Nedge]
+            if af==0:
+                rgbFace = None
+            else:
+                rgbFace = rf,gf,bf
+            # the draw_poly interface can't handle separate alphas for
+            # edge and face so we'll just use 
+            alpha = max(af,ae)
+            
+            gc.set_foreground( (re,ge,be), isRGB=True)
+            gc.set_alpha( alpha )
+            gc.set_linewidth( linewidths[i % Nlw] )
+            gc.set_antialiased( antialiaseds[i % Naa] )
+            #print 'verts', zip(thisxverts, thisyverts)
+            self.draw_polygon(gc, rgbFace, zip(thisxverts, thisyverts))
+
+        
+        
+
+    def draw_line_collection(self, segments, transform, clipbox,
+                             colors, linewidths, antialiaseds,
+                             offsets, transOffset):
+        """
+        This is a function for optimized line drawing.  If you need to
+        draw many line segments with similar properties, it is faster
+        to avoid the overhead of all the object creation etc.  The
+        lack of total configurability is compensated for with
+        efficiency.  Hence we don't use a GC and many of the line
+        props it supports.  See matplotlib.collections for more
+        details
+
+        sements is a sequence of ( (x00, y00, x01, y01), (x10, y10,
+        y11, y11), ) tuples. Unlike other backend commands, these are
+        in non-transfomed coords.  Here we let the backend do the
+        transformation for efficiency
+
+        transform is used to Transform the lines
+
+        clipbox is a  xmin, ymin, width, height clip rect
+        
+        colors is a tuple of RGBA tuples
+
+        linewidths is a tuple of linewidths
+
+        antialiseds is a tuple of ones or zeros indicating whether the
+        segment should be aa or not
+
+        offsets, if not None, is a list of x,y offsets to translate
+        the lines by after transoff is used to transform the offset
+        coords
+
+        This function is intended to be overridden by the backend
+        level in extension code for backends that want fast line
+        collection drawing.  Here is is implemented using native
+        backend calls and may be slow
+        """
+
+        gc = self.new_gc()
+
+        i = 0
+        Nc = len(colors)
+        Nlw = len(linewidths)
+        Naa = len(antialiaseds)
+
+        usingOffsets = offsets is not None
+        Noffsets = 0
+        Nsegments = len(segments)
+        if usingOffsets:
+            Noffsets = len(offsets)
+
+        N = max(Noffsets, Nsegments)
+            
+        gc.set_clip_rectangle(clipbox.get_bounds())
+
+
+        for i in xrange(N):
+
+            x0,y0,x1,y1 = segments[i % Nsegments]
+
+            p1, p2 = transform.seq_xy_tups( ((x0,y0), (x1,y1)))
+            color = colors[i % Nc]
+            rgb = color[0], color[1], color[2]
+            alpha = color[-1]
+            
+            gc.set_foreground( rgb, isRGB=True)
+            gc.set_alpha( alpha )
+            gc.set_linewidth( linewidths[i % Nlw] )
+            gc.set_antialiased( antialiaseds[i % Naa] )
+            x0,y0 = p1
+            x1,y1 = p2
+            if usingOffsets:
+                xo, yo = transOffset.xy_tup(offsets[i % Noffsets])
+                x0 += xo
+                y0 += yo
+                x1 += xo
+                y1 += yo
+                #print x0, y0, x1, y1
+            self.draw_line(gc, x0, y0, x1, y1)
+            i += 1
+            
     def draw_lines(self, gc, x, y):
         """
         x and y are equal length arrays, draw lines connecting each
@@ -71,12 +281,12 @@ class RendererBase:
         """
         pass  # derived must override
 
-    def draw_polygon(self, gcEdge, gcFace, points):
+    def draw_polygon(self, gc, rgbFace, points):
         """
         Draw a polygon.  points is a len vertices tuple, each element
         giving the x,y coords a vertex
 
-        If gcFace is not None, fill the rectangle with it.  gcEdge
+        If rgbFace is not None, fill the poly with it.  gc
         is a GraphicsContext instance
 
         """  
@@ -91,10 +301,10 @@ class RendererBase:
         """
         pass # derived must override
 
-
-    def draw_text(self, gc, x, y, t):
+    def draw_text(self, gc, x, y, s, prop, angle, ismath=False):
         """
-        Draw a text instance
+        Draw string s at x,y (display coords) with font properties
+        instance prop at angle in degrees
         """
         pass
 
@@ -356,8 +566,7 @@ class FigureManagerBase:
         if self.axes.has_key(key):
             self.currentAxis = self.axes[key]
         else:
-            a = Subplot(self.canvas.figure, *args, **kwargs)
-            self.canvas.figure.add_axis(a)
+            a = self.canvas.figure.add_subplot(*args, **kwargs)
             self.axes[key] = a
             self.currentAxis = a
             return a
@@ -372,8 +581,7 @@ class FigureManagerBase:
             self.currentAxis = self.axes[key]
             return self.currentAxis
         else:
-            a = Axes(self.canvas.figure, position=rect, **kwargs)
-            self.canvas.figure.add_axis(a)
+            a = self.canvas.figure.add_axes(rect, **kwargs)
             self.axes[key] = a
             self.currentAxis = a
             return a
@@ -410,3 +618,4 @@ def error_msg(msg, *args, **kwargs):
     """
     print >>sys.stderr, msg
     sys.exit()
+

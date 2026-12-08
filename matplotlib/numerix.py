@@ -62,7 +62,7 @@ if which[0] is None:
 
 # If all the above fail, default to Numeric.        
 if which[0] is None:
-    which = "Numeric", "defaulted"
+    which = "numeric", "defaulted"
 
 which = which[0].strip().lower(), which[1]
 if which[0] not in ["numeric", "numarray"]:
@@ -70,37 +70,21 @@ if which[0] not in ["numeric", "numarray"]:
     raise ValueError("numerix selector must be either 'Numeric' or 'numarray' but the value obtained from the %s was '%s'." % (which[1], which[0]))
 
 if which[0] == "numarray":
-    from numarray import *
-    import numarray.linear_algebra as LinearAlgebra
-    import numarray.linear_algebra.mlab as MLab
-    from numarray.linear_algebra import inverse, eigenvectors
-    from numarray.linear_algebra.mlab import *
-    from numarray.convolve import convolve
-    from numarray.fft import fft
-    import numarray.random_array as RandomArray
+    try:
+        from na_imports import *
+    except ImportError:
+        print >>sys.stderr, "numarray import failed... trying Numeric."
+        which = "numeric", "numarray import error"
+        from nc_imports import *
 elif which[0] == "numeric":
     try:
-        from Numeric import *
-        import MLab
-        from MLab import *
-        from FFT import fft
-        import LinearAlgebra
-        from LinearAlgebra import inverse, eigenvectors
-        import RandomArray
-        from Matrix import Matrix        
-    except ImportError:  # exact copy of "numarray" imports above
+        from nc_imports import *
+    except ImportError:  
         if which[1] != "defaulted":
             print >>sys.stderr, "Numeric import failed... trying numarray."
             which = "numarray", "Numeric import error"
         else:
             which = "numarray", "defaulted"
-        from numarray import *
-        import numarray.linear_algebra as LinearAlgebra
-        import numarray.linear_algebra.mlab as MLab
-        from numarray.linear_algebra import inverse, eigenvectors
-        from numarray.linear_algebra.mlab import *
-        from numarray.convolve import convolve
-        from numarray.fft import fft
-        import numarray.random_array as RandomArray
+        from na_imports import *
 else:
     raise RuntimeError("invalid numerix selector")

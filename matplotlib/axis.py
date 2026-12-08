@@ -8,17 +8,15 @@ from numerix import arange, array, asarray, ones, zeros, \
 
 from artist import Artist
 from cbook import enumerate, True, False
-from lines import Line2D
+from lines import Line2D, TICKLEFT, TICKRIGHT, TICKUP, TICKDOWN
 from mlab import linspace
 from matplotlib import rcParams
 from patches import bbox_artist
 from ticker import NullFormatter, FixedFormatter, ScalarFormatter, LogFormatter
 from ticker import NullLocator, FixedLocator, LinearLocator, LogLocator, AutoLocator
-from ticker import AutoTicker, LinearTicker, NullTicker, LogTicker
 
-from transforms import Bound1D, Bound2D, Transform, bound2d_all,\
-     identity, logwarn, pow10, Centimeter, Dots, Inches, Millimeter,\
-     Points, TransformSize, RRef
+from transforms import Value, blend_xy_sep_transform,\
+     translation_transform, bbox_all, identity_transform
 from font_manager import FontProperties
 from text import Text, _process_text_args
 
@@ -57,46 +55,58 @@ class Tick(Artist):
         loc is the tick location in data coords
         size is the tick size in relative, axes coords
         """
-        Artist.__init__(self, axes.dpi, axes.bbox)
+        Artist.__init__(self)
+        self.set_figure(axes.figure)
         self.axes = axes
 
         if size is None:
-            if major: size = rcParams['tick.major.size']
-            else:     size = rcParams['tick.minor.size']
+            if major:
+                size = rcParams['tick.major.size']
+                pad = rcParams['tick.major.pad']
+            else:
+                size = rcParams['tick.minor.size']
+                pad = rcParams['tick.minor.pad']
 
-        self.tick1line = self._get_tick1line(loc, size)
-        self.tick2line = self._get_tick2line(loc, size)
+        self._loc = loc
+        self._size = size
+        self._pad = Value(pad)
+        self._padPixels = self.figure.dpi*self._pad*Value(1/72.0)
+
+        self.tick1line = self._get_tick1line(loc)
+        self.tick2line = self._get_tick2line(loc)
         self.gridline = self._get_gridline(loc)        
-        self.label1 = self._get_text1(loc, label)
-        self.label1.set_clip_on( False )
+        self.label1 = self._get_text1(loc)
         self.label = self.label1  # legacy name
 
-        self.label2 = self._get_text2(loc, label)
-        self.label2.set_clip_on( False )
-
+        self.label2 = self._get_text2(loc)
         
         self.gridOn = gridOn
         self.tick1On = tick1On
         self.tick2On = tick2On
         self.label1On = label1On
         self.label2On = label2On        
-        self._loc = loc
-                
-        self._size = size
+
+    def set_pad(self, val):
+        'Set the tick label pad in points'
+        self._pad.set(val)
+
+    def get_pad(self, val):
+        'Get the value of the tick label pad in points'
+        return self._pad.get()
         
-    def _get_text1(self, loc, label):
+    def _get_text1(self, loc):
         'Get the default Text 1 instance'
         raise NotImplementedError('Derived must override')
 
-    def _get_text2(self, loc, label):
+    def _get_text2(self, loc):
         'Get the default Text 2 instance'
         raise NotImplementedError('Derived must override')
 
-    def _get_tick1line(self, loc, size):
+    def _get_tick1line(self, loc):
         'Get the default line2D instance for tick1'
         raise NotImplementedError('Derived must override')
 
-    def _get_tick2line(self, loc, size):
+    def _get_tick2line(self, loc):
         'Get the default line2D instance for tick2'
         raise NotImplementedError('Derived must override')
 
@@ -104,23 +114,24 @@ class Tick(Artist):
         'Get the default grid Line2d instance for this tick'
         raise NotImplementedError('Derived must override')
 
-    def get_child_artists(self):
-        return (self.label1, self.label2, self.tick1line, self.tick2line, self.gridline)
 
     def get_loc(self):
         'Return the tick location (data coords) as a scalar'
         return self._loc
     
-    def _draw(self, renderer):
-        midPoint = self._tick_is_midpoint(self.get_loc())
+    def draw(self, renderer):
+        midPoint = self.get_view_interval().contains_open( self.get_loc() )
+
         if midPoint and self.tick1On: self.tick1line.draw(renderer)
+
         if midPoint and self.tick2On: self.tick2line.draw(renderer)
         if midPoint and self.gridOn:  self.gridline.draw(renderer)
+
         if self.label1On: self.label1.draw(renderer)
         if self.label2On: self.label2.draw(renderer)
-
+        #print 'axis draw', self.label1._x, self.label1._text, self.label1._transform.get_funcx()
     
-    def set_loc(self, loc):
+    def set_xy(self, loc):
         'Set the location of tick in data coords with scalar loc'
         raise NotImplementedError('Derived must override')
 
@@ -136,323 +147,331 @@ class Tick(Artist):
         'Set the text of ticklabel2 in with string s'
         self.label2.set_text(s)
 
-    def _tick_is_midpoint(self, loc):
-        'return true if tickloc is not on axes boundary'
+
+    def _set_artist_props(self, a):
+        a.set_figure(self.figure)
+        #if isinstance(a, Line2D): a.set_clip_box(self.axes.bbox)
+        
+    def get_view_interval(self):
+        'return the view Interval instance for the axis tjis tick is ticking'
         raise NotImplementedError('Derived must override')
 
-    def set_transform(self, trans):
-        """
-        Set the transform for the dimension the ticks vary along.  Eg,
-        for xticks, this is the x dimension and for y ticks this is
-        the y dimension.  All the child artists transforms will be ste
-        """
-        raise NotImplementedError('Derived must override')
-
+        
+        
 class XTick(Tick):
     """
     Contains all the Artists needed to make an x tick - the tick line,
     the label text and the grid line
     """
-
-    def set_transform(self, trans):
-        """
-        Set the transform for the x dimension the ticks vary along.  e
-        """
-
-        self.tick1line.transx = trans
-        self.tick2line.transx = trans
-        self.gridline.transx = trans
-        self.label1.transx = trans
-        self.label2.transx = trans                    
     
-    def _get_text1(self, loc, label):
+    def _get_text1(self, loc):
         'Get the default Text instance'
         # the y loc is 3 points below the min of y axis
-        top = self.bbox.y.get_refmin() - self.dpi*RRef(3/72.0)
-        text =  Text(
-            dpi=self.dpi, 
-            bbox=self.bbox,
-            x=loc,
-            y=top,
+        # get the affine as an a,b,c,d,tx,ty list
+        # x in data coords, y in axes coords
+        t =  Text(x=loc, y=0,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='top',
             horizontalalignment='center',
-            transx = self.axes.xaxis.transData,
-            # transy is default, identity transform
             )
-        return text
+        trans = blend_xy_sep_transform( self.axes.transData,
+                                        self.axes.transAxes)
+        #offset the text downward with a post transformation
+        transOffset = translation_transform(
+            Value(0), Value(-1)*self._padPixels)
+        trans.set_offset( (0,0), transOffset)
+        t.set_transform( trans)
+        
+        self._set_artist_props(t)
+        return t
 
-    def _get_text2(self, loc, label):
+
+    def _get_text2(self, loc):
         'Get the default Text 2 instance'
-        # the y loc is 3 points above the max of y axis
-        y = self.bbox.y.get_refmax() + self.dpi*RRef(3/72.0)
-        text =  Text(
-            dpi=self.dpi, 
-            bbox=self.bbox,
-            x=loc,
-            y=y,
+        # x in data coords, y in axes coords
+        t =  Text(x=loc, y=1,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='bottom',
             horizontalalignment='center',
-            transx = self.axes.xaxis.transData,
-            # transy is default, identity transform
             )
-        return text
-
+        trans = blend_xy_sep_transform( self.axes.transData,
+                                        self.axes.transAxes)
+        # offset the text upward with a post transformation
+        transOffset = translation_transform(
+            Value(0), self._padPixels)
+        trans.set_offset( (0,0), transOffset)
+        t.set_transform( trans )
+        self._set_artist_props(t)
+        return t
         
-    def _get_tick1line(self, loc, size):
+    def _get_tick1line(self, loc):
         'Get the default line2D instance'
+        # x in data coords, y in axes coords
+        l = Line2D( xdata=(loc, loc), ydata=(0, 0),
+                    color='k',
+                    antialiased=False,
+                    marker = TICKUP,
+                    markersize=self._size,
+                    )
 
-        line = Line2D( self.dpi, self.bbox,
-                       xdata=(loc, loc), ydata=(0, size),
+        #l.set_data_clipping(False)
+        l.set_transform( blend_xy_sep_transform( self.axes.transData,
+                                                 self.axes.transAxes) )
+
+
+        #l.set_clip_box(self.axes.bbox)
+        self._set_artist_props(l)
+        return l
+
+    def _get_tick2line(self, loc):
+        'Get the default line2D instance'
+        # x in data coords, y in axes coords
+        l = Line2D( xdata=(loc, loc), ydata=(1,1),
                        color='k',
                        antialiased=False, 
-                       transx = self.axes.xaxis.transData,
-                       transy = self.axes.yaxis.get_pts_transform(),
+                       marker = TICKDOWN,
+                       markersize=self._size,
                        )
-        line.set_data_clipping(False)
-        return line
 
-    def _get_tick2line(self, loc, size):
-        'Get the default line2D instance'
-        offset = self.axes.yaxis.displaylim.get_refmax()
-        ytrans = self.axes.yaxis.get_pts_transform(offset)
-        line = Line2D( self.dpi, self.bbox,
-                       xdata=(loc, loc), ydata=(-size, 0),
-                       color='k',
-                       antialiased=False, 
-                       transx = self.axes.xaxis.transData,
-                       transy = ytrans,
-                       )
-        line.set_data_clipping(False)
-        return line
+        l.set_data_clipping(False)
+        l.set_transform( blend_xy_sep_transform( self.axes.transData,
+                                                 self.axes.transAxes) )
+
+        self._set_artist_props(l)
+        return l
 
     def _get_gridline(self, loc):
         'Get the default line2D instance'
-        line = Line2D( self.dpi, self.bbox,
-                       xdata=(loc, loc), ydata=(0, 1),
-                       color='k', linestyle=':',
-                       antialiased=False, 
-                       transx = self.axes.xaxis.transData,
-                       transy = self.axes.yaxis.transAxis,
-                       )
-        line.set_data_clipping(False)
-        return line
+        # x in data coords, y in axes coords
+        l = Line2D( xdata=(loc, loc), ydata=(0, 1),
+                    color=rcParams['grid.color'],
+                    linestyle=rcParams['grid.linestyle'],
+                    antialiased=False, 
+                    )
+        l.set_transform( blend_xy_sep_transform( self.axes.transData,
+                                                 self.axes.transAxes) )
+        #l.set_data_clipping(False)
+        self._set_artist_props(l)
 
-    def set_loc(self, loc):
+        return l
+
+    def update_position(self, loc):
         'Set the location of tick in data coords with scalar loc'
-        self.tick1line.set_xdata((loc, loc))
-        self.tick2line.set_xdata((loc, loc))
-        self.gridline.set_xdata((loc, loc))
-        self.label1.set_x( loc )
-        self.label2.set_x( loc )        
+        x = loc
+
+
+        self.tick1line.set_xdata((x, x))
+        self.tick2line.set_xdata((x, x))
+        self.gridline.set_xdata((x, x))
+        self.label1.set_x(x)
+        self.label2.set_x(x)
         self._loc = loc
 
-    def _tick_is_midpoint(self, loc):
-        'return true if tickloc is not on axes boundary'
-        return self.axes.xaxis.viewlim.in_open_interval(loc)
+    def get_view_interval(self):
+        'return the Interval instance for this axis view limits'
+        return self.axes.viewLim.intervalx()
 
-            
-        
+    def get_data_interval(self):
+        'return the Interval instance for this axis data limits'
+        return self.axes.dataLim.intervalx()
+
         
 class YTick(Tick):
     """
     Contains all the Artists needed to make a Y tick - the tick line,
     the label text and the grid line
     """
-    def set_transform(self, trans):
-        """
-        Set the transform for the y dimension the ticks vary along.  e
-        """
-
-        self.tick1line.transy = trans
-        self.tick2line.transy = trans
-        self.gridline.transy = trans
-        self.label1.transy = trans
-        self.label2.transy = trans        
 
     # how far from the y axis line the right of the ticklabel are
-    def _get_text1(self, loc, label):
+    def _get_text1(self, loc):
         'Get the default Text instance'
-        right = self.bbox.x.get_refmin() - self.dpi*RRef(3/72.0)
-        return Text(
-            dpi=self.dpi,
-            bbox=self.bbox,
-            x=right,
-            y=loc,
+        # x in axes coords, y in data coords
+        t =  Text(
+            x=0, y=loc,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='center',
             horizontalalignment='right',
-            #transx - default transform is identity
-            transy = self.axes.yaxis.transData,
             )
-
-    def _get_text2(self, loc, label):
+        trans = blend_xy_sep_transform( self.axes.transAxes,
+                                        self.axes.transData)
+        # offset the text leftward with a post transformation
+        transOffset = translation_transform(
+            Value(-1)*self._padPixels, Value(0))
+        trans.set_offset( (0,0), transOffset)
+        t.set_transform( trans )
+        self._set_artist_props(t)
+        return t
+    
+    def _get_text2(self, loc):
         'Get the default Text instance'
-        x = self.bbox.x.get_refmax() + self.dpi*RRef(3/72.0)
-        return Text(
-            dpi=self.dpi,
-            bbox=self.bbox,
-            x=x,
-            y=loc,
+        # x in axes coords, y in data coords
+        t =  Text(x=0, y=loc,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='center',
             horizontalalignment='left',
-            #transx - default transform is identity
-            transy = self.axes.yaxis.transData,
             )
+        trans = blend_xy_sep_transform( self.axes.transAxes,
+                                        self.axes.transData)
+        # offset the text rightward with a post transformation
+        transOffset = translation_transform(
+            self._padPixels, Value(0))
+        trans.set_offset( (0,0), transOffset)
+        t.set_transform( trans )
+        self._set_artist_props(t)
+        return t
 
-
-    def _get_tick1line(self, loc, size):
+    def _get_tick1line(self, loc):
         'Get the default line2D instance'
-        line = Line2D( self.dpi, self.bbox,
-                       (0, size), (loc, loc), color='k',
-                       antialiased=False, 
-                       transx = self.axes.xaxis.get_pts_transform(),
-                       transy = self.axes.yaxis.transData,
-                       )
-        line.set_data_clipping(False)
-        return line
+        # x in axes coords, y in data coords
 
-    def _get_tick2line(self, loc, size):
+        l = Line2D( (0, 0), (loc, loc), color='k',
+                    antialiased=False,
+                    marker = TICKRIGHT,
+                    markersize=self._size,
+                       )
+        l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
+                                                 self.axes.transData) )
+        
+        l.set_data_clipping(False)
+        self._set_artist_props(l)
+        return l
+    
+    def _get_tick2line(self, loc):
         'Get the default line2D instance'
+        # x in axes coords, y in data coords
+        l = Line2D( (1, 1), (0, 0), color='k',
+                    antialiased=False, 
+                    marker = TICKLEFT,
+                    markersize=self._size,
+                    )
 
-        # size points to the left of the xaxis max
-        offset = self.axes.xaxis.displaylim.get_refmax() - self.dpi*RRef(size/72.0)
-        xtrans = self.axes.xaxis.get_pts_transform(offset)
+        l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
+                                                 self.axes.transData) )
 
-        line = Line2D( self.dpi, self.bbox,
-                       (0, size), (loc, loc), color='k',
-                       antialiased=False, 
-                       transx = xtrans,
-                       transy = self.axes.yaxis.transData,
-                       )
-        line.set_data_clipping(False)
-        return line
-
+        l.set_data_clipping(False)
+        self._set_artist_props(l)
+        return l
+    
     def _get_gridline(self, loc):
         'Get the default line2D instance'
-        line = Line2D( self.dpi, self.bbox,
-                       xdata=(0,1), ydata=(loc,loc), 
-                       color='k', linestyle=':',
-                       antialiased=False, 
-                       transx = self.axes.xaxis.transAxis,
-                       transy = self.axes.yaxis.transData,
-                       )
-        line.set_data_clipping(False)
-        return line
+        # x in axes coords, y in data coords
+        l = Line2D( xdata=(0,1), ydata=(loc,loc), 
+                    color=rcParams['grid.color'],
+                    linestyle=rcParams['grid.linestyle'],
+                    antialiased=False, 
+                    )
+
+        l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
+                                                 self.axes.transData) )
+
+        l.set_data_clipping(False)
+        self._set_artist_props(l)
+        return l
 
 
-    def set_loc(self, loc):
+    def update_position(self, loc):
         'Set the location of tick in data coords with scalar loc'
-        self.tick1line.set_ydata((loc, loc))
-        self.tick2line.set_ydata((loc, loc))
-        self.gridline.set_ydata((loc, loc))
-        self.label1.set_y( loc )
-        self.label2.set_y( loc )        
+        y = loc
+        self.tick1line.set_ydata((y, y))
+        self.tick2line.set_ydata((y, y))
+        self.gridline.set_ydata((y, y))
+
+        self.label1.set_y( y )
+        self.label2.set_y( y ) 
+
         self._loc = loc
 
-    def _tick_is_midpoint(self, loc):
-        'return true if tickloc is not on axes boundary'
-        return self.axes.yaxis.viewlim.in_open_interval(loc)
+
+    def get_view_interval(self):
+        'return the Interval instance for this axis view limits'
+        return self.axes.viewLim.intervaly()
+
+    def get_data_interval(self):
+        'return the Interval instance for this axis data limits'
+        return self.axes.dataLim.intervaly()
 
     
 class Axis(Artist):
 
-    # func / inverse func pairs for transforms
-    _scalemap = {'linear' : (identity, identity),
-                 'log'    : (logwarn, pow10)}
-
-    LABELPAD = -0.01
     """
     Public attributes
       transData - transform data coords to display coords
       transAxis - transform axis coords to display coords
 
     """
+    LABELPAD = 5
+    
     def __init__(self, axes):
         """
         Init the axis with the parent Axes instance
         """
-        Artist.__init__(self, axes.dpi, axes.bbox)
+        Artist.__init__(self)
+        self.set_figure(axes.figure)
+        
         self.axes = axes
-        self._scale = 'linear'
 
-        self.datalim = Bound1D(None, None) # data interval instance; data coords
-        self.viewlim = Bound1D(-1, 1)      # viewport interval instance; data coords
-        self.viewlimset = False
-        self.displaylim = self._get_display_lim()
-        
-        self.transData = Transform(self.viewlim, self.displaylim)
-        self.transAxis = Transform(Bound1D(0,1), self.displaylim)
+        self.set_major_locator( AutoLocator() )
+        self.set_minor_locator( NullLocator() )
 
-        self._majorTicker = AutoTicker()
-        self._minorTicker = NullTicker()
+        self.set_major_formatter( ScalarFormatter() )
+        self.set_minor_formatter( NullFormatter() )
         
-        self._majorTicker.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._minorTicker.set_lim(self.viewlim, self.datalim, self.displaylim)        
         # whether the grids are on
         self._gridOnMajor = rcParams['axes.grid']  
         self._gridOnMinor = False
 
-        
-    def autoscale_view(self):
-        'try and set the view lim intelligently based on datalim'
-        tup = self._majorTicker.locator.autoscale()
-        if tup is None:
-            return
-        vmin, vmax = tup
-        self.viewlim.set_bounds(vmin, vmax)
-        
-    def build_artists(self):
-        """
-        Call only after xaxis and yaxis have been initialized in axes
-        since the trasnforms require both
-        """
         self._label = self._get_label()
-        self._label.set_clip_on( False )
+        self._set_artist_props(self._label)
+
         # build a few default ticks; grow as necessary later; only
         # define 1 so properties set on ticks will be copied as they
         # grow
         self._majorTicks = [self._get_tick(major=True)  for i in range(1)]
         self._minorTicks = [self._get_tick(major=False) for i in range(1)]       
+        
+    def get_view_interval(self):
+        'return the Interval instance for this axis view limits'
+        raise NotImplementedError('Derived must override')
 
+    def get_data_interval(self):
+        'return the Interval instance for this axis data limits'
+        raise NotImplementedError('Derived must override')
 
-    def _draw(self, renderer, *args, **kwargs):
+    def _set_artist_props(self, a):
+        a.set_figure(self.figure)
+
+    def draw(self, renderer, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
 
         ticklabelBoxes = []
 
         majorTicks = self.get_major_ticks()
-        majorLocs = self._majorTicker.locator()
-        majorLabels = [self._majorTicker.formatter(val, i) for i, val in enumerate(majorLocs)]
+        majorLocs = self._majorLocator()
+        majorLabels = [self._majorFormatter(val, i) for i, val in enumerate(majorLocs)]
 
         seen = {}
 
         for tick, loc, label in zip(majorTicks, majorLocs, majorLabels):
-            if not self.viewlim.in_interval(loc): continue
             seen[loc] = 1
-            tick.set_loc(loc)
+            tick.update_position(loc)
             tick.set_label1(label)
             tick.set_label2(label)            
-
             tick.draw(renderer)
             extent = tick.label1.get_window_extent(renderer) 
             ticklabelBoxes.append(extent)
 
 
         minorTicks = self.get_minor_ticks()
-        minorLocs = self._minorTicker.locator()
-        minorLabels = [self._minorTicker.formatter(val, i) for i, val in enumerate(minorLocs)]
-
+        minorLocs = self._minorLocator()
+        minorLabels = [self._minorFormatter(val, i) for i, val in enumerate(minorLocs)]
 
         for tick, loc, label in zip(minorTicks, minorLocs, minorLabels):
             if seen.has_key(loc): continue
-            tick.set_loc(loc)
+            tick.update_position(loc)
             tick.set_label(label)
 
             tick.draw(renderer)  
@@ -465,13 +484,9 @@ class Axis(Artist):
         # just the tick labels that actually overlap note we need a
         # *copy* of the axis label box because we don't wan't to scale
         # the actual bbox
-        labelBox = self._label.get_window_extent(renderer).copy()
-        labelBox.x.scale(1.25)
-        labelBox.y.scale(1.25)
-        overlaps = [b for b in ticklabelBoxes if b.overlap(labelBox)]
 
-
-        self._update_label_postion(overlaps)
+        labelBox = self._label.get_window_extent(renderer)
+        self._update_label_postion(ticklabelBoxes)
 
         self._label.draw(renderer)  # memory leak here, vertical text
 
@@ -481,92 +496,17 @@ class Axis(Artist):
                 bbox_artist(label, renderer)
             bbox_artist(self._label, renderer)
 
-
-    def get_child_artists(self):
-        'Return a list of all Artist instances contained by Axis'
-        artists = []
-        artists.extend(self._majorTicks)
-        artists.extend(self._minorTicks)         
-        artists.append(self._label)
-        return artists
-
-    def get_cm_transform(self, offset=None, transOffset=Transform()):
-        """
-        Transform val cm to dots
-
-        offset is a RRef instance for TransformSize.  if None, use
-        displaylim min.  transOffset is a transform to transform the
-        offset to display coords
-        """
-        if offset is None:
-            offset = self.displaylim.get_refmin()
-
-        cm = Centimeter( self.dpi)
-        dots =  Dots( self.dpi)
-        return TransformSize(cm, dots, offset, transOffset)
-
     def _get_label(self):
         raise NotImplementedError('Derived must override')
 
-    def _get_display_lim(self):
-        raise NotImplementedError('Derived must override')
 
     def get_gridlines(self):
         'Return the grid lines as a list of Line2D instance'
         return [tick.gridline for tick in self._majorTicks]
 
-    def get_inches_transform(self, offset=None, transOffset=Transform()):
-        """
-        Transform val inches to dots
-
-        offset is a RRef instance for TransformSize.  if None, use
-        displaylim min.  transOffset is a transform to transform the
-        offset to display coords
-        """
-        if offset is None:
-            offset = self.displaylim.get_refmin()
-
-        inches = Inches( self.dpi)
-        dots =  Dots( self.dpi)
-        return TransformSize(inches, dots, offset, transOffset) 
-
     def get_label(self):
         'Return the axis label as an Text instance'
         return self._label
-
-
-    def get_mm_transform(self, offset=None, transOffset=Transform()):
-        """
-        Transform val mm to dots
-
-        offset is a RRef instance for TransformSize.  if None, use
-        displaylim min.  transOffset is a transform to transform the
-        offset to display coords
-
-        """
-        if offset is None:
-            offset = self.displaylim.get_refmin()
-
-        mm = Millimeter( self.dpi)
-        dots =  Dots( self.dpi)
-        return TransformSize(mm, dots, offset, transOffset)
-
-
-    def get_pts_transform(self, offset=None, transOffset=Transform()):
-        """
-        Transform val points to dots
-
-        offset is a RRef instance for TransformSize.  if None, use
-        displaylim min.  transOffset is a transform to transform the
-        offset to display coords
-        """
-
-        if offset is None:
-            offset = self.displaylim.get_refmin()
-        
-        pts = Points( self.dpi)
-        dots =  Dots( self.dpi)
-        return TransformSize(pts, dots, offset, transOffset)
 
     def get_ticklabels(self):
         'Return a list of Text instances for ticklabels'
@@ -582,7 +522,7 @@ class Axis(Artist):
 
     def get_ticklocs(self):
         "Get the tick locations in data coordinates as a Numeric array"
-        return self._majorTicker.locator()
+        return self._majorLocator()
 
     def _get_tick(self, major):
         'return the default tick intsance'
@@ -594,7 +534,7 @@ class Axis(Artist):
         dest.label2.copy_properties(src.label2)
 
         dest.tick1line.copy_properties(src.tick1line)
-        dest.tick1line.copy_properties(src.tick2line)        
+        dest.tick2line.copy_properties(src.tick2line)        
         dest.gridline.copy_properties(src.gridline)
 
         dest.tick1On = src.tick1On
@@ -602,10 +542,13 @@ class Axis(Artist):
         dest.label1On = src.label1On
         dest.label2On = src.label2On
 
+    def get_major_locator(self):
+        'Get the locator of the major ticker'
+        return self._majorLocator 
         
     def get_major_ticks(self):
         'get the tick instances; grow as necessary'
-        numticks = len(self._majorTicker.locator())
+        numticks = len(self._majorLocator())
         if len(self._majorTicks)<numticks:
             # update the new tick label properties from the old
             protoTick = self._majorTicks[0]
@@ -621,7 +564,7 @@ class Axis(Artist):
 
     def get_minor_ticks(self):
         'get the minor tick instances; grow as necessary'
-        numticks = len(self._minorTicker.locator())
+        numticks = len(self._minorLocator())
         if len(self._minorTicks)<numticks:
             protoTick = self._minorTicks[0]
             for i in range(numticks-len(self._minorTicks)):
@@ -647,48 +590,34 @@ class Axis(Artist):
             for tick in self._majorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMajor
                 
-        
-    def is_log(self):
-        'Return true if log scaling is on'
-        return self._scale=='log'
+
     
     def set_major_formatter(self, formatter):
         'Set the formatter of the major ticker'
-        formatter.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._majorTicker.formatter = formatter
+        self._majorFormatter = formatter
+        self._majorFormatter.set_view_interval( self.get_view_interval() )
+        self._majorFormatter.set_data_interval( self.get_data_interval() )
 
     def set_minor_formatter(self, formatter):
         'Set the formatter of the minor ticker'        
-        formatter.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._minorTicker.formatter = formatter
+        self._minorFormatter = formatter
+        self._minorFormatter.set_view_interval( self.get_view_interval() )
+        self._minorFormatter.set_data_interval( self.get_data_interval() )
+
 
     def set_major_locator(self, locator):
         'Set the locator of the major ticker'
-        locator.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._majorTicker.locator = locator
+        self._majorLocator = locator
+        self._majorLocator.set_view_interval( self.get_view_interval() )
+        self._majorLocator.set_data_interval( self.get_data_interval() )
+
 
     def set_minor_locator(self, locator):
         'Set the locator of the minor ticker'
-        locator.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._minorTicker.locator = locator
-        
-        
-    def set_scale(self, value):
-        "Set the axis scale; either 'linear' or 'log'"
-        if value not in self._scalemap.keys():
-            raise ValueError('scale must be in %s'%str(self._scalemap.keys()))
-        self._scale = value
-
-        if self.is_log():
-            self._majorTicker = LogTicker()
-            self._majorTicker.set_lim(self.viewlim, self.datalim, self.displaylim)
-        else:
-            self._majorTicker = LinearTicker()
-            self._majorTicker.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self.transData.set_funcs(self._scalemap[value])
-        self.viewlim.is_positive( self.is_log() )
-        self.axes.update_viewlim()
-
+        self._minorLocator = locator
+        self._minorLocator.set_view_interval( self.get_view_interval() )
+        self._minorLocator.set_data_interval( self.get_data_interval() )
+               
     def set_ticklabels(self, ticklabels, *args, **kwargs):
         """
         Set the text values of the tick labels.  ticklabels is a
@@ -696,9 +625,8 @@ class Axis(Artist):
         """
         ticklabels = [str(l) for l in ticklabels]
 
-        formatter = FixedFormatter(ticklabels)
-        formatter.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._majorTicker.formatter = formatter
+        self.set_major_formatter( FixedFormatter(ticklabels) )
+
     
         override = {}
         override = _process_text_args(override, *args, **kwargs)
@@ -711,28 +639,25 @@ class Axis(Artist):
     
     def set_ticks(self, ticks):
         'Set the locations of the tick marks from sequence ticks'
-        locator = FixedLocator(ticks)
-        locator.set_lim(self.viewlim, self.datalim, self.displaylim)
-        self._majorTicker.locator = locator
+        self.set_major_locator( FixedLocator(ticks) )
 
-        self.viewlim.update(ticks)
+        self.get_view_interval().update(ticks,0)
         return self.get_major_ticks()
     
-    def _update_label_postion(self, overlaps):
+    def _update_label_postion(self, bboxes):
         """
         Update the label position based on the sequence of bounding
-        boxes overlaps of all the ticklabels that overlap the current
-        ticklabel.  overlaps are the bounding boxes of ticklabels
+        boxes of all the ticklabels
         """
         raise NotImplementedError('Derived must override')
 
     def pan(self, numsteps):
         'Pan numticks (can be positive or negative)'
-        self._majorTicker.locator.pan(numsteps)
+        self._majorLocator.pan(numsteps)
 
     def zoom(self, direction):
         "Zoom in/out on axis; if direction is >0 zoom in, else zoom out"
-        self._majorTicker.locator.zoom(direction)
+        self._majorLocator.zoom(direction)
         
 class XAxis(Axis):
     __name__ = 'xaxis'
@@ -742,35 +667,36 @@ class XAxis(Axis):
         return XTick(self.axes, 0, '', major=major)
 
     def _get_label(self):
-        label = Text(
-            self.dpi, self.bbox,
-            x = 0.5,               # centered
-            y = self.LABELPAD,     # rel coords under axis line
+        # x in axes coords, y in display coords (to be updated at draw
+        # time by _update_label_positions
+        label = Text(x=0.5, y=0,  
             fontproperties = FontProperties(size=rcParams['axes.labelsize']),
             color = rcParams['axes.labelcolor'],
             verticalalignment='top',
             horizontalalignment='center',
-            transx = self.transAxis,
-            transy = self.axes.yaxis.transAxis,
             )
+        label.set_transform( blend_xy_sep_transform( self.axes.transAxes,
+                                                     identity_transform() ))
+
+        self._set_artist_props(label)
         return label
 
-    def _get_display_lim(self):
-        return self.bbox.x
 
-    def _update_label_postion(self, overlaps):
+    def _update_label_postion(self, bboxes):
         """
         Update the label position based on the sequence of bounding
-        boxes overlaps of all the ticklabels that overlap the current
-        ticklabel.  overlaps are the bounding boxes of the ticklabels
+        boxes of all the ticklabels 
         """
 
         x,y = self._label.get_position()
-        if not len(overlaps): return
+        if not len(bboxes):
+            bottom = self.axes.bbox.ymin()
+        else:
 
-        bbox = bound2d_all(overlaps)
-        bottomAxes = (bbox.y.min()-self.bbox.y.min())/self.bbox.y.interval()
-        self._label.set_position((x,bottomAxes+self.LABELPAD))
+            bbox = bbox_all(bboxes)
+            bottom = bbox.ymin()
+            
+        self._label.set_position( (x, bottom-self.LABELPAD*self.figure.dpi.get()/72.0))
         
 
     def tick_top(self):
@@ -793,6 +719,15 @@ class XAxis(Axis):
             t.label1On = True
             t.label2On = False
 
+    def get_view_interval(self):
+        'return the Interval instance for this axis view limits'
+        return self.axes.viewLim.intervalx()
+
+    def get_data_interval(self):
+        'return the Interval instance for this axis data limits'
+        return self.axes.dataLim.intervalx()
+
+
 
 class YAxis(Axis):
     __name__ = 'yaxis'
@@ -802,39 +737,36 @@ class YAxis(Axis):
 
 
     def _get_label(self):
-        label = Text(
-            dpi=self.dpi,
-            bbox = self.bbox, 
-            x = self.LABELPAD,    # rel coords to the left of axis line
-            y = 0.5,      # centered
+        # x in display coords (updated by _update_label_position)
+        # y in axes coords
+        label = Text(x=0, y=0.5,
+            # todo: get the label position
             fontproperties=FontProperties(size=rcParams['axes.labelsize']),
             color    = rcParams['axes.labelcolor'],
             verticalalignment='center',
             horizontalalignment='right',
             rotation='vertical', 
-            transx = self.axes.xaxis.transAxis,
-            transy = self.transAxis,
             )
+        label.set_transform( blend_xy_sep_transform( identity_transform(),
+                                                     self.axes.transAxes) )
+
+        self._set_artist_props(label)
         return label
 
-    def _get_display_lim(self):
-        return self.bbox.y
-
-
-    def _update_label_postion(self, overlaps):
+    def _update_label_postion(self, bboxes):
         """
         Update the label position based on the sequence of bounding
         boxes overlaps of all the ticklabels that overlap the current
         ticklabel.  overlaps are the bounding boxes of the ticklabels
         """
+
         x,y = self._label.get_position()
-        if not len(overlaps):
-            #print 'no yticklabel overlaps'
-            return
-        #print 'found', len(overlaps)
-        bbox = bound2d_all(overlaps)
-        left = (bbox.x.min()-self.bbox.x.min())/self.bbox.x.interval()
-        self._label.set_position((left+self.LABELPAD,y))
+        if not len(bboxes):
+            left = self.axes.bbox.xmin()
+        else:
+            bbox = bbox_all(bboxes)
+            left = bbox.xmin()
+        self._label.set_position((left - self.figure.dpi.get()*self.LABELPAD/72.0,y))
 
 
 
@@ -858,3 +790,10 @@ class YAxis(Axis):
             t.label1On = True
             t.label2On = False
 
+    def get_view_interval(self):
+        'return the Interval instance for this axis view limits'
+        return self.axes.viewLim.intervaly()
+
+    def get_data_interval(self):
+        'return the Interval instance for this axis data limits'
+        return self.axes.dataLim.intervaly()

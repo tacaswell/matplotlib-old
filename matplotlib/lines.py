@@ -14,28 +14,33 @@ from numerix import Float, alltrue, arange, array, logical_and,\
 from artist import Artist
 from cbook import True, False
 from colors import colorConverter
-from transforms import Bound2D, Transform
+from patches import bbox_artist
+from transforms import lbwh_to_bbox
 from matplotlib import rcParams
 
+TICKLEFT, TICKRIGHT, TICKUP, TICKDOWN = range(4)
 lineStyles  = {'-':1, '--':1, '-.':1, ':':1}
-lineMarkers =    {'.':1, ',':1, 'o':1, '^':1,
-                  'v':1, '<':1, '>':1, 's':1, '+':1, 'x':1}
+lineMarkers =    {'.':1, ',':1, 'o':1, '^':1, 'v':1, '<':1, '>':1, 's':1,
+                  '+':1, 'x':1, 'd':1, 'D':1, '|':1, '_':1, 'h':1, 'H':1,
+                  'p':1, '1':1, '2':1, '3':1, '4':1,
+                  TICKLEFT:1,
+                  TICKRIGHT:1,
+                  TICKUP:1,
+                  TICKDOWN:1,
+                  }
 
 class Line2D(Artist):
 
-    def __init__(self, dpi, bbox, xdata, ydata,
+    def __init__(self, xdata, ydata,
                  linewidth=rcParams['lines.linewidth'],
                  linestyle=rcParams['lines.linestyle'],
                  color=rcParams['lines.color'], 
-                 marker=None, markersize=rcParams['lines.markersize'],
+                 marker=None,
+                 markersize=rcParams['lines.markersize'],
                  markeredgecolor=None, markerfacecolor=None,
                  antialiased=rcParams['lines.antialiased'],
-                 transx=Transform(),
-                 transy=Transform(),
                  ):
         """
-        dpi is a DPI instance
-        bbox is a Bound2D instance with the display bounding box xdata
         xdata is a sequence of x data
         ydata is a sequence of y data
         linewidth is the width of the line in points
@@ -44,12 +49,8 @@ class Line2D(Artist):
         markersize is the size of the marker in points
         markeredgecolor  and markerfacecolor can be any color arg 
 
-        Public attributes:
-        transx : a Transorm instance
-        transy : a Transorm instance
         """
-        Artist.__init__(self, dpi, bbox)
-        
+        Artist.__init__(self)
         #convert sequences to numeric arrays
 
         self._linestyle = linestyle
@@ -58,6 +59,7 @@ class Line2D(Artist):
         self._antialiased = antialiased
         self._markersize = markersize
         self._label = ''
+        self._dashSeq = None
         
         if markeredgecolor is None: markeredgecolor=color
         
@@ -66,8 +68,6 @@ class Line2D(Artist):
 
         self.verticalOffset = None        
         self.set_data(xdata, ydata)
-        self.transx = transx
-        self.transy = transy
         self._lineStyles =  {
             '-'  : self._draw_solid,
             '--' : self._draw_dashed, 
@@ -83,9 +83,24 @@ class Line2D(Artist):
             '^'  : self._draw_triangle_up, 
             '<'  : self._draw_triangle_left, 
             '>'  : self._draw_triangle_right, 
+            '1'  : self._draw_tri_down, 
+            '2'  : self._draw_tri_up, 
+            '3'  : self._draw_tri_left, 
+            '4'  : self._draw_tri_right, 
             's'  : self._draw_square,
+            'p'  : self._draw_pentagon,
+            'h'  : self._draw_hexagon1,
+            'H'  : self._draw_hexagon2,
             '+'  : self._draw_plus,
             'x'  : self._draw_x,
+            'D'  : self._draw_diamond,
+            'd'  : self._draw_thin_diamond,
+            '|'  : self._draw_vline,
+            '_'  : self._draw_hline,
+            TICKLEFT    : self._draw_tickleft, 
+            TICKRIGHT   : self._draw_tickright,
+            TICKUP      : self._draw_tickup,
+            TICKDOWN    : self._draw_tickdown,
             None : self._draw_nothing
             }
 
@@ -93,18 +108,17 @@ class Line2D(Artist):
             print >>sys.stderr, 'Unrecognized line style', linestyle
         if not self._markers.has_key(marker):
             print >>sys.stderr, 'Unrecognized marker style', marker
-
+ 
         self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
         self._useDataClipping = rcParams['lines.data_clipping']
         
-    def get_window_extent(self):
+    def get_window_extent(self, renderer):
         x, y = self._get_numeric_clipped_data_in_range()
-        x = self.transx.positions(x)
-        y = self.transy.positions(y)
-        if self.verticalOffset is not None:
-            y += self.transOffset.positions(self.verticalOffset)
+
+        x, y = self._transform.numerix_x_y(x, y)
+        #x, y = self._transform.seq_x_y(x, y)
 
         left = min(x)
         bottom = min(y)
@@ -113,12 +127,12 @@ class Line2D(Artist):
 
         # correct for marker size, if any
         if self._marker is not None:
-            ms = self._markersize/72.0*self.dpi.get()
+            ms = self._markersize/72.0*self.figure.dpi.get()
             left -= ms/2
             bottom -= ms/2
             width += ms
             height += ms
-        return Bound2D( left, bottom, width, height)
+        return lbwh_to_bbox( left, bottom, width, height)
         
     def set_data(self, x, y):
         try: del self._xc, self._yc
@@ -140,12 +154,8 @@ class Line2D(Artist):
         self._label = s
         
     def set_vertical_offset(self, voff, transOffset=None):
-        self.verticalOffset = voff
-        if transOffset is not None:
-            self.transOffset = transOffset
-        else:
-            self.transOffset = self.transy
-            
+        # JDH: todo; handle the offset
+        raise NotImplementedError('jdh fix me!')
         
     def _is_sorted(self, x):
         "return true if x is sorted"
@@ -162,15 +172,13 @@ class Line2D(Artist):
             
         return x, y
 
-    def _draw(self, renderer, *args, **kwargs):
-        
+    def draw(self, renderer):
+
         x, y = self._get_numeric_clipped_data_in_range()
         if len(x)==0: return 
 
-        xt = self.transx.positions(x)
-        yt = self.transy.positions(y)
-        if self.verticalOffset is not None:
-            yt += self.transOffset.positions(self.verticalOffset)
+        xt, yt = self._transform.numerix_x_y(x, y)
+        #xt, yt = self._transform.seq_x_y(x, y)
 
 
         gc = renderer.new_gc()
@@ -179,19 +187,22 @@ class Line2D(Artist):
         gc.set_linewidth(self._linewidth)
         gc.set_alpha(self._alpha)
         if self.get_clip_on():
-            gc.set_clip_rectangle(self.bbox.get_bounds())
+            gc.set_clip_rectangle(self.clipbox.get_bounds())
 
-        
+
         self._lineFunc(renderer, gc, xt, yt)
+
 
         if self._marker is not None:
             gc = renderer.new_gc()
             gc.set_foreground(self._markeredgecolor)
             gc.set_linewidth(self._linewidth)
-            if self._clipOn:
-                gc.set_clip_rectangle(self.bbox.get_bounds())
+            if self.get_clip_on():
+                gc.set_clip_rectangle(self.clipbox.get_bounds())
             self._markerFunc(renderer, gc, xt, yt)
 
+        #if 1: bbox_artist(self, renderer)
+        
     def get_antialiased(self): return self._antialiased
     def get_color(self): return self._color
     def get_linestyle(self): return self._linestyle
@@ -300,6 +311,10 @@ class Line2D(Artist):
         self._ymin, self._ymax = ymin, ymax
         self._set_clip()
 
+    def set_dashes(self, seq):
+        'seq is a sequence of dashes with on off ink in points'
+        self._dashSeq = seq
+        
     def _draw_nothing(self, renderer, gc, xt, yt):
         pass
     
@@ -313,6 +328,8 @@ class Line2D(Artist):
     def _draw_dashed(self, renderer, gc, xt, yt):
         if len(xt)<2: return
         gc.set_linestyle('dashed')
+        if self._dashSeq is not None:
+            gc.set_dashes(0, self._dashSeq)
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
         renderer.draw_lines(gc, xt, yt)
@@ -324,13 +341,16 @@ class Line2D(Artist):
         gc.set_joinstyle('miter') 
         renderer.draw_lines(gc, xt, yt)
 
+
     def _draw_dotted(self, renderer, gc, xt, yt):
+
         if len(xt)<2: return
         gc.set_linestyle('dotted')
         gc.set_capstyle('butt')   
-        gc.set_joinstyle('miter') 
+        gc.set_joinstyle('miter')
         renderer.draw_lines(gc, xt, yt)
 
+        
     def _draw_point(self, renderer, gc, xt, yt):
         for (x,y) in zip(xt, yt):
             renderer.draw_arc(gc, None, x, y, 1, 1, 0.0, 360.0)
@@ -399,18 +419,148 @@ class Line2D(Artist):
                 gc, rgbFace,
                 x-offset, y-offset, side, side) 
 
+    def _draw_diamond(self, renderer, gc, xt, yt):
+        offset = 0.6*renderer.points_to_pixels(self._markersize)
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):            
+            verts = ( (x+offset, y),
+                      (x, y-offset),
+                      (x-offset, y),
+                      (x, y+offset))
+            renderer.draw_polygon(gc, rgbFace, verts)
+
+    def _draw_thin_diamond(self, renderer, gc, xt, yt):
+        offset = 0.7*renderer.points_to_pixels(self._markersize)
+        xoffset = 0.6*offset
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):            
+            verts = ( (x+xoffset, y),
+                      (x, y-offset),
+                      (x-xoffset, y),
+                      (x, y+offset))
+            renderer.draw_polygon(gc, rgbFace, verts)
+
+    def _draw_pentagon(self, renderer, gc, xt, yt):
+        offset = 0.6*renderer.points_to_pixels(self._markersize)
+        offsetX1 = offset*0.95
+        offsetY1 = offset*0.31
+        offsetX2 = offset*0.59
+        offsetY2 = offset*0.81
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):            
+            verts = ( (x, y+offset),
+                      (x-offsetX1, y+offsetY1),
+                      (x-offsetX2, y-offsetY2),
+                      (x+offsetX2, y-offsetY2),
+                      (x+offsetX1, y+offsetY1))
+            renderer.draw_polygon(gc, rgbFace, verts)
+
+    def _draw_hexagon1(self, renderer, gc, xt, yt):
+        offset = 0.6*renderer.points_to_pixels(self._markersize)
+        offsetX1 = offset*0.87
+        offsetY1 = offset*0.5
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):            
+            verts = ( (x, y+offset),
+                      (x-offsetX1, y+offsetY1),
+                      (x-offsetX1, y-offsetY1),
+                      (x, y-offset),
+                      (x+offsetX1, y-offsetY1),
+                      (x+offsetX1, y+offsetY1))
+            renderer.draw_polygon(gc, rgbFace, verts)
+
+    def _draw_hexagon2(self, renderer, gc, xt, yt):
+        offset = 0.6*renderer.points_to_pixels(self._markersize)
+        offsetX1 = offset*0.5
+        offsetY1 = offset*0.87
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):            
+            verts = ( (x+offset, y),
+                      (x+offsetX1, y+offsetY1),
+                      (x-offsetX1, y+offsetY1),
+                      (x-offset, y),
+                      (x-offsetX1, y-offsetY1),
+                      (x+offsetX1, y-offsetY1))
+            renderer.draw_polygon(gc, rgbFace, verts)
+
+    def _draw_vline(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        for (x,y) in zip(xt, yt):            
+            renderer.draw_line(gc, x, y-offset, x, y+offset)
+
+    def _draw_hline(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x-offset, y, x+offset, y)
+
+    def _draw_tickleft(self, renderer, gc, xt, yt):
+        offset = renderer.points_to_pixels(self._markersize)
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x-offset, y, x, y)
+
+    def _draw_tickright(self, renderer, gc, xt, yt):
+
+        offset = renderer.points_to_pixels(self._markersize)
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x+offset, y)
+
+    def _draw_tickup(self, renderer, gc, xt, yt):
+        offset = renderer.points_to_pixels(self._markersize)
+
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x, y+offset)
+
+    def _draw_tickdown(self, renderer, gc, xt, yt):
+        offset = renderer.points_to_pixels(self._markersize)
+
+        rgbFace = self._get_rgb_face()
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y-offset, x, y)
+
     def _draw_plus(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
-        # todo: unify marker size args; use default vals for line
-        # sytles in dict?
         for (x,y) in zip(xt, yt):
             renderer.draw_line(gc, x-offset, y, x+offset, y)
             renderer.draw_line(gc, x, y-offset, x, y+offset)
 
+    def _draw_tri_down(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        offset1 = offset*0.8
+        offset2 = offset*0.5
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x, y-offset)
+            renderer.draw_line(gc, x, y, x+offset1, y+offset2)
+            renderer.draw_line(gc, x, y, x-offset1, y+offset2)
+
+    def _draw_tri_up(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        offset1 = offset*0.8
+        offset2 = offset*0.5
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x, y+offset)
+            renderer.draw_line(gc, x, y, x+offset1, y-offset2)
+            renderer.draw_line(gc, x, y, x-offset1, y-offset2)
+
+    def _draw_tri_left(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        offset1 = offset*0.8
+        offset2 = offset*0.5
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x-offset, y)
+            renderer.draw_line(gc, x, y, x+offset2, y+offset1)
+            renderer.draw_line(gc, x, y, x+offset2, y-offset1)
+
+    def _draw_tri_right(self, renderer, gc, xt, yt):
+        offset = 0.5*renderer.points_to_pixels(self._markersize)
+        offset1 = offset*0.8
+        offset2 = offset*0.5
+        for (x,y) in zip(xt, yt):
+            renderer.draw_line(gc, x, y, x+offset, y)
+            renderer.draw_line(gc, x, y, x-offset2, y+offset1)
+            renderer.draw_line(gc, x, y, x-offset2, y-offset1)
+
     def _draw_x(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
-        # todo: unify marker size args; use default vals for line
-        # sytles in dict?
         for (x,y) in zip(xt, yt):
             renderer.draw_line(gc, x-offset, y-offset, x+offset, y+offset)
             renderer.draw_line(gc, x-offset, y+offset, x+offset, y-offset)
@@ -423,6 +573,7 @@ class Line2D(Artist):
         self._markersize = line._markersize        
         self._markerfacecolor = line._markerfacecolor
         self._markeredgecolor = line._markeredgecolor
+        self._dashSeq = line._dashSeq
 
         self._linestyle = line._linestyle
         self._marker = line._marker

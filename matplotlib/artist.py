@@ -1,34 +1,50 @@
 from __future__ import division
 import sys
-
-from cbook import True, False, enumerate
-from transforms import RWRef
-
-class DPI(RWRef):
-    'DPI as a read/write reference'
-    pass
-    
-    
+from cbook import True, False
+from transforms import identity_transform
 class Artist:
     """
     Abstract base class for someone who renders into a Figure
-
-    Public attributes
-      dpi  : a DPI instance
-      bbox : a Bound2D instance in display coords
-      transform : a Transform instance
-      renderer  : the last renderer used to draw, or None
     """
 
     aname = 'Artist'
-    def __init__(self, dpi, bbox):        
-        self.renderer = None
-        self._lod = False
-        self.dpi = dpi
-        self.bbox = bbox
-        self._clipOn = True
-        self._alpha = 1.0
+    def __init__(self):
+        self.figure = None
+        self._transform = identity_transform()
+        self._transformSet = False
         self._visible = True
+        self._alpha = 1.0
+        self.clipbox = None
+        self._clipon = False
+        self._lod = False
+    def is_transform_set(self):
+        'Artist has transform explicity let'                
+        return self._transformSet
+
+    def set_transform(self, t):
+        'set the Transformation instance used by this artist'        
+        self._transform = t
+        self._transformSet = True
+
+    def get_transform(self):
+        'return the Transformation instance used by this artist'
+        return self._transform
+
+    def is_figure_set(self):
+        return self.figure is not None
+
+    def set_figure(self, fig):
+        """
+        Set the figure instance the artist belong to
+        """
+        self.figure = fig
+                
+    def set_clip_box(self, clipbox):
+        """
+        Set the artist's clip Bbox
+        """
+        self.clipbox = clipbox
+        self._clipon = clipbox is not None
         
     def get_alpha(self):
         """
@@ -43,51 +59,13 @@ class Artist:
 
     def get_clip_on(self):
         'Return whether artist uses clipping'
-        return self._clipOn
+        return self._clipon and self.clipbox is not None
 
     def set_clip_on(self, b):
-        'Set whether artist is clipped to bbox'        
-        self._clipOn = b
+        'Set  whether artist uses clipping'
+        self._clipon = b
 
-    def set_visible(self, b):
-        "set the artist's visiblity"
-        self._visible = b
-    
-    def set_child_attr(self, attr, val):
-        """
-        Set attribute attr for self, and all child artists
-        """
-        setattr(self, attr, val)
-        for c in self.get_child_artists():
-            c.set_child_attr(attr, val)
-
-
-    def get_child_artists(self):
-        'Return all artists contained in self'
-        return []
-
-    def get_window_extent(self, renderer=None):
-        'Return the window extent of the Artist as a Bound2D instance'
-        raise NotImplementedError('Derived must override')
-
-
-    def get_dpi(self):
-        """
-        Get the DPI of the display
-        """
-        return self.dpi
-
-
-    def draw(self, renderer=None, *args, **kwargs):
-        'Derived classes drawing method'
-        if not self._visible: return 
-        if renderer is None: renderer = self.renderer
-        if renderer is None: return
-        self.renderer = renderer
-        
-        self._draw(renderer, *args, **kwargs)
-
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer, *args, **kwargs):
         'Derived classes drawing method'
         raise NotImplementedError, 'Derived must override'
 
@@ -98,6 +76,7 @@ class Artist:
         """
         self._alpha = alpha
 
+
     def set_lod(self, on):
         """
         Set Level of Detail on or off.  If on, the artists may examine
@@ -105,6 +84,10 @@ class Artist:
         their contents accordingly
         """
         self._lod = on
+
+    def set_visible(self, b):
+        "set the artist's visiblity"
+        self._visible = b
 
         
 

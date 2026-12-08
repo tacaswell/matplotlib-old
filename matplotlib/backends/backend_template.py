@@ -56,10 +56,9 @@ from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase, error_msg
 
-from matplotlib.artist import DPI
 from matplotlib.cbook import enumerate, True, False
 from matplotlib.figure import Figure
-from matplotlib.transforms import Bound1D, Bound2D, Transform
+from matplotlib.transforms import Bbox
 
 
 
@@ -76,26 +75,37 @@ class RendererTemplate(RendererBase):
     context instance that controls the colors/styles
     """
 
-    def compute_text_offsets(self, text):
+
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return 100, 100
+
+    def get_text_width_height(self, s, fontsize, ismath=False):
         """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications.  This method is not required by the API, but
-        is a useful to compute the alignment offsets
+        get the width and height in display coords of the string s
+        with fontsize in points
         """
-        return (0,0)  # your actual offsets here
+        return 1,1
+
+                              
+    def flipy(self):
+        'return true if y small numbers are top for renderer'
+        return True
     
-    def draw_text(self, gc, x, y, text):
+    def points_to_pixels(self, points):
+        """
+        convert points to display units; unless your backend doesn't
+        have dpi, eg, postscript, you need to overrride this function
+        """
+        return points  
+
+    def draw_text(self, gc, x, y, s, prop, angle, ismath=False):    
         """
         Render the matplotlib.text.Text instance at x, y in window
         coords using GraphicsContext gc
         """
         pass
          
-    def get_text_extent(self, text):
-        """
-        Return the ink extent of the text as Bound2D instance
-        """
-        return Bound2D(0,0,1,1)  # your actual extent here
     
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
@@ -258,8 +268,6 @@ class FigureCanvasTemplate(FigureCanvasBase):
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)        
 
-        # draw it
-        for a in self.figure.axes: a.resize()
         renderer = RendererTemplate()
         self.figure.draw(renderer)
         # do something to save to hardcopy
@@ -268,7 +276,6 @@ class FigureCanvasTemplate(FigureCanvasBase):
         self.figure.dpi.set(origDPI)
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
-        for a in self.figure.axes: a.resize()
         self.draw()
         
     def realize(self, *args):

@@ -19,13 +19,12 @@ import paint
 from matplotlib.numerix import asarray
 
 from matplotlib._matlab_helpers import Gcf
-from matplotlib.artist import DPI
 from matplotlib.backend_bases import RendererBase,\
      GraphicsContextBase, FigureCanvasBase, FigureManagerBase
 from matplotlib.cbook import enumerate, True, False
 from matplotlib.figure import Figure
 from matplotlib.text import Text, _process_text_args
-from matplotlib.transforms import Bound1D, Bound2D, Transform
+
 from matplotlib.font_manager import fontManager
 
 """
@@ -70,6 +69,23 @@ class RendererPaint(RendererBase):
         self.width, self.height = w, h
         self.dpi = dpi  # for scaling dashes, linewidths
 
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return self.width, self.height
+
+    def get_text_width_height(self, s, prop, ismath):
+        """
+        get the width and height in display coords of the string s
+        with fontsize in points
+        """
+        font = self._get_paint_font(s, prop, 0.0)
+        return font.textsize(s)
+                              
+    def flipy(self):
+        'return true if y small numbers are top for renderer'
+        return True
+
+
     def get_text_scale(self):
         """
         Return the scale factor for fontsize taking screendpi and pixels per
@@ -77,82 +93,32 @@ class RendererPaint(RendererBase):
         """
         return self.dpi.get()/PIXELS_PER_INCH
 
-
-    def compute_text_offsets(self, t):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        font = self._get_paint_font(t)
-        textwidth, textheight = font.textsize(t.get_text())
-
-
-        halign = t.get_horizontalalignment()
-        valign = t.get_verticalalignment()
-        
-        if t.get_rotation() == 'vertical':
-            if halign=='center': offsetx = textwidth/2
-            elif halign=='right': offsetx = 0
-            else: offsetx = textwidth
-
-            if valign=='center': offsety = -textheight/2
-            elif valign=='top': offsety = -textheight
-            else: offsety = 0
-        else:
-            if halign=='center': offsetx = -textwidth/2
-            elif halign=='right': offsetx = -textwidth
-            else: offsetx = 0
-
-            if valign=='center': offsety = -textheight/2
-            elif valign=='top': offsety = -textheight
-            else: offsety = 0
-
-        return (offsetx, offsety)
     
 
-    def draw_text(self, gc, x, y, t):
+    def draw_text(self, gc, x, y, s, prop, angle, ismath):            
         """
         Render the text using the RendererPaint instance
         """
-        font = self._get_paint_font(t)
-        x, y = self._get_text_xy_pos(t)
+        font = self._get_paint_font(s, prop, angle)
 
         text_color = self.get_paint_color(gc.get_rgb())
-        self.image.text(font, x, self.height - y, text_color, t.get_text())
+        self.image.text(font, x, y, text_color, s)
 
-    def _get_paint_font(self, t):
+    def _get_paint_font(self, s, prop, angle):
         """
         Get the paint font for text instance t, cacheing for efficiency
         """
-        prop = t.get_font_properties()
-        file = fontManager.findfont(prop)
-        size = self.get_text_scale()*prop.get_size_in_points()
-        if t.get_rotation() == 'vertical':  rotation = 90
-        else:  rotation = 0
-        props =  file, size, rotation
+
+        fname = fontManager.findfont(prop)
+        size = self.get_text_scale() * prop.get_size_in_points()
+
+        props =  fname, size, angle
 
         font = self.fontd.get(props)
         if font is None:
             font = paint.font(*props)
             self.fontd[props] = font
         return font
-
-    def get_text_extent(self, t):
-        """
-        Return the ink extent of the text as Bound2D instance
-        """
-        x,y = self._get_text_xy_pos(t)
-        font = self._get_paint_font(t)
-        width, height = font.textsize(t.get_text())
-
-        return Bound2D(x,y,width,height)
-    
-    def _get_text_xy_pos(self, t):
-
-        x, y = t.get_xy_display()
-        ox, oy = self.compute_text_offsets(t)
-        pos = int(x+ox), int(y+oy)
-        return pos
 
     def get_paint_color(self, rgb):
         """returns a paint color object based on the given rgb tuple"""
@@ -206,9 +172,9 @@ class RendererPaint(RendererBase):
         """
         assert(len(x)==len(y))
         # faster as a list comp
-        y = self.height-y
-        path = [(paint.MOVETO, x[0], y[0])]
-        path.extend( [ (paint.LINETO, x[i], y[i]) for i in range(1, len(x))])
+
+        path = [(paint.MOVETO, x[0], self.height-y[0])]
+        path.extend( [ (paint.LINETO, x[i], self.height-y[i]) for i in range(1, len(x))])
 
         path = self.dash_path(gc, paint.make_path(path))
         self.image.stroke(path,
@@ -286,33 +252,24 @@ class FigureCanvasPaint(FigureCanvasBase):
         renderer if neccessary
         """
         origDPI = self.figure.dpi.get()
-        scale = dpi/origDPI
-        xmin, xmax = self.figure.bbox.x.bounds()
-        ymin, ymax = self.figure.bbox.y.bounds()
-        self.figure.bbox.x.set_max(scale*xmax)
-        self.figure.bbox.y.set_max(scale*ymax)
-        self.figure.dpi.set(dpi)
-        for a in self.figure.get_axes(): a.resize()
-
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
+
+        self.figure.dpi.set(dpi)
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
 
         renderer = self.draw()
 
-        # now restore the old figure params
-        self.figure.set_facecolor(origfacecolor)
-        self.figure.set_edgecolor(origedgecolor)
-        self.figure.bbox.x.set_max(xmax)
-        self.figure.bbox.y.set_max(ymax)
-        self.figure.dpi.set(origDPI)
-        for a in self.figure.get_axes(): a.resize()
-        
-        self.draw()
+
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.png'
         renderer.image.write_png(filename)        
+
+        # now restore the old figure params
+        self.figure.set_facecolor(origfacecolor)
+        self.figure.set_edgecolor(origedgecolor)
+        self.figure.dpi.set(origDPI)
         
 ########################################################################
 #    

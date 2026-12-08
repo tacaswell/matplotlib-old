@@ -14,12 +14,15 @@ Plotting commands
   cohere   - make a plot of coherence
   csd      - make a plot of cross spectral density
   errorbar - make an errorbar graph
+  figlegend - make legend on the figure rather than the axes
   figure   - create or change active figure
   fill     - make filled polygons
   gca      - return the current axes
   gcf      - return the current figure
   get      - get a handle graphics property
   hist     - make a histogram
+  hold     - set the axes hold state
+  legend   - make an axes legend
   loglog   - a log log plot
   imshow   - plot image data
   pcolor   - make a pseudocolor plot
@@ -32,7 +35,9 @@ Plotting commands
   semilogy - log y axis
   show     - show the figures
   specgram - a spectrogram plot
+  stem     - make a stem plot
   subplot  - make a subplot (numrows, numcols, axesnum)
+  table    - add a table to the plot
   text     - add some text at location x,y to the current axes
   title    - add a title to the current axes
   xlabel   - add an xlabel to the current axes
@@ -131,7 +136,8 @@ from backends import new_figure_manager, error_msg, \
 from cbook import flatten, is_string_like, exception_to_str
 from colors import ColormapJet
 from figure import Figure
-from matplotlib import rcParams
+from matplotlib import rcParams, get_backend
+
 def colors():
     """
     This is a do nothing function to provide you with help on how
@@ -172,32 +178,39 @@ def colors():
 def plotting():
     """
     Plotting commands
-
     axes     - Create a new axes
     axis     - Set or return the current axis limits
     bar      - make a bar chart
-    cla      - clear the current axes    
-    clf      - clear the current figure window
-    close    - close the current figure window
+    cla      - clear current axes
+    clf      - clear a figure window
+    close    - close a figure window
     cohere   - make a plot of coherence
     csd      - make a plot of cross spectral density
     errorbar - make an errorbar graph
+    figlegend - add a legend to the figure
     figure   - create or change active figure
+    fill     - make filled polygons
     gca      - return the current axes
     gcf      - return the current figure
     get      - get a handle graphics property
     hist     - make a histogram
+    hold     - set the hold state on current axes
+    legend   - add a legend to the axes
     loglog   - a log log plot
+    imshow   - plot image data
     pcolor   - make a pseudocolor plot
     plot     - make a line plot
     psd      - make a plot of power spectral density
     savefig  - save the current figure
     scatter  - make a scatter plot
+    set      - set a handle graphics property
     semilogx - log x axis
     semilogy - log y axis
-    set      - set a handle graphics property
     show     - show the figures
+    specgram - a spectrogram plot
+    stem     - make a stem plot
     subplot  - make a subplot (numrows, numcols, axesnum)
+    table    - add a table to the axes
     text     - add some text at location x,y to the current axes
     title    - add a title to the current axes
     xlabel   - add an xlabel to the current axes
@@ -215,7 +228,12 @@ def get_current_fig_manager():
         figManager = _matlab_helpers.Gcf.get_active()
     return figManager
 
-def get_plot_commands(): return ('axes', 'axis', 'bar', 'cla', 'clf', 'close', 'cohere', 'csd', 'errorbar', 'figure', 'fill', 'gca', 'gcf', 'get', 'hist', 'imshow', 'loglog', 'pcolor', 'plot', 'psd', 'savefig', 'scatter', 'set', 'semilogx', 'semilogy', 'show', 'specgram', 'subplot', 'text', 'title', 'xlabel', 'ylabel')
+def get_plot_commands(): return ('axes', 'axis', 'bar', 'cla', 'clf',
+'close', 'cohere', 'csd', 'errorbar', 'figlegend', 'figure', 'fill',
+'gca', 'gcf', 'get', 'hist', 'hold', 'imshow', 'legend', 'loglog', 'pcolor',
+'plot', 'psd', 'savefig', 'scatter', 'set', 'semilogx', 'semilogy',
+'show', 'specgram', 'stem', 'subplot', 'table', 'text', 'title',
+'xlabel', 'ylabel')
 
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
@@ -293,7 +311,8 @@ def axes(*args, **kwargs):
         get_current_fig_manager().set_current_axes(arg)
         ret = arg
     else:
-        ret = get_current_fig_manager().add_axes(arg, **kwargs)
+        rect = arg
+        ret = get_current_fig_manager().add_axes(rect, **kwargs)
     draw_if_interactive()
     return ret
 
@@ -526,6 +545,7 @@ def figure(num=1,
 
     figManager = _matlab_helpers.Gcf.get_fig_manager(num)
     if figManager is None:
+        if get_backend()=='PS':  dpi = 72
         figManager = new_figure_manager(num, figsize, dpi, facecolor, edgecolor)
         _matlab_helpers.Gcf.set_active(figManager)
     
@@ -629,7 +649,7 @@ def grid(b):
     gca().grid(b)
     draw_if_interactive()
     
-def hist(x, bins=10, noplot=0, normed=0):
+def hist(x, bins=10, noplot=0, normed=0, bottom=0):
     """
     Compute the histogram of x.  bins is either an integer number of
     bins or a sequence giving the bins.  x are the data to be binned.
@@ -648,7 +668,7 @@ def hist(x, bins=10, noplot=0, normed=0):
     if noplot: return mlab.hist(x, bins, normed)
     else:
         try:
-            ret = gca().hist(x, bins, normed)
+            ret = gca().hist(x, bins, normed, bottom)
         except ValueError, msg:
             msg = raise_msg_to_str(msg)
             error_msg(msg)
@@ -657,7 +677,18 @@ def hist(x, bins=10, noplot=0, normed=0):
     return ret
 
     
+def hold(b=None):
+    """
+    Set the hold state.  If hold is None (default), toggle the
+    hold state.  Else set the hold state to boolean value b.
 
+    Eg
+    hold()      # toggle hold
+    hold(True)  # hold is on
+    hold(False) # hold is off
+    """
+    gca().hold(b)
+    
 def hlines(*args, **kwargs):    
     """
     lines = hlines(self, y, xmin, xmax, fmt='k-')
@@ -697,16 +728,18 @@ def imshow(*args, **kwargs):
     
     An Image instance is returned
     """
+
     try: im =  gca().imshow(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-        raise RuntimeError, msg
+        raise RuntimeError(msg)
     except RuntimeError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-        raise RuntimeError, msg
+        raise RuntimeError(msg)
     draw_if_interactive()
+
     return im
 
 
@@ -845,7 +878,7 @@ def pcolor(*args, **kwargs):
          pcolor(C, shading='flat')  
          pcolor(X, Y, C, shading='faceted')
 
-    returns a list of patch objects.
+    Return value is a matplotlib.collections.PolyCollection object
 
     Note, the behavior of meshgrid in matlab is a bit
     counterintuitive for x and y arrays.  For example,
@@ -871,6 +904,50 @@ def pcolor(*args, **kwargs):
 
     """
     ret = gca().pcolor(*args, **kwargs)
+    draw_if_interactive()
+    return ret
+
+def pcolor_classic(*args, **kwargs):
+    """
+    pcolor_classic(C) - make a pseudocolor plot of matrix C
+
+    pcolor_classic(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+
+    Shading:
+
+      The optional keyword arg shading ('flat' or 'faceted') will
+      determine whether the black grid is drawn around each pcolor
+      square.  Defaul 'faceteted'
+         e.g.,   
+         pcolor_classic(C, shading='flat')  
+         pcolor_classic(X, Y, C, shading='faceted')
+
+    returns a list of patch objects.
+
+    Note, the behavior of meshgrid in matlab is a bit
+    counterintuitive for x and y arrays.  For example,
+
+      x = arange(7)
+      y = arange(5)
+      X, Y = meshgrid(x,y)
+
+      Z = rand( len(x), len(y))
+      pcolor(X, Y, Z)
+
+    will fail in matlab and matplotlib.  You will probably be
+    happy with
+
+      pcolor_classic(X, Y, transpose(Z))
+
+    Likewise, for nonsquare Z,
+
+      pcolor_classic(transpose(Z))
+
+    will make the x and y axes in the plot agree with the numrows
+    and numcols of Z
+
+    """
+    ret = gca().pcolor_classic(*args, **kwargs)
     draw_if_interactive()
     return ret
 
@@ -906,6 +983,18 @@ def plot(*args, **kwargs):
       >  : triangle right symbols
       s  : square symbols
       +  : plus symbols
+      x  : cross symbols
+      D  : diamond symbols
+      d  : thin diamond symbols
+      1  : tripod down symbols
+      2  : tripod up symbols
+      3  : tripod left symbols
+      4  : tripod right symbols
+      h  : hexagon symbols
+      H  : rotated hexagon symbols
+      p  : pentagon symbols
+      |  : vertical line symbols
+      _  : horizontal line symbols
 
     The following color strings are supported
 
@@ -1089,6 +1178,29 @@ def scatter(*args, **kwargs):
     return patches
 
 
+def scatter_classic(*args, **kwargs):
+    """
+
+    scatter_classic(self, x, y, s=None, c='b'):
+
+    Make a scatter plot of x versus y.  s is a size (in data
+    coords) and can be either a scalar or an array of the same
+    length as x or y.  c is a color and can be a single color
+    format string or an length(x) array of intensities which will
+    be mapped by the colormap jet.        
+
+    If size is None a default size will be used
+    """
+
+    try: patches =  gca().scatter_classic(*args, **kwargs)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError, msg
+    draw_if_interactive()
+    return patches
+
+
 
 def semilogx(*args, **kwargs):
     """
@@ -1158,9 +1270,9 @@ def set(h, *args, **kwargs):
             func = getattr(o,funcName)        
             try: ret.extend( [func(val)] )
             except ValueError, msg:
-                msg = raise_msg_to_str(msg)
+                msg = exception_to_str(msg)
                 error_msg(msg)
-                raise RuntimeError, msg
+                raise RuntimeError(msg)
         
     draw_if_interactive()
     return [x for x in flatten(ret)]
@@ -1194,6 +1306,28 @@ def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         draw_if_interactive()
         return ret
 
+def stem(*args, **kwargs):
+    """
+    stem(x, y, linefmt='b-', markerfmt='bo', basefmt='r-')
+
+    A stem plot plots vertical lines (using linefmt) at each x
+    location from the baseline to y, and places a marker there using
+    markerfmt.  A horizontal line at 0 is is plotted using basefmt
+    
+    return value is markerline, stemlines, baseline
+
+    See
+    http://www.mathworks.com/access/helpdesk/help/techdoc/ref/stem.html
+    for details and examples/stem_plot.py for a demo.
+    """
+    try: ret =  gca().stem(*args, **kwargs)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+    else:
+        draw_if_interactive()
+        return ret
+    
 
 def subplot(*args, **kwargs):
     """
@@ -1233,17 +1367,17 @@ def text(x, y, label, fontdict=None, **kwargs):
     fontdict is a dictionary to override the default text properties.
     If fontdict is None, the default is
 
-      'fontsize'            : 9,
+      'fontsize'            : 'x-small',
       'verticalalignment'   : 'bottom',
       'horizontalalignment' : 'left'
 
     **kwargs can in turn be used to override the fontdict, as in
 
-      a.text(x,y,label, fontsize=12)
+      a.text(x,y,label, fontsize='medium')
 
     This command supplies no override dict, and so will have
     'verticalalignment'='bottom' and 'horizontalalignment'='left' but
-    the keyword arg 'fontsize' will create a fontsize of 12
+    the keyword arg 'fontsize' will create a fontsize of medium or 12
 
     The purpose these options is to make it easy for you to create a
     default font theme for your plots by creating a single dictionary,
@@ -1256,16 +1390,16 @@ def text(x, y, label, fontdict=None, **kwargs):
           'fontweight'          : 'bold'
           }
 
-        title('My title', fonts, fontsize=12)
-        xlabel('My xlabel', fonts, fontsize=10)
-        ylabel('My ylabel', fonts, fontsize=10)
-        text(12, 20, 'some text', fonts, fontsize=8)
+        title('My title', fonts, fontsize='medium')
+        xlabel('My xlabel', fonts, fontsize='small')
+        ylabel('My ylabel', fonts, fontsize='small')
+        text(12, 20, 'some text', fonts, fontsize='x-small')
 
     The Text defaults are
 
         'color'               : 'k',
         'fontname'            : 'Sans',
-        'fontsize'            : 10,
+        'fontsize'            : 'small',
         'fontweight'          : 'bold',
         'fontangle'           : 'normal',
         'horizontalalignment' : 'left'
@@ -1298,7 +1432,7 @@ def title(s, *args, **kwargs):
 
     Default font override is:
       override = {
-        'fontsize'            : 11,
+        'fontsize'            : 'medium',
         'verticalalignment'   : 'bottom',
         'horizontalalignment' : 'center'
       }
@@ -1339,7 +1473,7 @@ def xlabel(s, *args, **kwargs):
     Default override is
 
       override = {
-          'fontsize'            : 10,
+          'fontsize'            : 'small',
           'verticalalignment'   : 'top',
           'horizontalalignment' : 'center'
           }
@@ -1359,7 +1493,7 @@ def ylabel(s, *args, **kwargs):
     Defaults override is
 
         override = {
-           'fontsize'            : 10,
+           'fontsize'            : 'small',
            'verticalalignment'   : 'center',
            'horizontalalignment' : 'right',
            'rotation'='vertical' : }

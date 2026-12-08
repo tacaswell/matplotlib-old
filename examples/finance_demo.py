@@ -1,3 +1,4 @@
+#!/usr/bin/env python
 from matplotlib.matlab import *
 from matplotlib.dates import PyDatetimeConverter, MONDAY
 from matplotlib.ticker import  DateFormatter, WeekdayLocator, HourLocator, DayLocator
@@ -30,7 +31,7 @@ ax.xaxis.set_minor_locator(hours)
 ax.xaxis.set_major_formatter(weekFormatter)
 #ax.xaxis.set_minor_formatter(dayFormatter)
 
-#plot_day_summary(ax, quotes, ticksize=0.4, converter=converter)
+#plot_day_summary(ax, quotes, ticksize=3, converter=converter)
 candlestick(ax, quotes, width=0.6, converter=converter)
 
 show()

@@ -30,13 +30,14 @@ from matplotlib._matlab_helpers import Gcf
 from matplotlib.cbook import enumerate, True, False, pieces, is_string_like
 from matplotlib.colors import colorConverter
 from matplotlib.figure import Figure
-from matplotlib.transforms import Bound2D
+from matplotlib.transforms import Bbox
 from matplotlib.font_manager import fontManager
-
+from matplotlib.numerix import ones, array, nx
 # support old font names
 if (os.environ.has_key('GDFONTPATH') and not
     os.environ.has_key('TTFPATH')):
     os.environ['TTFPATH'] = os.environ['GDFONTPATH']
+
 
 
 
@@ -68,55 +69,37 @@ class RendererGD(RendererBase):
         self.width, self.height = im.size()
         self.dpi = dpi
 
-        
-    def compute_text_offsets(self, t):
+
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return self.width, self.height
+
+    def get_text_width_height(self, s, prop, ismath):
         """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
+        get the width and height in display coords of the string s
+        with fontsize in points
         """
 
-        text = t.get_text()
-        size = t.get_fontsize()
-        prop = t.get_font_properties()
+        size = prop.get_size_in_points()
         font = fontManager.findfont(prop)
 
-        scale = self.get_text_scale(t)
+        scale = self.get_text_scale()
         try:
             llx, lly, lrx, lry, urx, ury, ulx, uly = \
                  self.im.get_bounding_rect(
-                font, scale*size, 0.0, (0,0), text)
+                font, scale*size, 0.0, (0,0), s)
         except ValueError:
             error_msg_gd('Could not load font %s.  Try setting TTFFONTPATH to include this font' % fontname)
             
-        w = lrx - llx
-        h = lly - uly
+        w = abs(lrx - llx)
+        h = abs(lly - uly)
+        return w, h
 
-        #print self._text, llx, lrx, lry, ury
-
-        halign = t.get_horizontalalignment()
-        valign = t.get_verticalalignment()
-
-        if t.get_rotation()=='vertical':
-            w, h = h, w
-            if halign=='center': offsetx = w/2
-            elif halign=='right': offsetx = 0
-            else: offsetx = w
-
-            if valign=='center': offsety = -h/2
-            elif valign=='top': offsety = -h
-            else: offsety = 0
-        else:
-            if halign=='center': offsetx = -w/2
-            elif halign=='right': offsetx = -w
-            else: offsetx = 0
-
-            if valign=='center': offsety = -h/2
-            elif valign=='top': offsety = -h
-            else: offsety = 0
-
-        return (offsetx, offsety)
-
-
+                              
+    def flipy(self):
+        'return true if y small numbers are top for renderer'
+        return True
+    
 
     def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2):
         """
@@ -139,7 +122,7 @@ class RendererGD(RendererBase):
         """
         Draw a single line from x1,y1 to x2,y2
         """
-        self.draw_lines(gc, (x1, x2), (y1, y2))
+        self.draw_lines(gc, array([x1, x2]), array([y1, y2]))
         
     def draw_lines(self, gc, x, y):
         """
@@ -147,10 +130,10 @@ class RendererGD(RendererBase):
         point in x, y
         """
 
+        x = x.astype(nx.Int16)
+        y = self.height*ones(y.shape, nx.Int16) - y.astype(nx.Int16)  
         style = self._set_gd_style(gc)
-        points = [ (int(thisx),self.height-int(thisy))
-                   for thisx,thisy in zip(x,y)]
-        self.im.lines(points, style)
+        self.im.lines( zip(x,y), style)
         self.flush_clip()
 
     def draw_point(self, gc, x, y):
@@ -201,29 +184,25 @@ class RendererGD(RendererBase):
         if edgecolor != facecolor:
             self.im.rectangle(ur, lb, edgecolor)
         self.flush_clip()
-            
-    def draw_text(self, gc, x, y, t):
+
+    def draw_text(self, gc, x, y, s, prop, angle, ismath):            
         """
         Render the text using the RendererGD instance
         """
-        text = t.get_text()
-        size = t.get_fontsize()
-        prop = t.get_font_properties()
+
+        size = prop.get_size_in_points()
         font = fontManager.findfont(prop)
 
-        ox, oy = self.compute_text_offsets(t)
-        x = int(x+ox)
-        y = int(y+oy)
-        y = self.height - y
+        x = int(x)
+        y = int(y)
 
         color = self.get_gd_color( gc.get_rgb() )
 
-        if t.get_rotation()=='vertical': angle=math.pi/2.0
-        else: angle = 0
+        angle *= math.pi/180.0
 
-        scale = self.get_text_scale(t)
+        scale = self.get_text_scale()
         self.im.string_ft(font, scale*size, angle,
-                          (x, y), text, color)
+                          (x, y), s, color)
         self.flush_clip()
 
     def finish(self):
@@ -260,39 +239,13 @@ class RendererGD(RendererBase):
 
 
 
-    def get_text_extent(self, t):
 
-        # there is a very small error in the x window extent.  Don't
-        # know where it is coming from right now
-
-        text = t.get_text()
-        size = t.get_fontsize()
-        prop = t.get_font_properties()
-        font = fontManager.findfont(prop)
-
-        x,y = t.get_xy_display()
-        ox, oy = self.compute_text_offsets(t)
-        x = int(x+ox)
-        y = int(y+oy)
-
-        scale = self.get_text_scale(t)
-        llx, lly, lrx, lry, urx, ury, ulx, uly = self.im.get_bounding_rect(
-            font, scale*size, 0, (int(x),int(y)), text) 
-        w = lrx - llx
-        h = lly - uly
-        if t.get_rotation()=='vertical':
-            w,h = h,w
-            x = x - w
-        bbox = Bound2D(x, y, w, h)
-        return bbox
-    
-
-    def get_text_scale(self, t):
+    def get_text_scale(self):
         """
         Return the scale factor for fontsize taking screendpi and pixels per
         inch into account
         """
-        return t.dpi.get()/PIXELS_PER_INCH
+        return self.dpi.get()/PIXELS_PER_INCH
     
     def new_gc(self):
         """
@@ -409,16 +362,10 @@ class FigureCanvasGD(FigureCanvasBase):
         """
 
         origDPI = self.figure.dpi.get()
-        scale = dpi/origDPI
-        xmin, xmax = self.figure.bbox.x.bounds()
-        ymin, ymax = self.figure.bbox.y.bounds()
-        self.figure.bbox.x.set_max(scale*xmax)
-        self.figure.bbox.y.set_max(scale*ymax)
-        self.figure.dpi.set(dpi)
-        for a in self.figure.get_axes(): a.resize()
-
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
+
+        self.figure.dpi.set(dpi)
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
 
@@ -430,10 +377,7 @@ class FigureCanvasGD(FigureCanvasBase):
  
         im.writePng( filename )
 
-        self.figure.bbox.x.set_max(xmax)
-        self.figure.bbox.y.set_max(ymax)
         self.figure.dpi.set(origDPI)
-        for a in self.figure.get_axes(): a.resize()
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
 
@@ -449,8 +393,6 @@ class FigureCanvasGD(FigureCanvasBase):
         if not hasattr(im, 'setAntiAliased'):
             gd_requirements_failed()
         renderer = RendererGD(im, self.figure.dpi)
-        for a in self.figure.axes:  a.resize()
-
         self.figure.draw(renderer)
         renderer.finish()
 

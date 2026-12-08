@@ -1,12 +1,15 @@
-from artist import Artist, DPI
+import sys
+from artist import Artist
+from axes import Axes, Subplot
 from cbook import flatten
 from matplotlib import rcParams
 from patches import Rectangle
 from text import Text, _process_text_args
 from legend import Legend
-from transforms import Bound1D, Bound2D, Transform
+from transforms import Bbox, Value, Point, get_bbox_transform, unit_bbox
 
 class Figure(Artist):
+    
     def __init__(self,
                  figsize   = rcParams['figure.figsize'],
                  dpi       = rcParams['figure.dpi'],
@@ -17,30 +20,37 @@ class Figure(Artist):
         paper size is a w,h tuple in inches
         DPI is dots per inch 
         """
-
-        bbox = Bound2D(0, 0, figsize[0]*dpi, figsize[1]*dpi)
-        Artist.__init__(self, DPI(dpi), bbox)
-        self.set_clip_on(False)
-
-        self.figsize = figsize
-
-
+        Artist.__init__(self)
+        self.set_figure(self)
         
+        self.dpi = Value(dpi)
+        self.figwidth = Value(figsize[0])
+        self.figheight = Value(figsize[1])
+        self.ll = Point( Value(0), Value(0) )
+        self.ur = Point( self.figwidth*self.dpi,
+                         self.figheight*self.dpi )
+        self.bbox = Bbox(self.ll, self.ur)
+
+        self.transFigure = get_bbox_transform( unit_bbox(), self.bbox) 
+
         self.axes = []
         self._text=[]
         self._legends = []
 
-
-        self.transx = Transform( Bound1D(0,1), self.bbox.x)
-        self.transy = Transform( Bound1D(0,1), self.bbox.y)
         
         self._figurePatch = Rectangle(
-            self.dpi, self.bbox, 
-            (0,0), 1, 1,
+            xy=(0,0), width=1, height=1,
             facecolor=facecolor, edgecolor=edgecolor,
-            transx = self.transx,
-            transy = self.transy,
             )
+        self._set_artist_props(self._figurePatch)
+
+    def set_figsize_inches(self, w, h):
+        'set the figure size in inches'
+        self.figwidth.set(w)
+        self.figheight.set(h)
+
+    def get_size_inches(self):
+        return self.figwidth.get(), self.figheight.get()
 
     def get_edgecolor(self):
         'Get the edge color of the Figure rectangle' # 
@@ -58,18 +68,45 @@ class Figure(Artist):
         'Set the face color of the Figure rectangle'
         self._figurePatch.set_facecolor(color)
 
+    def add_axis(self, *args, **kwargs):
+        print >> sys.stderr, """\
+matplotlib changed its axes creation API in 0.54.
+Please see http://matplotlib.sourceforge.net/API_CHANGES for
+instructions on how to port your code.
+"""
 
-    def add_axis(self, a):
+        sys.exit()
+        
+    def add_axes(self, rect, axisbg=rcParams['axes.facecolor'], frameon=True):
+        """
+        Add an a axes with axes rect [left, bottom, width, height]
+        where all quantities are in fractions of figure width and
+        height.
+
+        The Axes instance will be returned
+        """
+        
+        a = Axes(self, rect, axisbg, frameon)
         self.axes.append(a)
-        a.set_clip_on(False)
+        return a
 
+    def add_subplot(self, *args, **kwargs):
+        """
+        Add an a subplot, eg
+        add_subplot(111) or add_subplot(212, axisbg='r')
+
+        The Axes instance will be returned
+        """
+        a = Subplot(self, *args, **kwargs)
+        self.axes.append(a)
+        return a
+    
     def clf(self):
         """
         Clear the figure
         """
         self.axes = []
         self._text = []
-        self.draw()
 
     def clear(self):
         """
@@ -77,12 +114,14 @@ class Figure(Artist):
         """
         self.clf()
         
-    def _draw(self, renderer, *args, **kwargs):
+    def draw(self, renderer):
         """
         Render the figure using RendererGD instance renderer
         """
         # draw the figure bounding box, perhaps none for white figure
 
+
+        self.transFigure.freeze()  # eval the lazy objects
         self._figurePatch.draw(renderer)
 
         # render the axes
@@ -94,18 +133,10 @@ class Figure(Artist):
         for legend in self._legends:
             legend.draw(renderer)
 
+        self.transFigure.thaw()  # release the lazy objects
 
     def get_axes(self):
         return self.axes
-
-    def get_window_extent(self, renderer=None):
-        'Return the window extent of the figure'
-        xmin, xmax = self.bbox.x.bounds()
-        w = xmax-xmin
-        ymin, ymax = self.bbox.y.bounds()
-        h = ymax-ymin
-        return Bound2D(xmin, ymin, w, h)
-        
 
     def legend(self, handles, labels, loc):
         """
@@ -138,7 +169,8 @@ class Figure(Artist):
 
 
         handles = flatten(handles)
-        l = Legend(self.dpi, self.bbox, handles, labels, loc)
+        l = Legend(handles, labels, loc)
+        self._set_artist_props(l)
         self._legends.append(l)
         return l
     
@@ -150,21 +182,15 @@ class Figure(Artist):
 
         override = _process_text_args({}, *args, **kwargs)
         t = Text(
-            self.dpi, self.bbox,
             x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
             )
+
         t.update_properties(override)
+        self._set_artist_props(t)
         self._text.append(t)
         return t
 
-    def copy_properties(self, other):
-        other.figsize = self.figsize
-        other.bbox = self.bbox
-        other.dpi = self.dpi
-        other._figurePatch = self._figurePatch
-        other.axes = self.axes
-        other._text = self._text
-
+    def _set_artist_props(self, a):
+        a.set_figure(self)
+        a.set_transform(self.transFigure)
 

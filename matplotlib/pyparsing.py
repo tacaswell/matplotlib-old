@@ -23,16 +23,14 @@
 #
 #  Todo:
 #  - add pprint() - pretty-print output of defined BNF
-#  - add validate() - check for left recursion
 #
+from __future__ import generators
 """
 pyparsing module - Classes and methods to define and execute parsing grammars
 """
-__version__ = "1.0.6"
+__version__ = "1.1.2"
 __author__ = "Paul McGuire <ptmcg@users.sourceforge.net>"
 #~ print "testing pyparsing module, version", __version__
-
-from __future__ import generators
 
 import string
 import copy,sys
@@ -40,17 +38,22 @@ import copy,sys
 class ParseException(Exception):
     "exception thrown when parse expressions don't match class"
     __slots__ = ( "loc","msg","pstr" )
+    # Performance tuning: we construct a *lot* of these, so keep this
+    # constructor as small and fast as possible
     def __init__( self, pstr, loc, msg ):
-        # Performance tuning: we construct a *lot* of these, so keep this
-        # constructor as small and fast as possible
         self.loc = loc
         self.msg = msg
         self.pstr = pstr
 
     def __getattr__( self, aname ):
+        """supported attributes by name are:
+            - lineno - returns the line number of the exception text
+            - col - returns the column number of the exception text
+            - line - returns the line containing the exception text
+        """
         if( aname == "lineno" ):
             return lineno( self.loc, self.pstr )
-        elif( aname == "column" ):
+        elif( aname in ("col", "column") ):
             return col( self.loc, self.pstr )
         elif( aname == "line" ):
             return line( self.loc, self.pstr )
@@ -62,6 +65,13 @@ class ParseException(Exception):
     def __repr__( self ):
         return str(self)
 
+class RecursiveGrammarException(Exception):
+    "exception thrown by validate() if the grammar could be improperly recursive"
+    def __init__( self, parseElementList ):
+        self.parseElementTrace = parseElementList
+    
+    def __str__( self ):
+        return "RecursiveGrammarException: %s" % self.parseElementTrace
 
 class ParseResults(object):
     """Structured parse results, to provide multiple means of access to the parsed data:
@@ -70,24 +80,32 @@ class ParseResults(object):
        - by attribute (results.<resultsName>)
        """
     __slots__ = ( "list", "dict" )
+    # Performance tuning: we construct a *lot* of these, so keep this
+    # constructor as small and fast as possible
     def __init__( self, toklist, name=None, asList=True ):
-        # Performance tuning: we construct a *lot* of these, so keep this
-        # constructor as small and fast as possible
-        if isinstance( toklist, ParseResults ):
+        toklistType = type(toklist)
+        if toklistType is ParseResults:
             self.list = toklist.list[:]
             self.dict = toklist.dict.copy()
-        else:
+        elif toklistType is list:
             self.list = toklist[:]
             self.dict = {}
+        else:
+            self.list = [toklist]
+            self.dict = {}
             
-        if name is not None:
-            if asList:
-                self.dict[name] = ParseResults(toklist[0])
-            else:
-                self.dict[name] = toklist[0]
+        if name:
+            if toklist:
+                if asList:
+                    self.dict[name] = ParseResults(toklist[0])
+                else:
+                    try:
+                        self.dict[name] = toklist[0]
+                    except TypeError:
+                        self.dict[name] = toklist
 
     def __getitem__( self, i ):
-        if isinstance( i, type(0) ):
+        if isinstance( i, int ):
             return self.list[i]
         else:
             return self.dict[i]
@@ -145,39 +163,39 @@ class ParseResults(object):
                 out.append( res )
         return out
 
-
-"""Returns current column within a string, counting newlines as line separators
+col = lambda loc,strg: loc - strg.rfind("\n", 0, loc)
+col.__doc__ = """Returns current column within a string, counting newlines as line separators
    The first column is number 1.
    """
-col = lambda loc,str: loc - str.rfind("\n", 0, loc)
 
-"""Returns current line number within a string, counting newlines as line separators
+lineno = lambda loc,strg: strg.count("\n",0,loc) + 1
+lineno.__doc__ = """Returns current line number within a string, counting newlines as line separators
    The first line is number 1.
    """
-lineno = lambda loc,str: str.count("\n",0,loc) + 1
 
-def line( loc, str ):
+def line( loc, strg ):
     """Returns the line of text containing loc within a string, counting newlines as line separators
        The first line is number 1.
        """
-    lastCR = str.rfind("\n", 0, loc)
-    nextCR = str.find("\n", loc)
+    lastCR = strg.rfind("\n", 0, loc)
+    nextCR = strg.find("\n", loc)
     if nextCR > 0:
-        return str[lastCR+1:nextCR]
+        return strg[lastCR+1:nextCR]
     else:
-        return str[lastCR+1:]
+        return strg[lastCR+1:]
 
 
 class ParserElement(object):
-    whitespace = ' ' + string.whitespace
     "Abstract base level parser element class."
     def __init__( self, savelist=False ):
         self.parseAction = None
         #~ self.name = "<unknown>"  # don't define self.name, let subclasses try/except upcall
+        self.strRepr = None
         self.resultsName = None
         self.saveList = savelist
         self.skipWhitespace = True
         self.whiteChars = " \n\t\r"
+        self.mayReturnEmpty = False
         self.ignoreExprs = []
         self.debug = False
         self.streamlined = False
@@ -203,11 +221,12 @@ class ParserElement(object):
         return self.resultsName
 
     def setParseAction( self, fn ):
-        """Define action to perform when successfully matching parse element definition
-           action is a callable method with the arguments (str, loc, toks) where:
-           - str = the original string being parsed
-           - loc = the location of the matching substring
-           - toks = a list of the matched tokens
+        """Define action to perform when successfully matching parse element definition.
+           Parse action fn is a callable method with the arguments (s, loc, toks) where:
+            - s   = the original string being parsed
+            - loc = the location of the matching substring
+            - toks = a list of the matched tokens
+           fn must return toks (although fn may modify the list passed in as an argument) 
         """
         self.parseAction = fn
         return self
@@ -248,29 +267,41 @@ class ParserElement(object):
 
         if debugging:
             print "Match",self,"at loc",loc,"(%d,%d)" % ( lineno(loc,instring), col(loc,instring) )
-            
-        loc = self.preParse( instring, loc )
-
-        try:
-            loc,tokens = self.parseImpl( instring, loc, doActions )
-        except IndexError:
-            raise ParseException, ( instring, len(instring), "Expected "+str(self) )
-        except ParseException, err:
-            if debugging:
+            loc = self.preParse( instring, loc )
+            tokensStart = loc
+            try:
+                loc,tokens = self.parseImpl( instring, loc, doActions )
+            except IndexError:
+                raise ParseException, ( instring, len(instring), "Expected "+str(self) )
+            except ParseException, err:
                 print "Exception raised:", err
-            raise
-
+                raise
+        else:
+            loc = self.preParse( instring, loc )
+            tokensStart = loc
+            try:
+                loc,tokens = self.parseImpl( instring, loc, doActions )
+            except IndexError:
+                raise ParseException, ( instring, len(instring), "Expected "+str(self) )
+        
         loc,tokens = self.postParse( instring, loc, tokens )
 
         retTokens = ParseResults( tokens, self.getResultsName(), asList=self.saveList )
         if self.parseAction and doActions:
-            try:
-                loc,tokens = self.parseAction( instring, loc, retTokens )
-                retTokens = ParseResults( tokens, self.getResultsName(), asList=self.saveList )
-            except ParseException, err:
-                if debugging:
+            if debugging:
+                try:
+                    tokens = self.parseAction( instring, tokensStart, retTokens )
+                    if isinstance(tokens,tuple):
+                        tokens = tokens[1]
+                    retTokens = ParseResults( tokens, self.getResultsName(), asList=self.saveList )
+                except ParseException, err:
                     print "Exception raised in user parse action:", err
-                raise
+                    raise
+            else:
+                tokens = self.parseAction( instring, tokensStart, retTokens )
+                if isinstance(tokens,tuple):
+                    tokens = tokens[1]
+                retTokens = ParseResults( tokens, self.getResultsName(), asList=self.saveList )
 
         if debugging:
             print "Matched",self,"->",retTokens.asList()
@@ -301,9 +332,11 @@ class ParserElement(object):
         instring = instring.expandtabs()
         instrlen = len(instring)
         loc = 0
+        preparseFn = self.preParse
         parseFn = self.parse
         while loc < instrlen:
             try:
+                loc = preparseFn( instring, loc )
                 nextLoc,tokens = parseFn( instring, loc )
             except ParseException:
                 loc += 1
@@ -378,7 +411,14 @@ class ParserElement(object):
         
     def streamline( self ):
         self.streamlined = True
+        self.strRepr = None
         return self
+        
+    def checkRecursion( self, parseElementList ):
+        pass
+        
+    def validate( self, validateTrace=[] ):
+        self.checkRecursion( [] )
 
 
 class Token(ParserElement):
@@ -392,6 +432,7 @@ class Empty(Token):
     def __init__( self ):
         super(Empty,self).__init__()
         self.name = "Empty"
+        self.mayReturnEmpty = True
 
 
 class Literal(Token):
@@ -403,12 +444,13 @@ class Literal(Token):
         self.firstMatchChar = matchString[0]
         self.name = '"%s"' % self.match
         self.errmsg = "Expected " + self.name
+        self.mayReturnEmpty = ( self.matchLen == 0 )
 
+    # Performance tuning: this routine gets called a *lot*
+    # if this is a single character match string  and the first character matches,
+    # short-circuit as quickly as possible, and avoid constructing string slice
     def parseImpl( self, instring, loc, doActions=True ):
-        # Performance tuning: this routine gets called a *lot*
-        # if this is a single character match string  and the first character matches,
-        # short-circuit as quickly as possible, and avoid constructing string slice
-        if instring[loc] is not self.firstMatchChar or \
+        if not(instring[loc] == self.firstMatchChar) or \
            (self.matchLen > 1 and instring[ loc:loc+self.matchLen ] != self.match ):
             raise ParseException, ( instring, loc, self.errmsg )
         return loc+self.matchLen, [ self.match ]
@@ -460,11 +502,10 @@ class Word(Token):
         self.errmsg = "Expected " + self.name
 
     def parseImpl( self, instring, loc, doActions=True ):
-        if instring[ loc ] not in self.initChars:
+        if not(instring[ loc ] in self.initChars):
             raise ParseException, ( instring, loc, self.errmsg )
         start = loc
         loc += 1
-        instrlen = len(instring)
         bodychars = self.bodyChars
         maxloc = start + self.maxLen
         maxloc = min( maxloc, len(instring) )
@@ -482,24 +523,21 @@ class Word(Token):
         except:
             pass
 
-        if ( self.initChars != self.bodyChars ):
-            if len( self.initChars ) > 4:
-                if len( self.bodyChars ) > 4:
-                    ret = "W:(%s...,%s...)" % ( self.initChars[:4], self.bodyChars[:4] )
+            
+        if self.strRepr is None:
+            
+            def charsAsStr(s):
+                if len(s)>4:
+                    return s[:4]+"..."
                 else:
-                    ret = "W:(%s...,%s)" % ( self.initChars[:4], self.bodyChars )
+                    return s
+            
+            if ( self.initChars != self.bodyChars ):
+                self.strRepr = "W:(%s,%s)" % ( charsAsStr(self.initChars), charsAsStr(self.bodyChars) )
             else:
-                if len( self.bodyChars ) > 4:
-                    ret = "W:(%s,%s...)" % ( self.initChars, self.bodyChars[:4] )
-                else:
-                    ret = "W:(%s,%s)" % ( self.initChars, self.bodyChars )
-        else:
-            if len( self.initChars ) > 4:
-                ret = "W:(%s...)" % self.initChars[:4]
-            else:
-                ret = "W:(%s)" % self.initChars
+                self.strRepr = "W:(%s)" % charsAsStr(self.initChars)
 
-        return ret
+        return self.strRepr
 
 
 class CharsNotIn(Token):
@@ -525,6 +563,7 @@ class CharsNotIn(Token):
         
         self.name = str(self)
         self.errmsg = "Expected " + self.name
+        self.mayReturnEmpty = ( self.minLen == 0 )
 
     def parseImpl( self, instring, loc, doActions=True ):
         if instring[loc] in self.notChars:
@@ -535,7 +574,7 @@ class CharsNotIn(Token):
         notchars = self.notChars
         maxlen = min( start+self.maxLen, len(instring) )
         while loc < maxlen and \
-              not (instring[loc] in notchars):
+              (instring[loc] not in notchars):
             loc += 1
 
         if loc - start < self.minLen:
@@ -549,18 +588,20 @@ class CharsNotIn(Token):
         except:
             pass
 
-        if len(self.notChars) > 4:
-            ret = "!W:(%s...)" % self.notChars[:4]
-        else:
-            ret = "!W:(%s)" % self.notChars
+        if self.strRepr is None:
+            if len(self.notChars) > 4:
+                self.strRepr = "!W:(%s...)" % self.notChars[:4]
+            else:
+                self.strRepr = "!W:(%s)" % self.notChars
         
-        return ret
+        return self.strRepr
 
 
 class PositionToken(Token):
     def __init__( self ):
         super(PositionToken,self).__init__()
         self.name=self.__class__.__name__
+        self.mayReturnEmpty = True
 
 class GoToColumn(PositionToken):
     "Token to advance to a specific column of input text; useful for tabular report scraping."
@@ -586,32 +627,35 @@ class GoToColumn(PositionToken):
         return newloc, [ ret ]
 
 class LineStart(PositionToken):
+    "Matches if current position is at the beginning of a line within the parse string"
     def __init__( self ):
         super(LineStart,self).__init__()
         self.whiteChars = " \t"
 
     def preParse( self, instring, loc ):
         loc = super(LineStart,self).preParse(instring,loc)
-        if instring[loc] is "\n":
+        if instring[loc] == "\n":
             loc += 1
         return loc
 
     def parseImpl( self, instring, loc, doActions=True ):
-        if not( loc==0 or ( loc<len(instring) and instring[loc-1] is "\n" ) ): #col(loc, instring) != 1:
+        if not( loc==0 or ( loc<len(instring) and instring[loc-1] == "\n" ) ): #col(loc, instring) != 1:
             raise ParseException, ( instring, loc, "Expected start of line" )
         return loc, []
 
 class LineEnd(PositionToken):
+    "Matches if current position is at the end of a line within the parse string"
     def __init__( self ):
         super(LineEnd,self).__init__()
         self.whiteChars = " \t"
     
     def parseImpl( self, instring, loc, doActions=True ):
-        if loc<len(instring) and instring[loc] is not "\n":
+        if loc<len(instring) and instring[loc] != "\n":
             raise ParseException, ( instring, loc, "Expected end of line" )
         return loc, []
 
 class StringStart(PositionToken):
+    "Matches if current position is at the beginning of the parse string"
     def __init__( self ):
         super(StringStart,self).__init__()
     
@@ -623,6 +667,7 @@ class StringStart(PositionToken):
         return loc, []
 
 class StringEnd(PositionToken):
+    "Matches if current position is at the end of the parse string"
     def __init__( self ):
         super(StringEnd,self).__init__()
     
@@ -631,17 +676,17 @@ class StringEnd(PositionToken):
             raise ParseException, ( instring, loc, "Expected end of text" )
         return loc, []
 
+
 class ParseExpression(ParserElement):
     "Abstract subclass of ParserElement, for combining and post-processing parsed tokens."
     def __init__( self, exprs, savelist = False ):
         super(ParseExpression,self).__init__(savelist)
-        if isinstance( exprs, type([]) ):
+        if isinstance( exprs, list ):
             self.exprs = exprs
-        elif isinstance( exprs, type("") ):
+        elif isinstance( exprs, str ):
             self.exprs = [ Literal( exprs ) ]
         else:
             self.exprs = [ exprs ]
-        self.strRepr = None
 
     def append( self, other ):
         self.exprs.append( other )
@@ -698,12 +743,26 @@ class ParseExpression(ParserElement):
         
         return self
 
+    def validate( self, validateTrace=[] ):
+        tmp = validateTrace[:]+[self]
+        for e in self.exprs:
+            e.validate(tmp)
+        self.checkRecursion( [] )
+
 
 class And(ParseExpression):
     """Requires all given ParseExpressions to be found in the given order.
        Expressions may be separated by whitespace.
        May be constructed using the '+' operator.
     """
+    def __init__( self, exprs, savelist = False ):
+        super(And,self).__init__(exprs, savelist)
+        self.mayReturnEmpty = True
+        for e in exprs:
+            if not e.mayReturnEmpty:
+                self.mayReturnEmpty = False
+                break
+ 
     def parseImpl( self, instring, loc, doActions=True ):
         loc, resultlist = self.exprs[0].parse( instring, loc, doActions )
         for e in self.exprs[1:]:
@@ -717,12 +776,35 @@ class And(ParseExpression):
             other = Literal( other )
         return self.append( other ) #And( [ self, other ] )
         
+    def checkRecursion( self, parseElementList ):
+        subRecCheckList = parseElementList[:] + [ self ]
+        for e in self.exprs:
+            e.checkRecursion( subRecCheckList )
+            if not e.mayReturnEmpty:
+                break
+
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "{" + " ".join( [ str(e) for e in self.exprs ] ) + "}"
+        
+        return self.strRepr
 
 class Or(ParseExpression):
     """Requires that at least one ParseExpression is found.
        If two expressions match, the expression that matches the longest string will be used.
        May be constructed using the '^' operator.
     """
+    def __init__( self, exprs, savelist = False ):
+        super(Or,self).__init__(exprs, savelist)
+        self.mayReturnEmpty = False
+        for e in exprs:
+            if e.mayReturnEmpty:
+                self.mayReturnEmpty = True
+                break
+    
     def parseImpl( self, instring, loc, doActions=True ):
         exceptions = []
         matches = []
@@ -747,31 +829,67 @@ class Or(ParseExpression):
             other = Literal( other )
         return self.append( other ) #Or( [ self, other ] )
 
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "{" + " ^ ".join( [ str(e) for e in self.exprs ] ) + "}"
+        
+        return self.strRepr
+    
+    def checkRecursion( self, parseElementList ):
+        subRecCheckList = parseElementList[:] + [ self ]
+        for e in self.exprs:
+            e.checkRecursion( subRecCheckList )
+
 
 class MatchFirst(ParseExpression):
     """Requires that at least one ParseExpression is found.
        If two expressions match, the first one listed is the one that will match.
        May be constructed using the '|' operator.
     """
+    def __init__( self, exprs, savelist = False ):
+        super(MatchFirst,self).__init__(exprs, savelist)
+        self.mayReturnEmpty = False
+        for e in exprs:
+            if e.mayReturnEmpty:
+                self.mayReturnEmpty = True
+                break
+    
     def parseImpl( self, instring, loc, doActions=True ):
-        maxException = None
         maxExcLoc = -1
         for e in self.exprs:
             try:
-                loc2, tokenlist = e.parse( instring, loc )
-                break
+                return e.parse( instring, loc )
             except ParseException, err:
                 if err.loc > maxExcLoc:
                     maxException = err
-        else:
-            raise maxException
+                    maxExcLoc = err.loc
 
-        return loc2, tokenlist
+        # only got here if no expression matched, raise exception for match that made it the furthest
+        raise maxException
+
+        #~ return loc2, tokenlist
 
     def __ior__(self, other ):
         if isinstance( other, str ):
             other = Literal( other )
         return self.append( other ) #MatchFirst( [ self, other ] )
+
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "{" + " | ".join( [ str(e) for e in self.exprs ] ) + "}"
+        
+        return self.strRepr
+    
+    def checkRecursion( self, parseElementList ):
+        subRecCheckList = parseElementList[:] + [ self ]
+        for e in self.exprs:
+            e.checkRecursion( subRecCheckList )
 
 
 class ParseElementEnhance(ParserElement):
@@ -806,6 +924,17 @@ class ParseElementEnhance(ParserElement):
         self.expr.streamline()
         return self
 
+    def checkRecursion( self, parseElementList ):
+        if self in parseElementList:
+            raise RecursiveGrammarException( parseElementList+[self] )
+        subRecCheckList = parseElementList[:] + [ self ]
+        self.expr.checkRecursion( subRecCheckList )
+        
+    def validate( self, validateTrace=[] ):
+        tmp = validateTrace[:]+[self]
+        self.expr.validate(tmp)
+        self.checkRecursion( [] )
+    
     def __str__( self ):
         try:
             return super(ParseElementEnhance,self).__str__()
@@ -823,6 +952,7 @@ class NotAny(ParseElementEnhance):
         super(NotAny,self).__init__(expr)
         #~ self.leaveWhitespace()
         self.skipWhitespace = False  # do NOT use self.leaveWhitespace(), don't want to propagate to exprs
+        self.mayReturnEmpty = True
         self.errmsg = "Found unexpected token, "+str(self.expr)
         
     def parseImpl( self, instring, loc, doActions=True ):
@@ -835,14 +965,27 @@ class NotAny(ParseElementEnhance):
 
         return loc, []
 
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "~{" + str(self.expr) + "}"
+        
+        return self.strRepr
+
 
 class ZeroOrMore(ParseElementEnhance):
     "Optional repetition of zero or more of the given expression."
+    def __init__( self, expr ):
+        super(ZeroOrMore,self).__init__(expr)
+        self.mayReturnEmpty = True
+    
     def parseImpl( self, instring, loc, doActions=True ):
         tokens = []
-        hasIgnoreExprs = ( len(self.ignoreExprs) > 0 )
         try:
             loc, tokens = self.expr.parse( instring, loc, doActions )
+            hasIgnoreExprs = ( len(self.ignoreExprs) > 0 )
             while 1:
                 if hasIgnoreExprs:
                     loc = self.skipIgnorables( instring, loc )
@@ -853,24 +996,42 @@ class ZeroOrMore(ParseElementEnhance):
 
         return loc, tokens
 
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "[" + str(self.expr) + "]..."
+        
+        return self.strRepr
+    
 
 class OneOrMore(ParseElementEnhance):
     "Repetition of one or more of the given expression."
     def parseImpl( self, instring, loc, doActions=True ):
-        hasIgnoreExprs = ( len(self.ignoreExprs) > 0 )
         # must be at least one
         loc, tokens = self.expr.parse( instring, loc, doActions )
         try:
+            hasIgnoreExprs = ( len(self.ignoreExprs) > 0 )
             while 1:
                 if hasIgnoreExprs:
                     loc = self.skipIgnorables( instring, loc )
                 loc, tmptokens = self.expr.parse( instring, loc, doActions )
                 tokens += tmptokens
-        except ParseException, err:
+        except ParseException:
             pass
 
         return loc, tokens
 
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "{" + str(self.expr) + "}..."
+        
+        return self.strRepr
+    
 
 class Optional(ParseElementEnhance):
     """Optional matching of the given expression.
@@ -880,6 +1041,7 @@ class Optional(ParseElementEnhance):
     def __init__( self, exprs, default=None ):
         super(Optional,self).__init__( exprs, savelist=False )
         self.defaultValue = default
+        self.mayReturnEmpty = True
 
     def parseImpl( self, instring, loc, doActions=True ):
         try:
@@ -892,10 +1054,19 @@ class Optional(ParseElementEnhance):
 
         return loc, tokens
 
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        if self.strRepr is None:
+            self.strRepr = "[" + str(self.expr) + "]"
+        
+        return self.strRepr
+    
 
 class Forward(ParseElementEnhance):
-    """Forward declaration of an expression to be defined later.
-       Used for recursive grammars, such as algebraic infix notation.
+    """Forward declaration of an expression to be defined later -
+       used for recursive grammars, such as algebraic infix notation.
        When the expression is known, it is assigned to the Forward variable using the '<<' operator.
     """
     def __init__( self, other=None ):
@@ -903,6 +1074,7 @@ class Forward(ParseElementEnhance):
 
     def __lshift__( self, other ):
         self.expr = other
+        self.mayReturnEmpty = other.mayReturnEmpty
         self.strRepr = None
         return self
 
@@ -916,7 +1088,26 @@ class Forward(ParseElementEnhance):
             self.expr.streamline()
         return self
 
+    def validate( self, validateTrace=[] ):
+        if self not in validateTrace:
+            tmp = validateTrace[:]+[self]
+            self.expr.validate(tmp)
+        self.checkRecursion([])        
+        
+    def __str__( self ):
+        if hasattr(self,"name"):
+            return self.name
+            
+        strmethod = self.__str__
+        self.__class__ = _ForwardNoRecurse
+        retString = str(self.expr)
+        self.__class__ = Forward
+        return "Forward:"+retString
 
+class _ForwardNoRecurse(Forward):
+    def __str__( self ):
+        return "..."
+        
 class TokenConverter(ParseElementEnhance):
     "Abstract subclass of ParseExpression, for converting parsed results."
     def __init__( self, expr, savelist=False ):
@@ -1003,6 +1194,9 @@ def delimitedList( expr, delim=",", combine=False ):
     """Helper to define a delimited list of expressions - the delimiter defaults to ','.
        By default, the list elements and delimiters can have intervening whitespace, and 
        comments, but this can be overridden by passing 'combine=True' in the constructor.
+       If combine is set to True, the matching tokens are returned as a single token
+       string, with the delimiters included; otherwise, the matching tokens are returned
+       as a list of tokens, with the delimiters suppressed.
     """
     if combine:
         return Combine( expr + ZeroOrMore( Literal(delim) + expr ) ).setName(str(expr)+delim+"...")
@@ -1019,7 +1213,10 @@ def oneOf( strs, caseless=False ):
     while i < len(symbols)-1:
         cur = symbols[i]
         for j,other in enumerate(symbols[i+1:]):
-            if ( other.startswith(cur) ):
+            if ( other == cur ):
+                del symbols[i+j+1]
+                break
+            elif ( other.startswith(cur) ):
                 del symbols[i+j+1]
                 symbols.insert(i,other)
                 cur = other
@@ -1038,27 +1235,26 @@ printables = "".join( [ c for c in string.printable if c not in string.whitespac
 empty      = Empty().setName("empty")
 
 _bslash = "\\"
-_quotables = "".join( [ c for c in printables if c not in "\\\"'" ] )+" \t"
 _escapables = "tnrfbacdeghijklmopqsuvwxyz" + _bslash
 _octDigits = "01234567"
 _escapedChar = ( Word( _bslash, _escapables, exact=2 ) |
                  Word( _bslash, _octDigits, min=2, max=4 ) )
 _sglQuote = Literal("'")
 _dblQuote = Literal('"')
-dblQuotedString = Combine( _dblQuote + ZeroOrMore( CharsNotIn('\\"') | _escapedChar ) + _dblQuote ).streamline()
-sglQuotedString = Combine( _sglQuote + ZeroOrMore( CharsNotIn("\\'")  | _escapedChar ) + _sglQuote ).streamline()
-quotedString = ( dblQuotedString | sglQuotedString ).setName("quotedString")
+dblQuotedString = Combine( _dblQuote + ZeroOrMore( CharsNotIn('\\"\n\r') | _escapedChar ) + _dblQuote ).streamline().setName("string enclosed in double quotes")
+sglQuotedString = Combine( _sglQuote + ZeroOrMore( CharsNotIn("\\'\n\r") | _escapedChar ) + _sglQuote ).streamline().setName("string enclosed in single quotes")
+quotedString = ( dblQuotedString | sglQuotedString ).setName("quotedString using single or double quotes")
 
 # it's easy to get these comment structures wrong - they're very common, so may as well make them available
 cStyleComment = Combine( Literal("/*") +
                          ZeroOrMore( CharsNotIn("*") | ( "*" + ~Literal("/") ) ) +
-                         Literal("*/") ).streamline().setName("cStyleComment")
-restOfLine = Optional( CharsNotIn( "\n\r" ), default="" ).setName("restOfLine").leaveWhitespace()
+                         Literal("*/") ).streamline().setName("cStyleComment enclosed in /* ... */")
+restOfLine = Optional( CharsNotIn( "\n\r" ), default="" ).setName("rest of line up to \\n").leaveWhitespace()
 _noncomma = "".join( [ c for c in printables if c != "," ] )
 _commasepitem = Combine(OneOrMore(Word(_noncomma) + 
                                   Optional( Word(" \t") + 
                                             ~Literal(",") + ~LineEnd() ) ) ).streamline().setName("commaItem")
-commaSeparatedList = delimitedList( Optional( quotedString | _commasepitem, default="") )
+commaSeparatedList = delimitedList( Optional( quotedString | _commasepitem, default="") ).setName("commaSeparatedList")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+#!/usr/bin/env python
 """
 Show how to make date plots in matplotlib using date tick locators and
 formatters.  See major_minor_demo1.py for more information on
@@ -54,6 +55,6 @@ plot_date(dates, opens, pydates)
 ax.xaxis.set_major_locator(years)
 ax.xaxis.set_major_formatter(yearsFmt)
 ax.xaxis.set_minor_locator(months)
-ax.xaxis.autoscale_view()
+ax.autoscale_view()
 grid(True)
 show()

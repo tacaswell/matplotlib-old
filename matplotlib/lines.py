@@ -10,7 +10,9 @@ import pygtk
 pygtk.require('2.0')
 import gtk
 from gtk import gdk
-import Numeric as numpy
+
+from Numeric import Float, alltrue, arange, array, logical_and,\
+     nonzero, reshape, resize, searchsorted, take, Int
 
 from cbook import is_string_like
 from colors import ColorDispatcher
@@ -36,17 +38,17 @@ class Line2D(Artist):
 
     def set_data(self, x, y):
         try: x.shape
-        except AttributeError: self._x = numpy.array(x, numpy.Float)
+        except AttributeError: self._x = array(x, Float)
         else: self._x = x
         
         try: y.shape
-        except AttributeError: self._y = numpy.array(y, numpy.Float)
+        except AttributeError: self._y = array(y, Float)
         else: self._y = y
 
         if len(self._x.shape)>1 and self._x.shape[1]==1:
-            self._x = numpy.resize(self._x, (len(x),))
+            self._x = resize(self._x, (len(x),))
         if len(self._y.shape)>1 and self._y.shape[1]==1:
-            self._y = numpy.resize(self._y, (len(y),))
+            self._y = resize(self._y, (len(y),))
 
         self._xsorted = self._is_sorted(self._x)
 
@@ -56,7 +58,7 @@ class Line2D(Artist):
     def _is_sorted(self, x):
         "return true if x is sorted"
         if len(x)<2: return 1
-        return numpy.alltrue(x[1:]-x[0:-1]>=0)
+        return alltrue(x[1:]-x[0:-1]>=0)
     
     def _get_numeric_clipped_data_in_range(self):
         # if the x or y clip is set, only plot the points in the clipping region
@@ -79,6 +81,7 @@ class Line2D(Artist):
         
         x, y = self._get_numeric_clipped_data_in_range()
         if len(x)==0: return 
+
         xt, yt = self.transform_points_to_win(x, y)
         self._derived_draw(drawable, gc, xt, yt)
 
@@ -118,7 +121,7 @@ class Line2D(Artist):
     def _set_clip(self):
 
         try: self._xmin, self._xmax
-        except AttributeError: indx = numpy.arange(len(self._x))
+        except AttributeError: indx = arange(len(self._x))
         else:
             if len(self._x)==1:
                 indx = 0
@@ -126,17 +129,25 @@ class Line2D(Artist):
                 # for really long signals, if we know they are sorted
                 # on x we can save a lot of time using search sorted
                 # since the alternative approach requires 3 O(len(x) ) ops
-                inds = numpy.searchsorted(
-                    self._x, numpy.array([self._xmin, self._xmax]))
-                indx = numpy.arange(inds[0], inds[1])
+                inds = searchsorted(
+                    self._x, array([self._xmin, self._xmax]))
+
+                skip = 0
+                if self._lod:
+                    # if level of detail is on, decimate the data
+                    # based on pixel width
+                    l, b, w, h = self.get_window_extent()
+                    skip = int((inds[1]-inds[0])/w)                    
+                if skip>0:  indx = arange(inds[0], inds[1], skip)
+                else: indx = arange(inds[0], inds[1])
             else:
-                indx = numpy.nonzero(
-                    numpy.logical_and( self._x>=self._xmin,
+                indx = nonzero(
+                    logical_and( self._x>=self._xmin,
                                        self._x<=self._xmax ))
         
 
-        self._xc = numpy.take(self._x, indx)
-        self._yc = numpy.take(self._y, indx)
+        self._xc = take(self._x, indx)
+        self._yc = take(self._y, indx)
 
         # y data clipping for connected lines can introduce horizontal
         # line artifacts near the clip region.  If you really need y
@@ -147,15 +158,15 @@ class Line2D(Artist):
         if ( self._yc.shape==self._xc.shape and 
              not isinstance(self, ConnectedLine2D) ):
             try: self._ymin, self._ymax
-            except AttributeError: indy = numpy.arange(len(self._yc))
-            else: indy = numpy.nonzero(
-                numpy.logical_and(self._yc>=self._ymin,
+            except AttributeError: indy = arange(len(self._yc))
+            else: indy = nonzero(
+                logical_and(self._yc>=self._ymin,
                                   self._yc<=self._ymax ))
         else:
-            indy = numpy.arange(len(self._yc))
+            indy = arange(len(self._yc))
             
-        self._xc = numpy.take(self._xc, indy)
-        self._yc = numpy.take(self._yc, indy)
+        self._xc = take(self._xc, indy)
+        self._yc = take(self._yc, indy)
 
     def set_color(self, color):
         if is_string_like(color):
@@ -256,7 +267,7 @@ class Vline2D(SymbolLine2D):
             drawable.draw_line(gc, x, y[0], x, y[1])
 
     def get_y(self):
-        return numpy.reshape(self._y, (2*len(self._x),))
+        return reshape(self._y, (2*len(self._x),))
 
 
 class CircleLine2D(SymbolLine2D):
@@ -266,7 +277,7 @@ class CircleLine2D(SymbolLine2D):
                               *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2
+        offset = self._symbolSize//2
         for (x,y) in zip(xt, yt):
             drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
                             self._symbolSize, self._symbolSize,
@@ -284,7 +295,7 @@ class PointLine2D(SymbolLine2D):
                               *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2
+        offset = self._symbolSize//2
         for (x,y) in zip(xt, yt):
             drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
                             self._symbolSize, self._symbolSize,
@@ -309,7 +320,7 @@ class SquareLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2        
+        offset = self._symbolSize//2        
         for (x,y) in zip(xt, yt):            
             drawable.draw_rectangle(gc, self._symbolFill,
                                          x-offset, y-offset,
@@ -321,7 +332,7 @@ class TriangleUpLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2        
+        offset = self._symbolSize//2        
         for (x,y) in zip(xt, yt):            
             drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x, y-offset),
@@ -336,7 +347,7 @@ class TriangleDownLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2        
+        offset = self._symbolSize//2        
         for (x,y) in zip(xt, yt):            
             drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x, y+offset),
@@ -350,7 +361,7 @@ class TriangleLeftLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2        
+        offset = self._symbolSize//2        
         for (x,y) in zip(xt, yt):            
             drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x-offset, y),
@@ -364,7 +375,7 @@ class TriangleRightLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2        
+        offset = self._symbolSize//2        
         for (x,y) in zip(xt, yt):            
             drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x+offset, y),
@@ -377,7 +388,7 @@ class PlusLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
     def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize/2
+        offset = self._symbolSize//2
         for (x,y) in zip(xt, yt):
             drawable.draw_line(gc, x-offset, y, x+offset, y)
             drawable.draw_line(gc, x, y-offset, x, y+offset)

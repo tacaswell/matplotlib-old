@@ -12,6 +12,8 @@ commands with the same names.
     * csd - Cross spectral density uing Welch's average periodogram
 
     * detrend -- Remove the mean or best fit line from an array
+
+    * find - Return the indices where some condition is true
     
     * linspace -- Linear spaced array from min to max
 
@@ -21,10 +23,16 @@ commands with the same names.
 
     * polyval - evaluate a vector for a vector of polynomial coeffs
 
+    * prctile - find the percentiles of a sequence
+    
+    * prepca - Principal Component's Analysis
+    
     * psd - Power spectral density uing Welch's average periodogram
 
     * vander - the Vandermonde matrix
 
+    * trapz - trapeziodal integration
+    
   Functions that don't exist in matlab, but are useful anyway:
 
     * cohere_pairs - Coherence over all pairs.  This is not a matlab
@@ -44,13 +52,9 @@ Credits:
 
 from __future__ import division
 import MLab
-from MLab import mean, hanning, cov, rand, randn, diff, std
-from Numeric import zeros, ones, diagonal, transpose, matrixmultiply, \
-     resize, sqrt, divide, array, Float, Int, Complex, concatenate, \
-     convolve, dot, conjugate, absolute, arange, reshape, arctan2, \
-     searchsorted, concatenate, sort, exp, pi, take, nonzero, sum
-
-from LinearAlgebra import inverse
+from MLab import *
+from Numeric import *
+from LinearAlgebra import inverse, eigenvectors
 from FFT import fft
 from Matrix import Matrix
 from cbook import iterable
@@ -64,10 +68,11 @@ def mean(x, dim=None):
    
 
 def linspace(xmin, xmax, N):
+   if N==1: return xmax
    dx = (xmax-xmin)/(N-1)
    return xmin + dx*arange(N)
 
-def norm(x):
+def _norm(x):
     "return sqrt(x dot x)"
     return sqrt(dot(x,x))
 
@@ -657,3 +662,240 @@ def longest_ones(x):
     ind = arange(up[ind], dn[ind])
 
     return ind
+
+def prepca(P, frac=0):
+    """
+    Compute the principal components of P.  P is a numVars x
+    numObservations numeric array.  frac is the minimum fraction of
+    variance that a component must contain to be included
+
+    Return value are
+    Pcomponents : a num components x num observations numeric array
+    Trans       : the weights matrix, ie, Pcomponents = Trans*P
+    fracVar     : the fraction of the variance accounted for by each
+                  component returned
+    """
+    U,s,v = svd(P)
+    varEach = s**2/P.shape[1]
+    totVar = sum(varEach)
+    fracVar = divide(varEach,totVar)
+    ind = sum(fracVar>=frac)
+    
+    # select the components that are greater
+    Trans = transpose(U[:,:ind])
+
+    # The transformed data
+    Pcomponents = matrixmultiply(Trans,P)
+    return Pcomponents, Trans, fracVar[:ind]
+
+
+# From MLab2: http://pdilib.sourceforge.net/MLab2.py
+readme = \
+       """
+MLab2.py, release 1
+
+Created on February 2003 by Thomas Wendler as part of the Emotionis Project.
+This script is supposed to implement Matlab functions that were left out in
+MLab.py (part of Numeric Python).
+For further information on the Emotionis Project or on this script, please
+contact their authors:
+Rodrigo Benenson, rodrigob at elo dot utfsm dot cl
+Thomas Wendler,   thomasw at elo dot utfsm dot cl
+Look at: http://pdilib.sf.net for new releases.
+"""
+
+import Numeric, LinearAlgebra, MLab
+_eps_approx = 1e-13
+
+def fix(x):
+
+    """
+    Rounds towards zero.
+    x_rounded = fix(x) rounds the elements of x to the nearest integers
+    towards zero.
+    For negative numbers is equivalent to ceil and for positive to floor.
+    """
+    
+    dim = Numeric.shape(x)
+    if MLab.rank(x)==2:
+        y = Numeric.reshape(x,(1,dim[0]*dim[1]))[0]
+        y = y.tolist()
+    elif MLab.rank(x)==1:
+        y = x
+    else:
+        y = [x]
+    for i in range(len(y)):
+	if y[i]>0:
+		y[i] = Numeric.floor(y[i])
+	else:
+		y[i] = Numeric.ceil(y[i])
+    if MLab.rank(x)==2:
+        x = Numeric.reshape(y,dim)
+    elif MLab.rank(x)==0:
+        x = y[0]
+    return x
+
+def rem(x,y):
+    """
+    Remainder after division.
+    rem(x,y) is equivalent to x - y.*fix(x./y) in case y is not zero.
+    By convention, rem(x,0) returns None.
+    We keep the convention by Matlab:
+    "The input x and y must be real arrays of the same size, or real scalars."
+    """
+    
+    x,y = Numeric.asarray(x),Numeric.asarray(y)
+    if Numeric.shape(x) == Numeric.shape(y) or Numeric.shape(y) == ():
+        try:
+            return x - y * fix(x/y)
+        except OverflowError:
+            return None
+    print 'Dimension error'
+    return None
+
+def norm(x,y=2):
+    """
+    Norm of a matrix or a vector according to Matlab.
+    The description is taken from Matlab:
+    
+        For matrices...
+          NORM(X) is the largest singular value of X, max(svd(X)).
+          NORM(X,2) is the same as NORM(X).
+          NORM(X,1) is the 1-norm of X, the largest column sum,
+                          = max(sum(abs((X)))).
+          NORM(X,inf) is the infinity norm of X, the largest row sum,
+                          = max(sum(abs((X')))).
+          NORM(X,'fro') is the Frobenius norm, sqrt(sum(diag(X'*X))).
+          NORM(X,P) is available for matrix X only if P is 1, 2, inf or 'fro'.
+     
+        For vectors...
+          NORM(V,P) = sum(abs(V).^P)^(1/P).
+          NORM(V) = norm(V,2).
+          NORM(V,inf) = max(abs(V)).
+          NORM(V,-inf) = min(abs(V)).
+    """
+
+    x = Numeric.asarray(x)
+    if MLab.rank(x)==2:
+        if y==2:
+            return MLab.max(MLab.svd(x)[1])
+        elif y==1:
+            return MLab.max(MLab.sum(Numeric.absolute((x))))
+        elif y=='inf':
+            return MLab.max(MLab.sum(Numeric.absolute((MLab.transpose(x)))))
+        elif y=='fro':
+            return MLab.sqrt(MLab.sum(MLab.diag(Numeric.matrixmultiply(MLab.transpose(x),x))))
+        else:
+            print 'Second argument not permitted for matrices'
+            return None
+        
+    else:
+        if y == 'inf':
+            return MLab.max(Numeric.absolute(x))
+        elif y == '-inf':
+            return MLab.min(Numeric.absolute(x))
+        else:
+            return Numeric.power(MLab.sum(Numeric.power(Numeric.absolute(x),y)),1/float(y))
+
+
+def orth(A):
+    """
+    Orthogonalization procedure by Matlab.
+    The description is taken from its help:
+    
+        Q = ORTH(A) is an orthonormal basis for the range of A.
+        That is, Q'*Q = I, the columns of Q span the same space as 
+        the columns of A, and the number of columns of Q is the 
+        rank of A.
+    """
+
+    A     = Numeric.array(A)
+    U,S,V = MLab.svd(A)
+
+    m,n = Numeric.shape(A)
+    if m > 1:
+        s = S
+    elif m == 1:
+        s = S[0]
+    else:
+        s = 0
+
+    tol = MLab.max((m,n)) * MLab.max(s) * _eps_approx
+    r = MLab.sum(s > tol)
+    Q = Numeric.take(U,range(r),1)
+
+    return Q
+
+def rank(x):
+        """
+        Returns the rank of a matrix.
+        The rank is understood here as the an estimation of the number of
+        linearly independent rows or columns (depending on the size of the
+        matrix).
+        Note that MLab.rank() is not equivalent to Matlab's rank.
+        This function is!
+        """
+        
+	x      = Numeric.asarray(x)
+	u,s,v  = MLab.svd(x)
+	# maxabs = MLab.max(Numeric.absolute(s)) is also possible.
+	maxabs = norm(x)	
+	maxdim = MLab.max(Numeric.shape(x))
+	tol    = maxabs*maxdim*_eps_approx
+	r      = s>tol
+	return MLab.sum(r)
+
+def sqrtm(x):
+    	"""
+	Returns the square root of a square matrix.
+	This means that s=sqrtm(x) implies s*s = x.
+	Note that s and x are matrices.
+	"""
+	return mfuncC(MLab.sqrt, x)
+
+def mfuncC(f, x):
+	"""
+	mfuncC(f, x) : matrix function with possibly complex eigenvalues.
+	Note: Numeric defines (v,u) = eig(x) => x*u.T = u.T * Diag(v)
+	This function is needed by sqrtm and allows further functions.
+	"""
+	
+	x      = Numeric.array(x) 
+	(v, u) = MLab.eig(x)
+	uT     = MLab.transpose(u)
+	V      = MLab.diag(f(v+0j))
+	y      = Numeric.matrixmultiply(
+           uT, Numeric.matrixmultiply(
+           V, LinearAlgebra.inverse(uT)))
+	return approx_real(y)
+
+def approx_real(x):
+
+	"""
+	approx_real(x) : returns x.real if |x.imag| < |x.real| * _eps_approx.
+	This function is needed by sqrtm and allows further functions.
+	"""
+
+	if MLab.max(MLab.max(Numeric.absolute(x.imag))) <= MLab.max(MLab.max(Numeric.absolute(x.real))) * _eps_approx:
+		return x.real
+	else:
+		return x
+
+
+
+def prctile(x, p = (0.0, 25.0, 50.0, 75.0, 100.0)):
+    """
+    Return the percentiles of x.  p can either be a sequence of
+    percentil values or a scalar.  If p is a sequence the i-th element
+    of the return sequence is the p(i)-th percentile of x
+    """
+    x = sort(x)
+    Nx = len(x)
+
+    if not iterable(p):
+        return x[int(p*Nx/100.0)]
+
+    p = multiply(array(p), Nx/100.0)
+    ind = p.astype(Int)
+    ind = where(ind>=Nx, Nx-1, ind)        
+    return take(x, ind)

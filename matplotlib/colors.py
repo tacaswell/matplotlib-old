@@ -5,9 +5,15 @@ import pygtk
 pygtk.require('2.0')
 import gtk
 from gtk import gdk
-import Numeric as numpy
 
 from cbook import is_string_like
+
+def hex2color(s):
+    "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"
+    if s.find('#')!=0 or len(s)!=7:
+        raise ValueError, 's must be a hex string like "#efefef#'
+    r,g,b = map(lambda x: 256*int('0x' + x, 16), (s[1:3], s[3:5], s[5:7]))
+    return r,g,b
 
 class ColorDispatcher:
     __shared_state = {}  # borg
@@ -23,15 +29,17 @@ class ColorDispatcher:
         self._colorOrder =['b', 'g', 'r', 'c', 'm', 'y', 'k']
         self._N = len(self._colorOrder)
         self._colors = {}
+        twoq, half, threeq = int(0.25*65025), int(0.5*65025), int(0.75*65025)
         self._colors['b'] = cmap.alloc_color(0, 0, 65025)
-        self._colors['g'] = cmap.alloc_color(0, 0.5*65025, 0)
+        self._colors['g'] = cmap.alloc_color(0, half, 0)
         self._colors['r'] = cmap.alloc_color(65025, 0, 0)
-        self._colors['c'] = cmap.alloc_color(0, 0.75*65025, 0.75*65025)
-        self._colors['m'] = cmap.alloc_color(0.75*65025, 0, 0.7500*65025)
-        self._colors['y'] = cmap.alloc_color(0.75*65025, 0.75*65025, 0)
-        self._colors['k'] = cmap.alloc_color(0.25*65025, 0.25*65025, 0.25*65025)
+        self._colors['c'] = cmap.alloc_color(0, threeq, threeq)
+        self._colors['m'] = cmap.alloc_color(threeq, 0, threeq)
+        self._colors['y'] = cmap.alloc_color(threeq, threeq, 0)
+        self._colors['k'] = cmap.alloc_color(twoq, twoq, twoq)
         self._colors['w'] = cmap.alloc_color(65025, 65025, 65025)
 
+        self.cmap = cmap
     def has_key(self, key):
         return self._colors.has_key(key)
     
@@ -42,16 +50,35 @@ class ColorDispatcher:
     def get(self, arg):
         """
         Get a color by arg if arg is a char in the colors dict, or by
-        integer index using a ring buffer if arg is an int
+        integer index using a ring buffer if arg is an int.
+
+        If arg is 3 tuple, assume it's an r,g,b tuple with range 0-255
+        for each of r,g,b
+
+        If arg is a length 7 string starting with '#', it will be
+        interpreted as an html style hex color string.
         """
 
         if isinstance(arg,gtk.gdk.Color):
             return arg
         if is_string_like(arg):
+            if len(arg)==7 and arg[0]=='#':
+                #hex string:
+                r,g,b = hex2color(arg)
+                color = self.cmap.alloc_color(r,g,b)
+                return color
             color =  self._colors.get(arg)
             if color is None:
                 raise KeyError, 'Unrecognized color string %s' % arg
             else: return color
+
+        if len(arg)==3:
+            da = gtk.DrawingArea()
+            cmap = da.get_colormap()
+            r,g,b = map(lambda x: 256*x, arg)
+            color = cmap.alloc_color(r,g,b)
+            #print r,g,b, color
+            return color
         try: ind = arg % self._N
         except TypeError:
             raise TypeError, 'arg must be a string or int'
@@ -148,3 +175,4 @@ class ColormapJet:
       if valmax is None: valmax = max(vals)
       ind = (self.N-1.0)/(valmax-valmin)*(vals-valmin)
       return [self.rgbs[self._bound_ind(i)] for i in ind]
+

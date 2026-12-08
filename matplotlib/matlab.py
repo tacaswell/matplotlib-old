@@ -146,7 +146,45 @@ class ShowOn:
 
     def is_mainloop_on(self):
         return self._mainloopOn
-        
+
+
+def colors():
+    """
+    This is a do nothing function to provide you with help on how
+    matplotlib handles colors.
+
+    Commands which take color arguments can use several formats to
+    specify the colors.  For the basic builtin colors, you can use a
+    single letter
+
+      b  : blue
+      g  : green
+      r  : red
+      c  : cyan
+      m  : magenta
+      y  : yellow
+      k  : black 
+      w  : white
+
+
+    For a greater range of colors, you have two options.  You can
+    specify the color using an html hex string, as in
+
+      color = '#eeefff'
+
+    or you can pass an R,G,B tuple, where each of R,G,B are in the
+    range [0,255].  The example below creates a subplot with a dark
+    slate gray background
+
+       subplot(111, axisbg=(47,79,79))
+
+    Here is an example that creates a pale turqoise title
+
+      title('Is this the best color?', color='#afeeee')
+
+    """
+    pass
+
 def plotting():
     """
     Plotting commands
@@ -439,7 +477,14 @@ def axes(*args, **kwargs):
         current axis An Axes instance is returned
 
     axisbg is a color format string which sets the background color of
-    the axes (default white)
+    the axes (default white).
+
+    If axisbg is a length 1 string, assume it's a color format string
+    (see plot for legal color strings).  If it is a length 7 string,
+    assume it's a hex color string, as used in html, eg, '#eeefff'.
+    If it is a len(3) tuple, assume it's an rgb value where r,g,b in
+    (0,255).
+    
     """
 
     nargs = len(args)
@@ -637,8 +682,6 @@ def hlines(*args, **kwargs):
         raise RuntimeError, msg
     draw_if_interactive()
     return lines
-
-
 
 def savefig(fname, size=(800,600)):
     """
@@ -870,3 +913,11 @@ def ylabel(s, *args, **kwargs):
     l = gca().set_ylabel(s, *args, **kwargs)
     draw_if_interactive()
     return l
+
+def grid(b):
+    """
+    Set the figure grid to be on or off (b is a boolean)
+    """
+    gca().grid(b)
+
+

@@ -119,3 +119,10 @@
 -- There is a bug in vertical rendering of text that is exposed in the
    text, but not the ylabel, command.  It looks like a pixmap or
    images is not being properly initialized, resulting in pixel noise.
+
+-- Fix the way the color map allocs colors.  Use only one DrawingArea
+   instead of creating a new one with each call to ColorDispatcher().
+   With this fix the bug in the logo code where the foreground text
+   doesn't render to the desired color
+
+-- include manifest file for rpms

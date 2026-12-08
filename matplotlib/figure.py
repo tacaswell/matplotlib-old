@@ -11,7 +11,7 @@ import gtk
 from gtk import gdk
 import pango
 from Numeric import arange, array, ones, zeros, logical_and, \
-     nonzero, take, Float, transpose
+     nonzero, take, Float, transpose, Int16
 
 from gtkutils import error_msg, raise_msg_to_str
 from cbook import iterable, is_string_like, flatten, enumerate
@@ -75,6 +75,8 @@ class Axis(Artist):
         self._ticklines2 = []
         self._gridlines = []
         self._ticklabels = []
+
+        self._gridOn = 1
         # I want to create persistent refs to the axislines,
         # ticklines, ticklabels and grid lines.  So I am creating a
         # large number of the (100) and just returning the first
@@ -121,7 +123,6 @@ class Axis(Artist):
         lines.extend(self._axislines)
         lines.extend(self.get_ticklines())
         lines.extend(self.get_gridlines())
-
         
         for line in lines:
             line.draw(drawable)
@@ -142,13 +143,14 @@ class Axis(Artist):
 
     def get_gridlines(self):
         'Return a list of grid Line2D instances'
+        if not self._gridOn: return []
         numticks = self.get_numticks()
         lines = self._gridlines[:numticks]
         return lines
 
     def get_numticks(self):
         'Return the number of ticks'
-        raise NotimplementedError, 'Derived must override'
+        raise NotImplementedError, 'Derived must override'
 
     def get_data_distance(self):
         'Return  the distance max(datalim) - min(datalim)'
@@ -197,7 +199,7 @@ class Axis(Artist):
         if self._left is None:
             raise RuntimeError, 'Window range not set range'
         wmin, wmax = self.get_window_lim()
-        return wmax - wmin
+        return int(wmax - wmin)
     
     def get_window_lim(self):
         'Return the window limits as tuple min(winlim), max(winlim)'
@@ -248,6 +250,10 @@ class Axis(Artist):
 
         return left, bottom, right-left, top-bottom
 
+    def grid(self, b):
+        "Set the axis grid on or off; b is a boolean"
+        self._gridOn = b
+        
     def pan(self, numsteps):
         'Pan numticks (can be positive or negative)'
         vmin, vmax = self.get_view_lim()
@@ -262,9 +268,9 @@ class Axis(Artist):
         
     def set_window_extent(self, l, b, w, h):
         'Set the window extent as left, bottom, width, height'
-        self._left, self._right = l, l+w
-        self._bottom, self._top = b, b-h
-        self._width, self._height = w, h
+        self._left, self._right = int(l), int(l+w)
+        self._bottom, self._top = int(b), int(b-h)
+        self._width, self._height = int(w), int(h)
         self._updateAxisLines = 1
         self._updateLabel = 1
 
@@ -296,6 +302,8 @@ class Axis(Artist):
         Set the text values of the tick labels.  ticklabels is a
         sequence of strings
         """
+        ticklabels = ['%s'%l for l in ticklabels]
+        
         self._ticklabelStrings = ticklabels
         # init all the tick labels with ''
         for i in range(self.get_numticks()):
@@ -340,6 +348,7 @@ class Axis(Artist):
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
         return wd/vd*(v-vmin)+wmin
+
         
     def transform_scale(self, v):
         """
@@ -756,18 +765,18 @@ class Axes(Artist):
 
 
     def clear(self):
+        # TODO: figure out what you want clear to do in relation to axes
         self._lines = []
         self._patches = []
-        self._xaxis.clear()
-        self._yaxis.clear()
+        self.wash_brushes()
         
     def _draw(self, drawable, *args, **kwargs):
         "Draw everything (plot lines, axes, labels)"
         gc = drawable.new_gc()
         gc.foreground = self._colors.get(self._axisbg)
         drawable.draw_rectangle(gc, gtk.TRUE,
-                                      self._left, self._top,
-                                      self._width, self._height)
+                                self._left, self._top,
+                                self._width, self._height)
         
         self._xaxis.draw(drawable)
         self._yaxis.draw(drawable)
@@ -824,7 +833,7 @@ class Axes(Artist):
         """
         return [line for line in self._lines if isinstance(line, type)]
 
-
+        
     def get_xaxis(self):
         "Return the XAxis instance"
         return self._xaxis
@@ -858,6 +867,11 @@ class Axes(Artist):
     def get_yticks(self):
         "Return the y ticks as a list of locations"
         return self._yaxis.get_ticklocs()
+
+    def grid(self,b):
+        "Set the axes grids on or off; b is a boolean"
+        self._xaxis.grid(b)
+        self._yaxis.grid(b)
         
     def in_axes(self, xwin, ywin):
         if xwin<self._left or xwin > self._right:
@@ -877,8 +891,10 @@ class Axes(Artist):
         Returns a list of line instances that were added
         """
         (LineClass, color) = _process_plot_format(fmt)
-
+        
+        # todo: fix me for y is scalar and xmin and xmax are iterable
         y = to_arrays(Float, y)
+        
         if not iterable(xmin):
             xmin = xmin*ones(y.shape, y.typecode())
         if not iterable(xmax):
@@ -988,18 +1004,18 @@ class Axes(Artist):
                         
     def set_size(self, width, height):
         "Reset the window params"
-        self._left = self._position[0] * width
-        self._bottom = (1-self._position[1]) * height
-        self._width = self._position[2] * width
-        self._height = self._position[3] * height
-        self._right = self._left + self._width
-        self._top = self._bottom - self._height
+        self._left = int(self._position[0] * width)
+        self._bottom = int((1-self._position[1]) * height)
+        self._width = int(self._position[2] * width)
+        self._height = int(self._position[3] * height)
+        self._right = int(self._left + self._width)
+        self._top = int(self._bottom - self._height)
 
         # set the new axis information
         self._xaxis.set_window_extent(self._left, self._bottom,
-                               self._width, self._height)
+                                      self._width, self._height)
         self._yaxis.set_window_extent(self._left, self._bottom,
-                               self._width, self._height)
+                                      self._width, self._height)
 
 
     def set_title(self, label, *args, **kwargs):
@@ -1163,12 +1179,12 @@ class Axes(Artist):
         return t
     
     def transform_points_to_win(self, x, y):
-        return (self._xaxis.transform_points(x),
-                self._yaxis.transform_points(y))
+        return (array(self._xaxis.transform_points(x)).astype(Int16),
+                array(self._yaxis.transform_points(y)).astype(Int16))
     
     def transform_scale_to_win(self, x, y):
-        return (self._xaxis.transform_scale(x),
-                self._yaxis.transform_scale(y))
+        return (array(self._xaxis.transform_scale(x)).astype(Int16),
+                array(self._yaxis.transform_scale(y)).astype(Int16))
             
     def vlines(self, x, ymin, ymax, color='k'):
         """
@@ -1366,7 +1382,7 @@ class NavigationToolbar(gtk.Toolbar):
             'Private',
             iconw,
             self.zoomx,
-            -1)
+            1)
         self.bZoomInX.connect("scroll_event", self.zoomx)
 
         iconw = gtk.Image()
@@ -1377,7 +1393,7 @@ class NavigationToolbar(gtk.Toolbar):
             'Private',
             iconw,
             self.zoomx,
-            1)
+            -1)
         self.bZoomOutX.connect("scroll_event", self.zoomx)
 
         self.append_space()
@@ -1413,7 +1429,7 @@ class NavigationToolbar(gtk.Toolbar):
             'Private',
             iconw,
             self.zoomy,
-            -1)
+            1)
         self.bZoomInY.connect("scroll_event", self.zoomy)
 
         iconw = gtk.Image()
@@ -1424,7 +1440,7 @@ class NavigationToolbar(gtk.Toolbar):
             'Private',
             iconw,
             self.zoomy,
-            1)
+            -1)
         self.bZoomOutY.connect("scroll_event", self.zoomy)
 
         self.append_space()
@@ -1618,6 +1634,7 @@ class NavigationToolbar(gtk.Toolbar):
 class Figure(gtk.DrawingArea):
     def __init__(self, size=(600, 500)):
         gtk.DrawingArea.__init__(self)
+        self.set_double_buffered(gtk.FALSE)
         self.axes = []
         self._lastDir = os.getcwd()
         self.set_size_request(size[0], size[1])
@@ -1646,6 +1663,8 @@ class Figure(gtk.DrawingArea):
         self.drawingArea = None
         self.drawable = None
         self.count = 0
+
+        self._text=[]
     def add_axis(self, a):
 
         self.axes.append(a)
@@ -1656,42 +1675,12 @@ class Figure(gtk.DrawingArea):
 
 
     def button_press_event(self, widget, event):
-        win = widget.window
-
-        if event.button==1:
-            for a in self.axes:
-                if not a.in_axes(event.x, event.y): continue
-                self._in_x, self._in_y = \
-                            a.transform_win_to_data(event.x, event.y)
-                break
-        return gtk.TRUE
-
+        pass
     def button_release_event(self, widget, event):
-
-        if event.button==1:
-            try: del self._in_x, self._in_y
-            except AttributeError: pass
-        
-        return gtk.TRUE
-
+        pass
     def motion_notify_event(self, widget, event):
-
-        try: self.measureDialog
-        except AttributeError: return gtk.TRUE
-
-        for a in self.axes:
-            if not a.in_axes(event.x, event.y): continue
-            x, y = a.transform_win_to_data(event.x, event.y)
-            self.measureDialog.update_position(x,y)
-
-
-            try: self.measureDialog.update_delta( x-self._in_x,
-                                                  y-self._in_y)
-            except AttributeError: pass
-            break
-
-        return gtk.TRUE
-
+        pass
+        
     def clear(self):
         self.axes = []
         self.draw()
@@ -1713,7 +1702,7 @@ class Figure(gtk.DrawingArea):
             self.draw()
         return gtk.TRUE
         
-    def draw(self, drawable=None, *args, **kwargs):
+    def drawhide(self, drawable=None, *args, **kwargs):
         if drawable is None: drawable=self.drawable
         if drawable is None: return 
         if not self.isRealized: return 
@@ -1723,6 +1712,7 @@ class Figure(gtk.DrawingArea):
         if self.inExpose:
             # override the clip
             gc.set_clip_rectangle((0, 0, self.width, self.height))
+            
         #colors = ('r', 'b', 'g', 'y')
         gc.foreground = self.grey
         #gc.foreground = ColorDispatcher().get(colors[self.count])
@@ -1731,6 +1721,33 @@ class Figure(gtk.DrawingArea):
         for a in self.axes:
             a.wash_brushes()
             a.draw(drawable)
+        self.count += 1        
+
+    def draw(self, drawable=None, *args, **kwargs):
+        if drawable is None: drawable=self.drawable
+        if drawable is None: return 
+        if not self.isRealized: return 
+        
+        gc = drawable.new_gc()
+
+        pixmap = gtk.gdk.Pixmap(self.drawable, self.width, self.height)
+
+        if self.inExpose:
+            # override the clip
+            gc.set_clip_rectangle((0, 0, self.width, self.height))
+            
+        #colors = ('r', 'b', 'g', 'y')
+        gc.foreground = self.grey
+        #gc.foreground = ColorDispatcher().get(colors[self.count])
+        pixmap.draw_rectangle(gc, 1, 0, 0, self.width, self.height)
+
+        for a in self.axes:
+            a.wash_brushes()
+            a.draw(pixmap)
+        for t in self._text:
+            t.draw(pixmap)
+            
+        drawable.draw_drawable(gc, pixmap, 0, 0, 0, 0, self.width, self.height)
         self.count += 1        
 
     def expose_event(self, widget, event):
@@ -1749,7 +1766,7 @@ class Figure(gtk.DrawingArea):
         return self.axes
 
     def print_figure(self, filename, size=(800,600)):
-        "Print figure to filename; png only"
+        "Print figure to filename; png or jpeg"
 
 
         root, ext = os.path.splitext(filename)
@@ -1771,11 +1788,24 @@ class Figure(gtk.DrawingArea):
         gc.foreground = ColorDispatcher().get('w')
         
         pixmap.draw_rectangle(gc, gtk.TRUE, 0, 0, width, height)
-        for axis in self.axes:
-             axis.set_size(width, height)
+
+        def new_to_win(x,y):
+            return  width*x, height*(1-y)
+
+        old_to_win = []
+
 
         for axis in self.axes:
-             axis.draw(pixmap)
+             axis.set_size(width, height)
+        for t in self._text:
+            old_to_win.append(t.transform_points_to_win)
+            t.transform_points_to_win = new_to_win
+
+        for axis in self.axes:
+            axis.draw(pixmap)
+        for t in self._text:
+            t.draw(pixmap)
+
              
         pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8, width, height)
         pixbuf.get_from_drawable(pixmap, self.drawable.get_colormap(),
@@ -1797,10 +1827,16 @@ class Figure(gtk.DrawingArea):
                 a.wash_brushes()
             self.draw()
 
+        for t,f in zip(self._text,old_to_win):
+            t.transform_points_to_win = f
+
     def realize(self, widget):
         if widget is None: return 
         for a in self.axes:
             a.set_drawing_area(widget)
+        for t in self._text:
+            t.set_drawing_area(widget)
+        
         self.isRealized=1
 
         for fname, size in self.printQued:
@@ -1810,6 +1846,29 @@ class Figure(gtk.DrawingArea):
 
     def is_realized(self):
         return self.isRealized
+
+
+    def text(self, x, y, text, *args, **kwargs):
+        """
+        Add text to figure at location x,y (relative 0-1 coords) See
+        the help for Axis text for the meaning of the other arguments
+        """
+
+
+        def to_win(x,y):
+            size = self.drawable.get_size()
+            #print 'drawing with size', size
+            width, height = size
+            return  width*x, height*(1-y)
+
+        def identity(x,y):
+            return x,y
+        t = AxisText(x,y,text,*args,**kwargs)
+        t.transform_points_to_win = to_win
+        t.transform_scale_to_win = identity
+        self._text.append(t)
+        return t
+
     
 if __name__=='__main__':
     import _simple_demo

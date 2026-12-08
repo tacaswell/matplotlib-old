@@ -1,8 +1,6 @@
 from __future__ import division
-import pygtk
-pygtk.require('2.0')
-import gtk
-from Numeric import array, arange, sin, cos, pi
+
+from Numeric import array, arange, sin, cos, pi, Float
 from colors import ColorDispatcher
 from cbook import is_string_like
 from artist import Artist
@@ -73,7 +71,7 @@ class Rectangle(Patch):
     def __init__(self, xy, width, height, *args, **kargs):
         Patch.__init__(self, *args, **kargs)
 
-        self.xy  = xy
+        self.xy  = array(xy, typecode=Float)
         self.width, self.height = width, height
         
     def _derived_draw(self, drawable, gcFace, gcEdge):
@@ -99,6 +97,38 @@ class Rectangle(Patch):
         w, h = self.width, self.height
         return x, y, w, h
 
+    def get_x(self):
+        "Return the left coord of the rectangle"
+        return self.xy[0]
+
+    def get_y(self):
+        "Return the bottom coord of the rectangle"
+        return self.xy[1]
+
+    def get_width(self):
+        "Return the width of the  rectangle"
+        return self.width
+
+    def get_height(self):
+        "Return the height of the rectangle"
+        return self.height
+
+    def set_x(self, x):
+        "Set the left coord of the rectangle"
+        self.xy[0] = x
+
+    def set_y(self, y):
+        "Set the bottom coord of the rectangle"
+        self.xy[1] = y
+
+    def set_width(self, w):
+        "Set the width rectangle"
+        self.width = w
+
+    def set_height(self, h):
+        "Set the width rectangle"
+        self.height = h
+        
 
 class RegularPolygon(Patch):
     """

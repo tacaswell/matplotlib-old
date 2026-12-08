@@ -82,12 +82,13 @@ class AxisText(Artist):
             elif self._verticalalignment=='top': offsety = 0
             else: offsety = -self._height
 
-        return (offsetx, offsety)
+        return (int(offsetx), int(offsety))
 
     def _draw(self, drawable, *args, **kwargs):
         """
         Render the text to the drawable (or defaul drawable is drawable is None
         """
+
         if self._text=='': return
         if self._reset: self._set_font()
         self.erase()
@@ -117,7 +118,7 @@ class AxisText(Artist):
                 layout=self._layout)
 
         self._reset = 0
-            
+
     def draw_rotated(self, drawable, fg):
         """
         Draw the text rotated 90 degrees

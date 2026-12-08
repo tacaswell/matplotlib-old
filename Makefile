@@ -14,7 +14,7 @@
 
 VERSION = `python setup.py --version`
 DISTFILES = INSTALL README TODO LICENSE CHANGELOG Makefile GOALS INTERACTIVE \
-	    matplotlib examples setup.py
+	MANIFEST.in matplotlib examples setup.py
 MODULES = artist cbook gtkutils lines patches colors text matlab figure
 RELEASE = matplotlib-${VERSION}
 
@@ -28,14 +28,14 @@ clean:
 htmldocs: 
 	rm -f docs/*.html;\
 	cd matplotlib;\
-	pydoc -w ${MODULES};\
+	/usr/bin/pydoc -w ${MODULES};\
 	mv *.html ../docs/
 
 release: ${DISTFILES}
 	rm -rf ${RELEASE};\
 	mkdir ${RELEASE};\
 	cp -a ${DISTFILES}  ${RELEASE}/;\
-	rm -rf ${RELEASE}/CVS ${RELEASE}/matplotlib/CVS ${RELEASE}/examples/CVS ${RELEASE}/examples/figures/* ${RELEASE}/examples/*.png ${RELEASE}/matplotlib/*.png ;\
+	rm -rf ${RELEASE}/CVS ${RELEASE}/matplotlib/CVS ${RELEASE}/examples/CVS ${RELEASE}/examples/figures/* ${RELEASE}/examples/*.png ${RELEASE}/examples/*.pyc ${RELEASE}/matplotlib/*.png ${RELEASE}/matplotlib/*.pyc ;\
 	tar cvfz releases/${RELEASE}.tar.gz  ${RELEASE}/ --dereference;\
 	python setup.py bdist_wininst;\
 	cp dist/${RELEASE}.win32.exe releases/;\

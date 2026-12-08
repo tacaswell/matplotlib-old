@@ -1,7 +1,12 @@
 #!/usr/bin/env python
 """
-Use GTK interactively from the prompt, by Brian McErlean and John Finlay
-From http://aspn.activestate.com/ASPN/Cookbook/Python/Recipe/65109
+Use matplotlib interactively from the prompt
+
+This script is from
+http://aspn.activestate.com/ASPN/Cookbook/Python/Recipe/65109 by Brian
+McErlean and John Finlay, with minor modifications for matplotlib and
+win32 usage.
+
 """
 import __builtin__
 import __main__
@@ -214,4 +219,6 @@ if __name__=="__main__":
 
     interpreter.kill()
     print
+
+
 

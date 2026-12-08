@@ -3,7 +3,7 @@ import sys,os
 
 
 setup(name="matplotlib",
-      version= '0.2',
+      version= '0.21',
       description = "Matlab style plotting lib using pygtk",
       author = "John D. Hunter",
       author_email="jdhunter@ace.bsd.uchicago.edu",

@@ -52,18 +52,18 @@ class Patch(Artist):
     def set_fill(self, b):
         self.fill = b
 
-    def _draw(self, drawable, *args, **kwargs):
+    def _draw(self, renderer, *args, **kwargs):
 
-        gc = drawable.new_gc()
+        gc = renderer.new_gc()
         gc.set_foreground(self._edgecolor)
         gc.set_linewidth(self._linewidth)
 
         if self._clipOn:
             gc.set_clip_rectangle(self.bbox.get_bounds())
 
-        self._derived_draw(drawable, gc)
+        self._derived_draw(renderer, gc)
 
-    def _derived_draw(self, drawable, gc):
+    def _derived_draw(self, renderer, gc):
         raise NotImplementedError, 'Derived must override'
 
 
@@ -111,7 +111,7 @@ class Rectangle(Patch):
         self.xy  = array(xy, typecode=Float)
         self.width, self.height = width, height
         
-    def _derived_draw(self, drawable, gc):
+    def _derived_draw(self, renderer, gc):
 
         # I'm not using get_window_extent here to save the function
         # calls since pcolor is slow enough
@@ -133,7 +133,7 @@ class Rectangle(Patch):
             faceColor = None
         else:
             faceColor = self._facecolor
-        drawable.draw_rectangle(gc, faceColor, l, b, w, h)
+        renderer.draw_rectangle(gc, faceColor, l, b, w, h)
 
         
     def get_window_extent(self):
@@ -221,7 +221,7 @@ class RegularPolygon(Patch):
         self.xs = self.xy[0] + r*cos(theta)
         self.ys = self.xy[1] + r*sin(theta)
 
-    def _derived_draw(self, drawable, gc):
+    def _derived_draw(self, renderer, gc):
 
         xs  = self.transx.positions(self.xs)
         ys  = self.transy.positions(self.ys)
@@ -231,7 +231,7 @@ class RegularPolygon(Patch):
         else:
             faceColor = self._facecolor
 
-        drawable.draw_polygon(gc, faceColor, points=vertices)
+        renderer.draw_polygon(gc, faceColor, points=vertices)
 
 
 class Circle(Patch):
@@ -271,7 +271,7 @@ class Circle(Patch):
         else: self.transry = transry
 
 
-    def _derived_draw(self, drawable, gc):
+    def _derived_draw(self, renderer, gc):
 
         x  = self.transx.positions(self.xy[0])
         y  = self.transy.positions(self.xy[1])
@@ -282,7 +282,7 @@ class Circle(Patch):
         else:
             faceColor = self._facecolor
 
-        drawable.draw_arc(gc, faceColor, x, y, 2*w, 2*h, 0, 360)
+        renderer.draw_arc(gc, faceColor, x, y, 2*w, 2*h, 0, 360)
     
     def get_window_extent(self):
         x  = self.transx.positions(self.xy[0])
@@ -294,7 +294,7 @@ class Circle(Patch):
 
 
 
-def bbox_artist(artist, drawable):
+def bbox_artist(artist, renderer):
     """
     This is a debug function to draw a rectangle around the bounding
     box returned by get_window_extent of an artist, to test whether
@@ -305,7 +305,7 @@ def bbox_artist(artist, drawable):
     transx=Transform(artist.bbox.x, artist.bbox.x)
     transy=Transform(artist.bbox.y, artist.bbox.y)
 
-    bbox = artist.get_window_extent()
+    bbox = artist.get_window_extent(renderer)
     r = Rectangle(artist.dpi, bbox,
                   xy=(bbox.x.min(), bbox.y.min()),
                   width=bbox.x.interval(),
@@ -314,5 +314,28 @@ def bbox_artist(artist, drawable):
                   transx=transx, transy=transy,
                   )
     r.set_clip_on( False )
-    r.draw(drawable)
+    r.draw(renderer)
+
+
+def draw_bbox(dpi, bbox, renderer):
+    """
+    This is a debug function to draw a rectangle around the bounding
+    box returned by get_window_extent of an artist, to test whether
+    the artist is returning the correct bbox
+    """
+
+    #identity tranforms
+    transx=Transform(bbox.x, bbox.x)
+    transy=Transform(bbox.y, bbox.y)
+
+    r = Rectangle(dpi, bbox,
+                  xy=(bbox.x.min(), bbox.y.min()),
+                  width=bbox.x.interval(),
+                  height=bbox.y.interval(),
+                  fill=False,
+                  transx=transx, transy=transy,
+                  )
+    r.set_clip_on( False )
+    r.draw(renderer)
+
 

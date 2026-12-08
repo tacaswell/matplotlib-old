@@ -175,3 +175,24 @@ def is_interactive():
     'Return true if plot mode is interactive'
     return _interactive
     
+
+
+def switch_backends(fig, FigClass):
+    """
+    fig is a Figure instance; instantiate an instance of FigClass,
+    where FigClass is derived from matplotlib.backend_bases.FigureBase
+
+    This is used for backend switching, eg, to instantiate a FigurePS
+    from a FigureGTK.  Note, deep copying is not done, so any changes
+    to one of the instances (eg, setting figure size or line props),
+    will be reflected in the other
+    """
+    newfig = FigClass(fig.figsize, fig.dpi.get(), fig.facecolor, fig.edgecolor)
+    # override bbox and dpi to preserve refs in axes, etc
+    newfig.bbox = fig.bbox
+    newfig.dpi = fig.dpi
+    newfig.axes = fig.axes
+    newfig._text = fig._text
+
+    return newfig
+

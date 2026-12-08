@@ -86,7 +86,7 @@ class Line2D(Artist):
         if not self._markers.has_key(marker):
             print >>sys.stderr, 'Unrecognized marker style', marker
 
-        self._marker = marker
+        self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
         self._useDataClipping = True
@@ -150,7 +150,7 @@ class Line2D(Artist):
             
         return x, y
 
-    def _draw(self, drawable, *args, **kwargs):
+    def _draw(self, renderer, *args, **kwargs):
         
         x, y = self._get_numeric_clipped_data_in_range()
 
@@ -162,22 +162,22 @@ class Line2D(Artist):
             yt += self.transOffset.positions(self.verticalOffset)
 
 
-        gc = drawable.new_gc()
+        gc = renderer.new_gc()
         gc.set_foreground(self._color)
         gc.set_linewidth(self._linewidth)
         if self._clipOn:
             gc.set_clip_rectangle(self.bbox.get_bounds())
-        self._lineFunc(drawable, gc, xt, yt)
+        self._lineFunc(renderer, gc, xt, yt)
 
         if self._marker is not None:
-            gc = drawable.new_gc()
+            gc = renderer.new_gc()
             gc.set_foreground(self._markeredgecolor)
             gc.set_linewidth(self._linewidth)
             if self._clipOn:
                 gc.set_clip_rectangle(self.bbox.get_bounds())
-            self._markerFunc(drawable, gc, xt, yt)
+            self._markerFunc(renderer, gc, xt, yt)
 
-    def _derived_draw(self, drawable, gc, x, y):
+    def _derived_draw(self, renderer, gc, x, y):
         raise NotImplementedError, 'Line2D is a pure base class.  ' + \
               'You must instantiate a derived class'
 
@@ -186,6 +186,7 @@ class Line2D(Artist):
     def get_ydata(self):  return self._y
     def get_linewidth(self): return self._linewidth
     def get_linestyle(self): return self._linestyle
+    def get_marker(self): return self._marker
     def get_markersize(self): return self._markersize
     def get_markerfacecolor(self): return self._markerfacecolor
     def get_markeredgecolor(self): return self._markeredgecolor
@@ -249,6 +250,11 @@ class Line2D(Artist):
     def set_linestyle(self, s):
         self._linestyle = s
         self._lineFunc = self._lineStyles.get(self._linestyle, '-')
+
+    def set_marker(self, marker):
+        self._marker = marker
+        self._markerFunc = self._markers.get(marker, self._draw_nothing)
+
     def set_markeredgecolor(self, ec):
         self._markeredgecolor = ec
 
@@ -272,105 +278,105 @@ class Line2D(Artist):
         self._ymin, self._ymax = ymin, ymax
         self._set_clip()
 
-    def _draw_nothing(self, drawable, gc, xt, yt):
+    def _draw_nothing(self, renderer, gc, xt, yt):
         pass
     
-    def _draw_solid(self, drawable, gc, xt, yt):
+    def _draw_solid(self, renderer, gc, xt, yt):
         gc.set_linestyle('solid')
-        drawable.draw_lines(gc, xt,yt)
+        renderer.draw_lines(gc, xt,yt)
 
-    def _draw_dashed(self, drawable, gc, xt, yt):
+    def _draw_dashed(self, renderer, gc, xt, yt):
         dashes = self.dpi.get()/72.0*array([6.0, 6.0])
         #gc.set_dashes(0, dashes)  #  gdk.LINE_ON_OFF_DASH
         gc.set_linestyle('dashed')
         gc.set_capstyle('butt')   #  gdk.CAP_BUTT
         gc.set_joinstyle('miter')  #  gdk.JOIN_MITER
-        drawable.draw_lines(gc, xt, yt)
+        renderer.draw_lines(gc, xt, yt)
 
-    def _draw_dash_dot(self, drawable, gc, xt, yt):
+    def _draw_dash_dot(self, renderer, gc, xt, yt):
         dashes = self.dpi.get()/72.0*array([3.0, 5.0, 1.0, 5.0])
         #gc.set_dashes(0, dashes)  #3 on, 5 off, 1 on, 5 off
         gc.set_linestyle('dashdot')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
-        drawable.draw_lines(gc, xt, yt)
+        renderer.draw_lines(gc, xt, yt)
 
-    def _draw_dotted(self, drawable, gc, xt, yt):
+    def _draw_dotted(self, renderer, gc, xt, yt):
         dashes = self.dpi.get()/72.0*array([1.0, 2.0])
         gc.set_linestyle('dotted')
         #gc.set_dashes(0, dashes)  
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
-        drawable.draw_lines(gc, xt, yt)
+        renderer.draw_lines(gc, xt, yt)
 
-    def _draw_point(self, drawable, gc, xt, yt):
+    def _draw_point(self, renderer, gc, xt, yt):
         for (x,y) in zip(xt, yt):
-            drawable.draw_arc(gc, None, x, y, 1, 1, 0.0, 360.0)
+            renderer.draw_arc(gc, None, x, y, 1, 1, 0.0, 360.0)
 
 
-    def _draw_pixel(self, drawable, gc, xt, yt):
+    def _draw_pixel(self, renderer, gc, xt, yt):
         for (x,y) in zip(xt, yt):
-            drawable.draw_point(gc, x, y)
+            renderer.draw_point(gc, x, y)
 
 
-    def _draw_circle(self, drawable, gc, xt, yt):
+    def _draw_circle(self, renderer, gc, xt, yt):
         w = h = self._markersize*self.dpi.get()/72.0
         for (x,y) in zip(xt, yt):
-            drawable.draw_arc(gc, self._markerfacecolor,
+            renderer.draw_arc(gc, self._markerfacecolor,
                               x, y, w, h, 0.0, 360.0)
 
-    def _draw_triangle_up(self, drawable, gc, xt, yt):
+    def _draw_triangle_up(self, renderer, gc, xt, yt):
         offset = 0.5*self._markersize*self.dpi.get()/72.0
         
         for (x,y) in zip(xt, yt):
             verts = ( (x, y+offset),
                       (x-offset, y-offset),
                       (x+offset, y-offset) )
-            drawable.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, self._markerfacecolor, verts)
 
 
-    def _draw_triangle_down(self, drawable, gc, xt, yt):
+    def _draw_triangle_down(self, renderer, gc, xt, yt):
         offset = 0.5*self._markersize*self.dpi.get()/72.0
         for (x,y) in zip(xt, yt):            
             verts = ( (x-offset, y+offset),
                       (x+offset, y+offset),
                       (x, y-offset))
-            drawable.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, self._markerfacecolor, verts)
 
-    def _draw_triangle_left(self, drawable, gc, xt, yt):
+    def _draw_triangle_left(self, renderer, gc, xt, yt):
         offset = 0.5*self._markersize*self.dpi.get()/72.0
         for (x,y) in zip(xt, yt):            
             verts = ( (x-offset, y),
                       (x+offset, y-offset),
                       (x+offset, y+offset))
-            drawable.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, self._markerfacecolor, verts)
 
 
-    def _draw_triangle_right(self, drawable, gc, xt, yt):
+    def _draw_triangle_right(self, renderer, gc, xt, yt):
         offset = 0.5*self._markersize*self.dpi.get()/72.0        
         for (x,y) in zip(xt, yt):            
             verts = ( (x+offset, y),
                       (x-offset, y-offset),
                       (x-offset, y+offset))
-            drawable.draw_polygon(gc, self._markerfacecolor, verts)
+            renderer.draw_polygon(gc, self._markerfacecolor, verts)
 
             
 
-    def _draw_square(self, drawable, gc, xt, yt):
+    def _draw_square(self, renderer, gc, xt, yt):
         side = self.dpi.get()/72.0*self._markersize
         offset = side*0.5
         for (x,y) in zip(xt, yt):            
-            drawable.draw_rectangle(
+            renderer.draw_rectangle(
                 gc, self._markerfacecolor,
                 x-offset, y-offset, side, side) 
 
-    def _draw_plus(self, drawable, gc, xt, yt):
+    def _draw_plus(self, renderer, gc, xt, yt):
         offset = self._markersize*self.dpi.get()/72.0
         # todo: unify marker size args; use default vals for line
         # sytles in dict?
         for (x,y) in zip(xt, yt):
-            drawable.draw_line(gc, x-offset, y, x+offset, y)
-            drawable.draw_line(gc, x, y-offset, x, y+offset)
+            renderer.draw_line(gc, x-offset, y, x+offset, y)
+            renderer.draw_line(gc, x, y-offset, x, y+offset)
 
     def copy_properties(self, line):
 

@@ -9,8 +9,8 @@ import sys, os
 
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     AxisTextBase, FigureBase, FigureManagerBase, _process_text_args,\
-     arg_to_rgb
+     FigureBase, FigureManagerBase, arg_to_rgb
+from matplotlib.text import Text
 from matplotlib._matlab_helpers import Gcf
 
 from matplotlib.afm import AFM
@@ -39,12 +39,52 @@ class RendererPS(RendererBase):
     def __init__(self, pswriter):
         self._pswriter = pswriter
 
+    def compute_text_offsets(self, t):
+        """
+        Return the (x,y) offsets to adjust for the alignment
+        specifications
+        """
+
+        name = t.get_fontname()
+        weight = t.get_fontweight()
+        angle = t.get_fontangle()
+        size = t.get_fontsize()
+        
+        afm = _fontManager.findfont(name, weight, angle)
+
+        l, b, w, h = afm.get_str_bbox(t.get_text())        
+        w *= 0.001*size
+        h *= 0.001*size
+
+        halign = t.get_horizontalalignment()
+        valign = t.get_verticalalignment()
+        if t.get_rotation()=='vertical':
+            w, h = h, w
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = -h/2
+            elif valign=='top': offsety = -h
+            else: offsety = 0
+        else:
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = -h/2
+            elif valign=='top': offsety = -h
+            else: offsety = 0
+
+        return (offsetx, offsety)
+        
     def draw_postscript(self, ps):
         self._pswriter.write(ps)
         
     def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
 
-        ps = 'newpath %s ellipse' % _nums_to_str( (x,y,0.5*width,0.5*height,angle1,angle2))
+        ps = 'newpath %s ellipse' % _nums_to_str(
+            (x,y,0.5*width,0.5*height,angle1,angle2))
         self._draw_ps(ps, gc, faceColor)
         
     def draw_line(self, gc, x1, y1, x2, y2):
@@ -77,10 +117,82 @@ class RendererPS(RendererBase):
     def draw_point(self, gc, x, y):
         # todo: is there a better way to draw points in postscript?
         self.draw_line(gc, x, y, x+1, y+1)
+
+    def draw_text(self, gc, x, y, t):
+        """
+        draw a Text instance
+        """
+
+        name = t.get_fontname()
+        weight = t.get_fontweight()
+        angle = t.get_fontangle()
+        fontsize = t.get_fontsize()
+        text = t.get_text()        
+        afm = _fontManager.findfont(name, weight, angle)
+        l,b,w,h = afm.get_str_bbox(text)
+
+        if text=='': return
+
+        ox, oy = self.compute_text_offsets(t)
+
+        if t.get_rotation()=='vertical':
+            pos = _nums_to_str((x, y+oy-0.001*h))
+        else:
+            pos = _nums_to_str((x+ox, y+oy))
+
+        thetext = '(%s)'%text
+        fontname = afm.get_fontname()
+        if t.get_rotation()=='vertical':
+            rotate = '90 rotate'
+        else:
+            rotate = ''
+
+        setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
+            
+        ps = """\
+gsave
+/%(fontname)s findfont
+%(fontsize)s scalefont
+setfont
+%(pos)s moveto
+%(rotate)s
+%(thetext)s
+%(setcolor)s
+show
+grestore
+""" % locals()
+        self.draw_postscript(ps)
         
+        
+
 
     def get_ps(self):
         return self._pswriter.getvalue()
+
+
+    def get_text_extent(self, t):
+        x, y = t.get_xy_display()
+
+        name = t.get_fontname()
+        weight = t.get_fontweight()
+        angle = t.get_fontangle()
+        size = t.get_fontsize()        
+        text = t.get_text()
+        afm = _fontManager.findfont(name, weight, angle)
+
+
+        l,b,w,h = afm.get_str_bbox(text)
+
+        l *= 0.001*size
+        b *= 0.001*size
+        w *= 0.001*size
+        h *= 0.001*size
+        ox, oy = self.compute_text_offsets(t)
+        left = x+ox+l
+        bottom = y+oy+b
+        if t.get_rotation()=='vertical':
+            w,h = h,w
+        return Bound2D(left, bottom, w, h)
     
     def finish(self):
         self._pswriter.write('showpage\n')
@@ -147,69 +259,71 @@ class FigurePS(FigureBase):
         FigureBase.__init__(self, *args, **kwargs)
         self._figurePatch.set_facecolor('w')
         self._figurePatch.set_edgecolor('w')
-        self._flush()
-        
-    def _flush(self):
-        self._pswriter = StringIO()
-        self._pswriter.write(_psHeader)
-               
+                      
     def add_axis(self, a):
         FigureBase.add_axis(self, a)
 
-    def draw(self, drawable=None, *args, **kwargs):
-        if drawable is None: drawable=self.drawable
-        if drawable is None: return 
+    def draw(self, renderer=None, *args, **kwargs):
+        if renderer is None: renderer=self.renderer
+        if renderer is None: return 
 
-        self._figurePatch.draw(drawable)
+        self._figurePatch.draw(renderer)
 
         for a in self.axes:
             a.resize()
-            a.draw(drawable)
+            a.draw(renderer)
 
         for t in self._text:
-            t.draw(drawable)
+            t.draw(renderer)
 
-        self._drawable = drawable
+        self._renderer = renderer
 
     def print_figure(self, filename, dpi):
         'dpi is ignored for PS output, it is set depends on the output device'
         # ignore dpi for ps
+
+        # center the figure on the paper
         xo = self.dpi.get()*0.5*(defaultPaperSize[0] - self.figsize[0])
         yo = self.dpi.get()*0.5*(defaultPaperSize[1] - self.figsize[1])
 
-        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
-        self.drawable = RendererPS(self._pswriter)
-        self.draw(self.drawable)
-        self.drawable.finish()
 
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.ps'
+
+        self._pswriter = StringIO()
+
+        if ext.lower().startswith('.ep'):
+
+            # looks like encapsulated postscript
+            bounds = self.bbox.get_bounds()
+            llx = bounds[0] + xo
+            lly = bounds[1] + yo
+            urx = llx + bounds[2]
+            ury = lly + bounds[3]
+            bboxstr = '%%BoundingBox:    %d %d %d %d' % (llx, lly, urx, ury)
+            pstype = 'PS-Adobe-3.0 EPSF-3.0'
+        else:
+            pstype = 'PS'
+            bboxstr = ''
+
+        self._pswriter.write(_psProlog % (pstype, bboxstr))
+        self._pswriter.write(_psDefs)
+        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
+            
+        self.renderer = RendererPS(self._pswriter)
+        self.draw(self.renderer)
+        self.renderer.finish()
+
             
         try: fh = file(filename, 'w')
         except IOError:
             error_msg_ps('Could not open %s for writing' % filename)
             return
-        print >>fh, self._drawable.get_ps()
-        self._flush()
+        print >>fh, self._renderer.get_ps()
         
     def realize(self, *args):
         pass
 
-    def text(self, x, y, s, *args, **kwargs):
-        """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
-        """
-
-        override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextPS(
-            self.dpi, self.bbox,
-            x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
-        self._text.append(t)
-        return t
 
 
 def draw_if_interactive():
@@ -234,140 +348,7 @@ class FigureManagerPS(FigureManagerBase):
     pass
 
     
-class AxisTextPS(AxisTextBase):
-    """
-    Handle storing and drawing of text in window or data coordinates
-    """
-
-    def __init__(self, *args, **kwargs):
-        AxisTextBase.__init__(self, *args, **kwargs)
-        self._afm = _fontManager.findfont(
-            self._fontname,
-            self._fontweight,
-            self._fontangle)
-
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        #w, h = self._afm.string_width_height(self._text)
-        l, b, w, h = self._afm.get_str_bbox(self._text)        
-        w *= 0.001*self._fontsize
-        h *= 0.001*self._fontsize
-
-        if self._rotation=='vertical':
-            w, h = h, w
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = -h/2
-            elif self._verticalalignment=='top': offsety = -h
-            else: offsety = 0
-        else:
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = -h/2
-            elif self._verticalalignment=='top': offsety = -h
-            else: offsety = 0
-
-        return (offsetx, offsety)
-        
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text to the drawable (or defaul drawable is drawable is None
-        """
-
-        if self._text=='': return
-        if self._reset: self._set_font()
-
-        x, y = self._get_xy_display()
-        ox, oy = self._compute_offsets()
-        fontsize = _int_or_float(self._fontsize)
-        pos = _nums_to_str((x+ox,y+oy))
-
-
-        thetext = '(%s)'%self._text
-
-        fontname = self._afm.get_fontname()
-        if self._rotation=='vertical':
-            rotate = '90 rotate'
-        else:
-            rotate = ''
-
-        gc = drawable.new_gc()
-        gc.set_foreground(self._color)        
-        setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
-            
-        ps = """\
-gsave
-/%(fontname)s findfont
-%(fontsize)s scalefont
-setfont
-%(pos)s moveto
-%(rotate)s
-%(thetext)s
-%(setcolor)s
-show
-grestore
-""" % locals()
-        drawable.draw_postscript(ps)
-        
-        
-    def draw_rotated(self, drawable):
-        """
-        Draw the text rotated 90 degrees
-        """
-
-        pass
-
-    def get_window_extent(self):
-        x, y = self._get_xy_display()
-        l,b,w,h = self._afm.get_str_bbox(self._text)
-
-        b *= 0.001*self._fontsize
-        w *= 0.001*self._fontsize
-        h *= 0.001*self._fontsize
-        ox, oy = self._compute_offsets()
-        left = x+ox+l
-        bottom = y+oy+b
-        if self._rotation=='vertical':
-            l -= h
-            w,h = h,w
-        return Bound2D(left, bottom, w, h)
-
-    def _get_window_extent(self):
-        x, y = self._get_xy_display()
-        l,b,w,h = self._afm.get_bbox_str(self._text).get_bounds()
-        w *= 0.001*self._fontsize
-        h *= 0.001*self._fontsize
-        ox, oy = self._compute_offsets()
-        l = x+ox
-        b = y+oy
-        if self._rotation=='vertical':
-            l -= h
-            w,h = h,w
-        return Bound2D(l, b, w, h)
-        
-    
-    def _set_font(self):
-        "Update the font object"
-        self._afm = _fontManager.findfont(
-            self._fontname,
-            self._fontweight,
-            self._fontangle)
-        self._reset = False
-
-
-
-
-
-
 FigureManager = FigureManagerPS
-AxisText = AxisTextPS
 Figure = FigurePS
 error_msg = error_msg_ps
 
@@ -510,11 +491,16 @@ class FontManager:
 _fontManager = FontManager()  # one module instance
         
 
-_psHeader = """\
-%!
-%% Created by matplotlib http://matplotlib.sourceforge.net
+_psProlog = """\
+%%!%s
+%%%% Created by matplotlib http://matplotlib.sourceforge.net
+%%%s
+%%%%EndComments
+/inch {72 mul} def
+%%%%EndProlog
+"""
 
-/inch {72 mul} def      % Convert inches->points (1/72 inch)
+_psDefs = """
 /gsr {gsave stroke grestore} def
 
 /l { newpath moveto lineto } def

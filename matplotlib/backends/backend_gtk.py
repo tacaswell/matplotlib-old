@@ -18,15 +18,18 @@ import pango
 import matplotlib
 from Numeric import array, Int16
 
-from matplotlib.cbook import iterable, is_string_like, flatten, enumerate, True, False
+from matplotlib.cbook import iterable, is_string_like, flatten, \
+     enumerate, True, False
 from matplotlib.transforms import Transform, Bound1D, Bound2D
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     AxisTextBase, FigureBase, FigureManagerBase, _process_text_args
+     FigureBase, FigureManagerBase
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import Artist, DPI
+from matplotlib.text import Text
 
 # enable ps save from gtk backend
-from backend_ps import FigurePS, GraphicsContextPS, RendererPS, AxisTextPS
+from matplotlib import switch_backends
+from backend_ps import FigurePS
 from copy import deepcopy
 
 # the true dots per inch on the screen; should be display dependent
@@ -57,14 +60,79 @@ class ColorManagerGTK:
         self._cached[tuple(rgb)] = color
         return color
 
+    def get_rgb(self, color):
+        """
+        RGB is a unit RGB tuple, return a gtk.gdk.Color
+        """
+
+        return [val/65535 for val in (color.red, color.green, color.blue)]
+
 colorManager = ColorManagerGTK()
 
 class RendererGTK(RendererBase):
-    def __init__(self, gdkDrawable, dpi):
+
+    fontweights = {'normal' : pango.WEIGHT_NORMAL,
+                   'bold' : pango.WEIGHT_BOLD,
+                   'heavy' : pango.WEIGHT_HEAVY,
+                   'light' : pango.WEIGHT_LIGHT,
+                   'normal' : pango.WEIGHT_NORMAL,
+                   'ultrabold' : pango.WEIGHT_ULTRABOLD,
+                   'ultralight' : pango.WEIGHT_ULTRALIGHT,
+                   }
+    fontangles = {
+        'italic': pango.STYLE_ITALIC,
+        'normal' : pango.STYLE_NORMAL,
+        'oblique' : pango.STYLE_OBLIQUE,
+        }
+
+
+    def __init__(self, gtkDA, gdkDrawable, dpi):
+        self.gtkDA = gtkDA
         self.gdkDrawable = gdkDrawable
         self.width, self.height = self.gdkDrawable.get_size()
         self.dpi = dpi
+        self.layoutd = {}  # a map from text prop tups to pango layouts
+
+    def compute_text_offsets(self, t):
+        """
+        Return the (x,y) offsets to adjust for the alignment
+        specifications
+        """
+
+        layout = self.get_pango_layout(t)
+
+        inkRect, logicalRect = layout.get_pixel_extents()
+        rect = inkRect
+        l, b, w, h = rect
+
+
+
+        rotation = t.get_rotation()
+        halign = t.get_horizontalalignment()
+        valign = t.get_verticalalignment()
         
+        if rotation=='vertical':
+            w, h = h, w
+            l,b = b, l
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = -b
+            
+            if valign=='center': offsety = -h/2-b
+            elif valign=='top': offsety = 0
+            else: offsety = -h
+        else:
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = h/2
+            elif valign=='top': offsety = 0
+            else: offsety = h
+
+        return (offsetx-l, offsety+b)
+
+    
     def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height
@@ -157,6 +225,141 @@ class RendererGTK(RendererBase):
         if needEdge:
             self.gdkDrawable.draw_rectangle(gc.gdkGC, False, x, y, w, h)
 
+    def _draw_rotated_text(self, x, y, t, layout, gc):
+        """
+        Draw the text rotated 90 degrees
+        """
+
+        gdrawable = self.gdkDrawable
+        ggc = gc.gdkGC
+
+
+        inkRect, logicalRect = layout.get_pixel_extents()
+        rect = logicalRect
+        w, h = int(rect[2]), int(rect[3])
+
+        # get the background image
+        ox, oy = self.compute_text_offsets(t)
+        y = self.height-y
+
+        xox = max(0,int(x+ox))
+        yoy = max(0,int(y+oy))
+
+        imgBack = gdrawable.get_image(xox, yoy, h, w)
+        if imgBack is None: return 0
+
+        pixmap = gtk.gdk.Pixmap(self.gtkDA.window, w, h)
+        
+
+        # rotate the background image to horizontal to fill the pixmap
+        # background
+        imageHoriz = gtk.gdk.Image(type=0,
+                                   visual=pixmap.get_visual(),
+                                   width=w, height=h)
+        imageHoriz.set_colormap(imgBack.get_colormap())
+        for i in range(w):
+            for j in range(h):
+                imageHoriz.put_pixel(i, j, imgBack.get_pixel(j,w-i-1) )
+                
+
+
+
+        pixmap.draw_image(ggc, imageHoriz, 0, 0, 0, 0, w, h)
+
+        pixmap.draw_layout(ggc, x=0, y=0, layout=layout)
+        imageIn = pixmap.get_image(x=0, y=0, width=w, height=h)
+        imageOut = gtk.gdk.Image(type=0,
+                                 visual=pixmap.get_visual(),
+                                 width=h, height=w)
+        imageOut.set_colormap(imageIn.get_colormap())
+        for i in range(w):
+            for j in range(h):
+                imageOut.put_pixel(j, i, imageIn.get_pixel(w-i-1,j) )
+
+
+        pixbuf = gtk.gdk.Pixbuf(colorspace=gtk.gdk.COLORSPACE_RGB,
+                                has_alpha=0, bits_per_sample=8,
+                                width=h, height=w)
+        pixbuf.get_from_image(src=imageOut, cmap=imageIn.get_colormap(),
+                              src_x=0, src_y=0, dest_x=0, dest_y=0,
+                              width=h, height=w)
+
+        pixbuf.render_to_drawable(gdrawable, ggc,
+                                  src_x=0, src_y=0,
+                                  dest_x=xox, dest_y=yoy,
+                                  width=h, height=w,
+                                  dither=0, x_dither=0, y_dither=0)
+        return True
+
+
+
+    def draw_text(self, gc, x, y, t):
+        if t.get_text()=='': return
+
+        layout = self.get_pango_layout(t)
+
+        ox, oy = self.compute_text_offsets(t)
+
+        if t.get_rotation()=='vertical':            
+            drawn = self._draw_rotated_text(x, y, t, layout, gc)
+        else:
+            xox = int(x+ox)
+            yoy = self.height - int(y+oy)
+
+            self.gdkDrawable.draw_layout(
+                gc.gdkGC, x=xox, y=yoy,
+                layout=layout)
+
+
+        
+    def get_pango_layout(self, t):
+        """
+        Return a pango layout instance for Text instance t.  cache to
+        layoutd
+        """
+        props = t.get_prop_tup()
+        layout = self.layoutd.get(props)
+        if layout is not None: return layout
+
+        font = pango.FontDescription(
+            '%s' % t.get_fontname())
+        font.set_weight(self.fontweights[t.get_fontweight()])
+        font.set_style(self.fontangles[t.get_fontangle()])
+        scale = t.dpi.get()/72.0
+        font.set_size(int(scale*t.get_fontsize()*1024))
+        context = self.gtkDA.create_pango_context()
+        layout  = self.gtkDA.create_pango_layout(t.get_text())
+        layout.set_font_description(font)    
+
+        self.layoutd[props] = layout
+        return layout
+
+
+    def get_text_extent(self, t):
+        'Return the text extent in display coords as a Bound2D instance'
+
+        layout = self.get_pango_layout(t)
+        
+        inkRect, logicalRect = layout.get_pixel_extents()
+        rect = inkRect
+        l,b,w,h = rect
+        x, y  = t.get_xy_display()
+        ox, oy = self.compute_text_offsets(t)
+        x = x+ox
+        y = y+oy
+
+        if t.get_rotation()=='vertical':
+            w, h = h, w
+            left = x
+            bottom = y
+            left = x+b
+        else:
+            left = x+l
+            bottom = y-h-b
+
+        return Bound2D(left, bottom, w, h)
+        
+
     def new_gc(self):
         return GraphicsContextGTK(self.gdkDrawable.new_gc(), self)
 
@@ -220,7 +423,7 @@ class GraphicsContextGTK(GraphicsContextBase):
     def set_linewidth(self, w):
         if w>0 and w<1: w = 1
         GraphicsContextBase.set_linewidth(self, w)
-        self.gdkGC.line_width = self._linewidth
+        self.gdkGC.line_width = int(self._linewidth)
 
     def set_linestyle(self, style):
         GraphicsContextBase.set_linestyle(self, style)
@@ -287,18 +490,12 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         self._printQued = []
 
         self.grey = ( 0.7, 0.7, 0.7)
-        self._drawingArea = None
         self._drawable = None
         self._doplot = True    # if False don't plot, just print
         self._pixmap = None
 
     def set_do_plot(self, b):
         self._doplot = b
-
-    def add_axis(self, a):
-        FigureBase.add_axis(self, a)
-        a.set_child_attr('_drawingArea', self._drawingArea)
-        a.set_renderer(self.drawable)
         
     def button_press_event(self, widget, event):
         pass
@@ -325,14 +522,8 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         scaleh = h/self._origHeight
 
         for a in self.axes:
-            a.wash_brushes()
             a.resize()
 
-        for t in self._text:
-            t.wash_brushes()
-
-        self._update_renderer(widget)
-            
         if self._isConfigured and self._isRealized and self._doplot:
             self.draw()
 
@@ -341,17 +532,18 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         
 
     def draw(self, drawable=None, *args, **kwargs):
-        if drawable is None: drawable=self.drawable
+
+        if drawable is None: drawable=self.renderer
         if drawable is None: return 
-        self.drawable = drawable
+        self.renderer = drawable
         if not self._isRealized: return 
 
         gc = drawable.new_gc()
 
         width, height = int(self.bbox.x.interval()), int(self.bbox.y.interval())
 
-        pixmap = RendererGTK(gtk.gdk.Pixmap(
-            self.drawable.gdkDrawable,
+        pixmap = RendererGTK(self, gtk.gdk.Pixmap(
+            self.renderer.gdkDrawable,
             width, height), self.dpi)
                              
         if self._inExpose:
@@ -375,14 +567,12 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
     def expose_event(self, widget, event):
         if self._isConfigured and self._isRealized:
             self._inExpose = True
-            for a in self.axes:
-                a.wash_brushes()
 
             if self._doplot:
                 if self._pixmap is not None:
                     r = event.area
                     # redraw from pixmap
-                    self.drawable.gdkDrawable.draw_drawable(
+                    self.renderer.gdkDrawable.draw_drawable(
                         self._gc.gdkGC, self._pixmap.gdkDrawable,
                         r.x, r.y, r.x, r.y, r.width, r.height)
                 else: self.draw()
@@ -402,12 +592,12 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         if not len(ext):
             filename = filename + '.png'
             ext = 'png'
-        
+
         if ext=='png': type = 'png'
         elif ext in ('jpg', 'jpeg'): type = 'jpeg'
-        elif ext == 'ps': pass
+        elif ext.find('ps')>=0: pass
         else:
-            error_msg_gtk('Can only save to formats PNG, JPEG, or PS')            
+            error_msg_gtk('Can only save to formats PNG, JPEG, PS or EPS')            
             return
 
         if not self._isRealized:
@@ -415,30 +605,15 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             return
 
 
-        if ext=='ps':
-            def get_ps_text(t):
-                pstext = AxisTextPS(self.dpi, self.bbox)
-                t.copy_properties(pstext)
-                return pstext
+        if ext.find('ps')>=0:
+            oldDPI = self.dpi.get()
 
-            def get_gtk_text(t):
-                gtktext = AxisTextGTK(self.dpi, self.bbox)
-                t.copy_properties(gtktext)
-                return gtktext
-
-            fig = FigurePS(self.figsize, 72)
-            for a in self.axes:
-                a.convert_text(get_ps_text)
-                fig.add_axis(a)
-
-            fig._text = [get_ps_text(t) for t in self._text]
+            self.dpi.set(72)
+            for a in self.axes: a.resize()
+            fig = switch_backends(self, FigurePS)
             fig.print_figure(filename, 72)
-
-            # now restore the text in self
-            for a in self.axes:
-                a.convert_text(get_gtk_text)
-                a.set_child_attr('_drawingArea', self._drawingArea)
-            
+            self.dpi.set(oldDPI)
+            for a in self.axes: a.resize()
             return
 
         origBounds = self.bbox.get_bounds()
@@ -453,22 +628,17 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
 
         for a in self.axes:
-            a.wash_brushes()
             a.resize()
 
-        for t in self._text:
-            t.wash_brushes()
-
-        gc = self.drawable.new_gc()
+        gc = self.renderer.new_gc()
         gc.set_foreground('w')
-        gdrawable = self.drawable.gdkDrawable
+        gdrawable = self.renderer.gdkDrawable
         ggc = gc.gdkGC
         
-        pixmap = RendererGTK(gtk.gdk.Pixmap(gdrawable, width, height), self.dpi)
+        pixmap = RendererGTK(self, gtk.gdk.Pixmap(gdrawable, width, height), self.dpi)
 
         pixmap.draw_rectangle(gc, True, 0, 0, width, height)
 
-        #self.configure_event(self._drawingArea, 'configure')
         for ax in self.axes: ax.draw(pixmap)
         for t in self._text: t.draw(pixmap)
              
@@ -480,7 +650,7 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         except gobject.GError, msg:
             self.bbox.set_bounds(*origBounds)
             self.dpi.set(origDPI)
-            self.configure_event(self._drawingArea, 'configure')
+            self.configure_event(self, 'configure')
             if self._doplot: self.draw()
             msg = raise_msg_to_str(msg)
             # note the error must be displayed here because trapping
@@ -493,22 +663,13 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             self.bbox.set_bounds(*origBounds)
             self.dpi.set(origDPI)
             if self._doplot:
-                self.configure_event(self._drawingArea, 'configure')
+                self.configure_event(self, 'configure')
                 self.draw()
 
     
     def _update_renderer(self, widget):
-        if self._drawingArea is not None: return 
-        self._drawingArea = widget
         colorManager.set_drawing_area(widget)
-        self.drawable = RendererGTK(widget.window, self.dpi)
-        for a in self.axes:
-            #a.set_renderer(self.drawable)
-            a.set_child_attr('_drawingArea', widget)
-
-        for t in self._text:
-            #t.set_renderer(self.drawable)
-            t.set_child_attr('_drawingArea', widget)
+        self.renderer = RendererGTK(self, widget.window, self.dpi)
 
     def realize(self, widget):
         if widget is None: return 
@@ -522,25 +683,6 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
     def is_realized(self):
         return self._isRealized
-
-    def text(self, x, y, s, *args, **kwargs):
-        """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
-        """
-
-        override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextGTK(
-            self.dpi, self.bbox,
-            x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
-        t.set_child_attr('_drawingArea', self._drawingArea)
-        self._text.append(t)
-        return t
-
-
 
 
 
@@ -563,239 +705,6 @@ def error_msg_gtk(msg, parent=None):
     dialog.destroy()
     return None
 
-
-class AxisTextGTK(AxisTextBase):
-    """
-    Handle storing and drawing of text in window or data coordinates
-    """
-    fontweights = {'normal' : pango.WEIGHT_NORMAL,
-                   'bold' : pango.WEIGHT_BOLD,
-                   'heavy' : pango.WEIGHT_HEAVY,
-                   'light' : pango.WEIGHT_LIGHT,
-                   'normal' : pango.WEIGHT_NORMAL,
-                   'ultrabold' : pango.WEIGHT_ULTRABOLD,
-                   'ultralight' : pango.WEIGHT_ULTRALIGHT,
-                   }
-    fontangles = {
-        'italic': pango.STYLE_ITALIC,
-        'normal' : pango.STYLE_NORMAL,
-        'oblique' : pango.STYLE_OBLIQUE,
-        }
-
-
-    def __init__(self,
-                 dpi,
-                 bbox,
-                 x=0, y=0, text='',
-                 color='k',
-                 verticalalignment='bottom',
-                 horizontalalignment='left',
-                 fontname='Sans',
-                 fontsize=10,
-                 fontweight='normal',
-                 fontangle='normal',
-                 rotation=None,
-                 transx=Transform(), 
-                 transy=Transform(),
-                 ):
-        AxisTextBase.__init__(self, dpi, bbox, x, y, text,
-                 color, verticalalignment, horizontalalignment,
-                 fontname, fontsize, fontweight, fontangle,
-                 rotation, transx, transy,
-                              )
-        self._drawingArea = None # will be set by set_child_attr in figure
-
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        if self._drawable and self._drawingArea is None: return 0,0
-        try: self._layout
-        except AttributeError: self._set_font()
-
-        inkRect, logicalRect = self._layout.get_pixel_extents()
-        rect = inkRect
-        l, b, w, h = rect
-
-        
-        if self._rotation=='vertical':
-            w, h = h, w
-            l,b = b, l
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = -b
-            
-            if self._verticalalignment=='center': offsety = -h/2-b
-            elif self._verticalalignment=='top': offsety = 0
-            else: offsety = -h
-        else:
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = self._height/2
-            elif self._verticalalignment=='top': offsety = 0
-            else: offsety = self._height
-
-        return (offsetx-l, offsety+b)
-
-
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text to the drawable (or defaul drawable is drawable is None
-        """
-
-        if (drawable is None and self._drawable is None): return 
-        if drawable is not None: self._drawable = drawable
-        
-        if self._drawingArea is None:
-            raise RuntimeError(
-                'You must first set the _drawingArea for %s' % self.get_text())
-
-        if self._text=='': return
-
-        if self._reset or self.dpi.get() != self._lastDPI:
-            self._set_font()
-
-        x, y  = self._get_xy_display()
-        ox, oy = self._compute_offsets()
-
-        gc = drawable.new_gc()
-        if self._clipOn:
-            gc.set_clip_rectangle(self.bbox.get_bounds())
-        gc.set_foreground(self._color)
-
-        try: self._layout
-        except AttributeError: self._set_font()
-
-        if self._rotation=='vertical':            
-            drawn = self.draw_rotated(drawable, gc)
-            if not drawn: return 
-        else:
-            xox = int(x+ox)
-            yoy = drawable.height - int(y+oy)
-
-            drawable.gdkDrawable.draw_layout(
-                gc.gdkGC, x=xox, y=yoy,
-                layout=self._layout)
-
-        self._reset = 0
-
-    def draw_rotated(self, drawable, gc):
-        """
-        Draw the text rotated 90 degrees
-        """
-
-        gdrawable = drawable.gdkDrawable
-        ggc = gc.gdkGC
-        
-        inkRect, logicalRect = self._layout.get_pixel_extents()
-        #rect = inkRect
-        rect = logicalRect
-        w, h = int(rect[2]), int(rect[3])
-
-        # get the background image
-        x, y  = self._get_xy_display()
-        ox, oy = self._compute_offsets()
-        y = drawable.height-y
-
-        xox = max(0,int(x+ox))
-        yoy = max(0,int(y+oy))
-
-        imgBack = gdrawable.get_image(xox, yoy, h, w)
-        if imgBack is None: return 0
-
-        pixmap = gtk.gdk.Pixmap(self._drawingArea.window, w, h)
-        
-
-        # rotate the background image to horizontal to fill the pixmap
-        # background
-        imageHoriz = gtk.gdk.Image(type=0,
-                                   visual=pixmap.get_visual(),
-                                   width=w, height=h)
-        imageHoriz.set_colormap(imgBack.get_colormap())
-        for i in range(w):
-            for j in range(h):
-                imageHoriz.put_pixel(i, j, imgBack.get_pixel(j,w-i-1) )
-                
-
-
-
-        pixmap.draw_image(ggc, imageHoriz, 0, 0, 0, 0, w, h)
-
-        pixmap.draw_layout(ggc, x=0, y=0, layout=self._layout)
-        imageIn = pixmap.get_image(x=0, y=0, width=w, height=h)
-        imageOut = gtk.gdk.Image(type=0,
-                                 visual=pixmap.get_visual(),
-                                 width=h, height=w)
-        imageOut.set_colormap(imageIn.get_colormap())
-        for i in range(w):
-            for j in range(h):
-                imageOut.put_pixel(j, i, imageIn.get_pixel(w-i-1,j) )
-
-
-        pixbuf = gtk.gdk.Pixbuf(colorspace=gtk.gdk.COLORSPACE_RGB,
-                                has_alpha=0, bits_per_sample=8,
-                                width=h, height=w)
-        pixbuf.get_from_image(src=imageOut, cmap=imageIn.get_colormap(),
-                              src_x=0, src_y=0, dest_x=0, dest_y=0,
-                              width=h, height=w)
-
-        pixbuf.render_to_drawable(gdrawable, ggc,
-                                  src_x=0, src_y=0,
-                                  dest_x=xox, dest_y=yoy,
-                                  width=h, height=w,
-                                  dither=0, x_dither=0, y_dither=0)
-        return 1
-
-
-
-    
-    def get_window_extent(self):
-        if self._reset or self.dpi.get() != self._lastDPI:
-            self._set_font()
-        
-        inkRect, logicalRect = self._layout.get_pixel_extents()
-        rect = inkRect
-        l,b,w,h = rect
-        x, y  = self._get_xy_display()
-        ox, oy = self._compute_offsets()
-        x = x+ox
-        y = y+oy
-        if self._rotation=='vertical':
-            w, h = h, w
-            left = x
-            bottom = y
-            left = x+b
-        else:
-            left = x+l
-            bottom = y-h-b
-
-        return Bound2D(left, bottom, w, h)
-        
-        
-    def _set_font(self):
-        "Update the pango layout"
-        if self._drawingArea is None: return
-        self._font = pango.FontDescription(
-            '%s' % self._fontname)
-        self._font.set_weight(self.fontweights[self._fontweight])
-        self._font.set_style(self.fontangles[self._fontangle])
-        scale = self.dpi.get()/72.0
-        self._font.set_size(int(scale*self._fontsize*1024))
-        self._context = self._drawingArea.create_pango_context()
-        self._layout  = self._drawingArea.create_pango_layout(self._text)
-        self._layout.set_font_description(self._font)    
-
-        inkRect, logicalRect = self._layout.get_pixel_extents()
-        rect = inkRect
-        self._width = int(rect[2])
-        self._height = int(rect[3])
-
-        self._reset = False
-
-        return 1
 
 
 def draw_if_interactive():
@@ -1115,11 +1024,9 @@ class NavigationToolbar(gtk.Toolbar):
     def set_active(self, ind):
         self._ind = ind
         self._active = [ self._axes[i] for i in self._ind ]
-        #for a in self._axes:
-        #    a.wash_brushes()
-        #self.figure.draw()
         
     def panx(self, button, arg):
+
         try: arg.direction
         except AttributeError: direction = arg
         else:
@@ -1216,6 +1123,5 @@ class NavigationToolbar(gtk.Toolbar):
         self.set_active(range(len(self._axes)))
 
 FigureManager = FigureManagerBase
-AxisText = AxisTextGTK
 Figure = FigureGTK
 error_msg = error_msg_gtk

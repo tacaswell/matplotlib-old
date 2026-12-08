@@ -1,5 +1,6 @@
 from __future__ import division
 import sys
+
 from cbook import True, False
 from transforms import RWRef
 
@@ -26,6 +27,9 @@ class Artist:
         self.bbox = bbox
         self._clipOn = True
 
+    def get_clip_on(self):
+        'Return whether artist uses clipping'
+        return self._clipOn
 
     def set_clip_on(self, b):
         'Set whether artist is clipped to bbox'        
@@ -51,7 +55,7 @@ class Artist:
         'Return all artists contained in self'
         return []
 
-    def get_window_extent(self):
+    def get_window_extent(self, renderer=None):
         'Return the window extent of the Artist as a Bound2D instance'
         raise NotImplementedError('Derived must override')
 
@@ -73,12 +77,6 @@ class Artist:
         'Derived classes drawing method'
         raise NotImplementedError, 'Derived must override'
 
-    def set_renderer(self, renderer):
-        'Set the renderer'
-        self._drawable = renderer
-        for a in self.get_child_artists():
-            a.set_renderer(renderer)
-
     def set_lod(self, on):
         """
         Set Level of Detail on or off.  If on, the artists may examine
@@ -88,10 +86,5 @@ class Artist:
         self._lod = on
 
         
-    def wash_brushes(self):
-        'Erase any state vars that would impair a draw to a clean palette'
-
-        for artist in self.get_child_artists():
-            artist.wash_brushes()
 
 

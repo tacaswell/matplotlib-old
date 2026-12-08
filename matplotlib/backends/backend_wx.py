@@ -11,7 +11,7 @@ from __future__ import division
  Derived from original copyright work by John Hunter
  (jdhunter@ace.bsd.uchicago.edu)
 
- Copyright (C) Jeremy O'Donoghue & John Hunter, 2003
+ Copyright (C) Jeremy O'Donoghue & John Hunter, 2003-4
  
  License: This work is licensed under the PSF. A copy should be included
  with this source code, and is also available at
@@ -21,6 +21,9 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.23  2004/01/26 20:10:55  jdh2358
+# added EPS save
+#
 # Revision 1.20  2003/12/30 20:29:07  jdh2358
 # changed interactive interface
 #
@@ -146,17 +149,19 @@ Examples which work on this release:
        but wxPython equivalent should be written.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.20 2003/12/30 20:29:07 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.23 2004/01/26 20:10:55 jdh2358 Exp $'
 
-import sys, os, os.path, math
+import sys, os, os.path, math, StringIO
 
 # Debugging settings here...
 # Debug level set here. If the debug level is less than 5, information
 # messages (progressively more info for lower value) are printed. In addition,
 # traceback is performed, and pdb activated, for all uncaught exceptions in
 # this case
-_DEBUG = 5
+_DEBUG = 1
 _DEBUG_lvls = {1 : 'Low ', 2 : 'Med ', 3 : 'High', 4 : 'Error' }
+
+
 
 def DEBUG_MSG(string, lvl=3, o=None):
     if lvl >= _DEBUG:
@@ -187,12 +192,16 @@ except:
 
 import matplotlib
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, AxisTextBase, FigureManagerBase, _process_text_args, \
-	 error_msg, arg_to_rgb
+     FigureBase, FigureManagerBase, error_msg, arg_to_rgb
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import Artist
+from matplotlib.text import _process_text_args, Text
 from matplotlib.transforms import Transform, Bound1D, Bound2D
 from matplotlib import get_data_path
+
+# enable ps save from WX backend
+from matplotlib import switch_backends
+from backend_ps import FigurePS
 
 wxapp = wxPySimpleApp()
 wxapp.SetExitOnFrameDelete(False)
@@ -224,23 +233,85 @@ class RendererWx(RendererBase):
     """
     The renderer handles all the drawing primitives using a graphics
     context instance that controls the colors/styles. It acts as the
-    'drawable' instance used by many classes in the hierarchy.
+    'renderer' instance used by many classes in the hierarchy.
     """
     #In wxPython, drawing is performed on a wxDC instance, which will
     #generally be mapped to the client aread of the window displaying
     #the plot. Under wxPython, the wxDC instance has a wxPen which
     #describes the colour and weight of any lines drawn, and a wxBrush
     #which describes the fill colour of any closed polygon.
+
+    fontweights = {'normal'     : wxNORMAL,
+                   'bold'       : wxBOLD,
+                   'heavy'      : wxBOLD,
+                   'light'      : wxLIGHT,
+                   'ultrabold'  : wxBOLD,
+                   'ultralight' : wxLIGHT }
+                   
+    fontangles = { 'italic'  : wxITALIC,
+                   'normal'  : wxNORMAL,
+                   'oblique' : wxSLANT }
+                   
+    # wxPython allows for portable font styles, choosing them appropriately
+    # for the target platform. Map some standard font names to the portable
+    # styles
+    # QUESTION: Is it be wise to agree standard fontnames across all backends?
+    fontnames = { 'Sans'       : wxSWISS,
+                  'Roman'      : wxROMAN,
+                  'Script'     : wxSCRIPT,
+                  'Decorative' : wxDECORATIVE,
+                  'Modern'     : wxMODERN,
+                  'Courier'    : wxMODERN,
+                  'courier'    : wxMODERN }
+
     
     def __init__(self, bitmap):
         """
         Initialise a wxWindows renderer instance.
         """
+
         DEBUG_MSG("__init__()", 1, self)
         self.width  = bitmap.GetWidth()
         self.height = bitmap.GetHeight()
         self.bitmap = bitmap
+        self.fontd = {}
         #self.gc = None
+
+    def compute_text_offsets(self, t, gc=None):
+        """
+        Return the (x,y) offsets to adjust for the alignment
+        specifications.
+        """
+
+        DEBUG_MSG("_compute_offsets()", 1, self)
+        # Identical to GTK version
+
+        halign = t.get_horizontalalignment()
+        valign = t.get_verticalalignment()
+        font = self.get_wx_font(t)
+
+        if gc is None: gc = self.new_gc()
+        w, h = gc.GetTextExtent(t.get_text())
+
+        if t.get_rotation()=='vertical':
+            w, h = h, w
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = -h/2
+            elif valign=='top': offsety = 0
+            else: offsety = -h
+        else:
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = h/2
+            elif valign=='top': offsety = 0
+            else: offsety = h
+
+        return (offsetx, offsety)
     
     def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
@@ -250,9 +321,9 @@ class RendererWx(RendererBase):
         it is not filled.
         """
         assert gc.Ok(), "wxMemoryDC not OK to use"
-		# wxPython requires upper left corner of bounding rectange for ellipse
-		# Theoretically you don't need the int() below, but it seems to make 
-		# rounding of arc centre point more accurate in screen co-ordinates
+        # wxPython requires upper left corner of bounding rectange for ellipse
+        # Theoretically you don't need the int() below, but it seems to make 
+        # rounding of arc centre point more accurate in screen co-ordinates
         ulX = x - int(width/2)
         ulY = self.height - int(y + (height/2))
         if faceColor is not None:
@@ -319,26 +390,34 @@ class RendererWx(RendererBase):
         """
         assert gc.Ok(), "wxMemoryDC not OK to use"
         gc.DrawPoint(int(x), self.height - int(y))
-        
-    # Note that these text operations, unlike the drawing operations,
-    # have already been translated to wxPython co-ordinates before calling
-    # in the AxisTextWx class - and in other backends AxisText does not
-    # perform calls via RendererXX - I believe that in the long term the
-    # renderer is the 'logical' place to perform text operations, but for now
-    # this is a reasonable solution for wxWindows.
-    def draw_text(self, gc, t, x, y):
+
+
+    def draw_text(self, gc, x, y, t):
         """
-        Draw text at x, y using attributes from gc
+        Render the matplotlib.text.Text instance
+        None)
         """
+
+        DEBUG_MSG("draw_text()", 1, self)
+        if t.get_text()=='': return
+
+        font = self.get_wx_font(t)
+        gc.SetFont(font)
         assert gc.Ok(), "wxMemoryDC not OK to use"
-        gc.DrawText(t, int(x), self.height - int(y))
-        
-    def draw_rotated_text(self, gc, t, x, y, a=90):
-        """
-        Draw text at (x,y), rotated by a degrees, using attributes from gc
-        """
-        assert gc.Ok(), "wxMemoryDC not OK to use"
-        gc.DrawRotatedText(t, int(x), self.height - int(y), a)
+
+        ox, oy = self.compute_text_offsets(t, gc)
+        xox = int(x+ox)
+        yoy = int(y+oy)
+
+        if y+oy<0:
+            print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % t.get_text()
+        if x+ox<0:
+            print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % t.get_text()        
+
+        if t.get_rotation() == 'vertical':
+            gc.DrawRotatedText(t.get_text(), xox, self.height-yoy, 90)
+        else:
+            gc.DrawText(t.get_text(), xox, self.height-yoy)
 
     def new_gc(self):
         """
@@ -353,15 +432,69 @@ class RendererWx(RendererBase):
         """
         Fetch the locally cached gc.
         """
-        # This is a dirty hack to allow anything with access to a drawable to
+        # This is a dirty hack to allow anything with access to a renderer to
         # access the current graphics context
         assert self.gc != None, "gc must be defined"
         return self.gc
-        #if self.gc == None:
-        #    return self.new_gc()
-        #else:
-        #    return self.gc
             
+    def get_text_extent(self, t, gc=None):
+        """
+        Return the ink extent of the text as Bound2D instance
+        """
+
+        DEBUG_MSG("get_text_extent(t)", 1, self)
+        x, y = t.get_xy_display()
+        font = self.get_wx_font(t)
+        if gc is None: gc = self.new_gc()
+        w, h = gc.GetTextExtent(t.get_text())
+
+
+        ox, oy = self.compute_text_offsets(t, gc)
+        l, b = x + ox, y + oy - h
+        if t.get_rotation() == 'vertical':
+            b = b + h
+            w, h = h, w
+        return Bound2D(l,b,w,h)
+
+    def get_wx_font(self, t):
+        """
+        Return a wx font.  Cache instances in a font dictionary for
+        efficiency
+        """
+        DEBUG_MSG("get_wx_font()", 1, self)
+
+        props = t.get_prop_tup()
+        font = self.fontd.get(props)
+        if font is not None: return font
+
+
+        # Allow use of platform independent and dependent font names
+        try:
+            wxFontname = self.fontnames[t.get_fontname()]
+            wxFacename = '' # Empty => wxPython chooses based on wx_fontname
+        except KeyError:
+            wxFontname = wxSWISS
+            wxFacename = t.get_fontname()
+
+        # Font colour is determined by the active wxPen
+        # TODO: It may be wise to cache font information
+        scale = int(math.ceil(t.dpi.get() / SCREENDPI))
+        DEBUG_MSG('get_wx_font(): font:%s size:%d text:%s' %
+                  (t.get_fontname(), t.get_fontsize()*scale, t.get_text()),
+                  1, self) 
+        font = wxFont(t.get_fontsize() * scale,             # Size
+                      wxFontname,                           # 'Generic' name
+                      self.fontangles[t.get_fontangle()],   # Angle
+                      self.fontweights[t.get_fontweight()], # Weight
+                      False,                                # Underline
+                      wxFacename)                           # Platform font name
+                            
+
+        # cache the font and gc and return it
+        self.fontd[props] = font
+
+        return font
+    
     def _colour_to_rgb(self, colour):
         """Takes a colour value and returns a tuple (r,g,b) suitable
         for instantiating a wxColour."""
@@ -397,7 +530,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
                'dotted':    wxDOT }
     _lastWxDC = None
     
-    def __init__(self, bitmap, drawable):
+    def __init__(self, bitmap, renderer):
         GraphicsContextBase.__init__(self)
         wxMemoryDC.__init__(self)
         #assert self.Ok(), "wxMemoryDC not OK to use"
@@ -411,7 +544,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         self.SelectObject(bitmap)
         self.SetPen(wxPen('BLACK', 1, wxSOLID))
         self._style = wxSOLID
-        self.drawable = drawable    
+        self.renderer = renderer    
         GraphicsContextWx._lastWxDC = self
         
     def set_clip_rectangle(self, rect):
@@ -420,7 +553,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         """
         DEBUG_MSG("set_clip_rectangle()", 1, self)
         l,b,w,h = rect
-        self.SetClippingRegion(int(l), self.drawable.height - int(b+h),
+        self.SetClippingRegion(int(l), self.renderer.height - int(b+h),
                                int(w), int(h))
 
     def set_foreground(self, fg):
@@ -429,10 +562,10 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
         """
-		# Implementation note: wxPython has a separate concept of pen and
-		# brush - the brush fills any outline trace left by the pen.
-		# Here we set both to the same colour - if a figure is not to be 
-		# filled, the renderer will set the brush to be transparent
+        # Implementation note: wxPython has a separate concept of pen and
+        # brush - the brush fills any outline trace left by the pen.
+        # Here we set both to the same colour - if a figure is not to be 
+        # filled, the renderer will set the brush to be transparent
         # Same goes for text foreground...
         DEBUG_MSG("set_foreground()", 1, self)
         GraphicsContextBase.set_foreground(self, fg)
@@ -442,7 +575,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         brush = wxBrush(self.get_wxcolour(), wxSOLID)
         self.SetBrush(brush)
         self.SetTextForeground(self.get_wxcolour())
-        
+
     def set_graylevel(self, frac):
         """
         Set the foreground color.  fg can be a matlab format string, a
@@ -559,7 +692,7 @@ class FigureWx(FigureBase, wxPanel):
         self._isConfigured = False
         self._printQueued = []
         self._gray = (0.7, 0.7, 0.7)
-        self.drawable = None
+        self.renderer = None
 		
         # Event handlers
         EVT_SIZE(self, self._onSize)
@@ -577,29 +710,27 @@ class FigureWx(FigureBase, wxPanel):
         FigureBase.add_axis(self, a)
         DEBUG_MSG("add_axis()", 1, self)
         #a.set_fig_bgcolor(self._gray)
-        a.set_renderer(self.drawable)
                
-    def draw(self,drawable=None, *args, **kwargs):
+    def draw(self,renderer=None, *args, **kwargs):
         """
-        Render the figure using RendererWx instance drawable, or using a
-        previously defined drawable if none is specified.
+        Render the figure using RendererWx instance renderer, or using a
+        previously defined renderer if none is specified.
         """
         DEBUG_MSG("draw()", 1, self)
-        if drawable is None: drawable = self.drawable
-        assert drawable != None, "Drawable must be defined"
+        if renderer is None: renderer = self.renderer
+        assert renderer != None, "Renderer must be defined"
         assert self._isRealized, "Figure instance must be realized before draw()"
-        self.drawable = drawable
+        self.renderer = renderer
 
         # draw the figure bounding box, perhaps none for white figure
-        self._figurePatch.draw(drawable)
+        self._figurePatch.draw(renderer)
         # render the axes
         for a in self.axes:
-            a.wash_brushes()
             a.resize()
-            a.draw(drawable)
+            a.draw(renderer)
         # render the figure text
         for t in self._text:
-            t.draw(drawable)
+            t.draw(renderer)
             
     def gui_repaint(self):
         """
@@ -615,14 +746,29 @@ class FigureWx(FigureBase, wxPanel):
         
     def print_figure(self, filename, dpi=150):
         """
-        Render the figure to hardcopy using self.drawable as the
+        Render the figure to hardcopy using self.renderer as the
         renderer if necessary
         """
         DEBUG_MSG("print_figure()", 1, self)
 		# Save state information, and set save DPI
+
+
+
+        root, ext = os.path.splitext(filename)
+        if ext.find('ps')>=0:
+            oldDPI = self.dpi.get()
+
+            self.dpi.set(72)
+            for a in self.axes: a.resize()
+            fig = switch_backends(self, FigurePS)
+            fig.print_figure(filename, 72)
+            self.dpi.set(oldDPI)
+            for a in self.axes: a.resize()
+            return
+
         origBounds   = self.bbox.get_bounds()
         origDPI      = self.dpi.get()
-        origDrawable = self.drawable
+        origRenderer = self.renderer
         origBitmap   = self.bitmap
 		
         dpi = 72.0/SCREENDPI*dpi
@@ -637,23 +783,15 @@ class FigureWx(FigureBase, wxPanel):
         # Following performs the same function as realize(), but without
         # setting GUI attributes - so GUI draw() will render correctly
         self.bitmap = wxEmptyBitmap(width, height)
-        self.drawable = RendererWx(self.bitmap)
-        for a in self.axes:
-            a.set_renderer(self.drawable)
-        for t in self._text:
-            t.set_renderer(self.drawable)
+        self.renderer = RendererWx(self.bitmap)
 
-        gc = self.drawable.new_gc()
+        gc = self.renderer.new_gc()
         for a in self.axes:
-            a.wash_brushes()
             a.resize()
 
-        for t in self._text:
-            t.wash_brushes()
-            #t.resize()
         
         # A nice pretty box around the pixmap
-        self.drawable.draw_rectangle(gc, 'w', 0, 0, width, height)
+        self.renderer.draw_rectangle(gc, 'w', 0, 0, width, height)
         for a in self.axes:
             a.draw()
         # render the figure text
@@ -681,8 +819,8 @@ class FigureWx(FigureBase, wxPanel):
             self.dpi.set(origDPI)
         # Restore everything to normal
         self.bitmap = origBitmap
-        self.drawable = origDrawable
-        if self.drawable != None:
+        self.renderer = origRenderer
+        if self.renderer != None:
             self.draw()
             self.Refresh()
             
@@ -703,30 +841,13 @@ class FigureWx(FigureBase, wxPanel):
         #self.printQued = []
         self._isRealized = True
             
-    def text(self, x, y, s, *args, **kwargs):
-        """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text command for the meaning of the other arguments
-        """
-        DEBUG_MSG("text()", 1, self)
-        override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextWx( self.dpi, self.bbox, x=x, y=y, text=s,
-		                transx = Transform(Bound1D(0,1), self.bbox.x),
-						transy = Transform(Bound1D(0,1), self.bbox.y),
-						**override)
-        self._text.append(t)
-        return t
 
     def _update_renderer(self):
         """
         Set a new wxRenderer instance for Axes and Text in this figure.
         """
         DEBUG_MSG("update_renderer()", 1, self)
-        self.drawable = RendererWx(self.bitmap)
-        for a in self.axes:
-            a.set_renderer(self.drawable)
-        for t in self._text:
-            t.set_renderer(self.drawable)
+        self.renderer = RendererWx(self.bitmap)
 
     def _onPaint(self, evt):
         """
@@ -742,7 +863,7 @@ class FigureWx(FigureBase, wxPanel):
         w = int(math.ceil(self.bbox.x.interval()))
         h = int(math.ceil(self.bbox.y.interval()))
 
-        memDC = self.drawable.new_gc()
+        memDC = self.renderer.new_gc()
         drawDC=wxPaintDC(self)
         
         drawDC.BeginDrawing()
@@ -777,7 +898,6 @@ class FigureWx(FigureBase, wxPanel):
         scalew = int(math.ceil(self._width / self._orig_width))
         scaleh = int(math.ceil(self._height / self._orig_height))
         for a in self.axes:
-            a.wash_brushes()
             a.resize()
         for t in self._text:
             t.resize()
@@ -807,165 +927,8 @@ class FigureWx(FigureBase, wxPanel):
         # TODO: implement mouse wheel handler
         pass
 
-class AxisTextWx(AxisTextBase):
-    """
-    Handle storing and drawing of text in window or data co-ordinates.
-    """
-    # wxPython only supports three standard font weights - I have mapped them
-    # onto the same weights as used in the GTK back-end
-    fontweights = {'normal'     : wxNORMAL,
-                   'bold'       : wxBOLD,
-                   'heavy'      : wxBOLD,
-                   'light'      : wxLIGHT,
-                   'ultrabold'  : wxBOLD,
-                   'ultralight' : wxLIGHT }
-                   
-    fontangles = { 'italic'  : wxITALIC,
-                   'normal'  : wxNORMAL,
-                   'oblique' : wxSLANT }
-                   
-    # wxPython allows for portable font styles, choosing them appropriately
-    # for the target platform. Map some standard font names to the portable
-    # styles
-    # QUESTION: Is it be wise to agree standard fontnames across all backends?
-    fontnames = { 'Sans'       : wxSWISS,
-                  'Roman'      : wxROMAN,
-                  'Script'     : wxSCRIPT,
-                  'Decorative' : wxDECORATIVE,
-                  'Modern'     : wxMODERN,
-                  'Courier'    : wxMODERN,
-                  'courier'    : wxMODERN }
-                   
-    def __init__(self, *args, **kwargs):
-        # Ensure that default font argument is present. Otherwise, for some
-        # reason, the font defaults to 'Times'
-        try:
-            fontname = kwargs['fontname']
-            #print >>sys.stderr, "font: %s" % fontname
-        except KeyError:
-            kwargs['fontname'] = 'Sans'
-        AxisTextBase.__init__(self, *args, **kwargs)
-        DEBUG_MSG("__init__()", 1, self)
+
     
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment specifications.
-        """
-        DEBUG_MSG("_compute_offsets()", 1, self)
-        # Identical to GTK version
-        #self._set_font()
-        
-        if self._rotation=='vertical':
-            w, h = self._height, self._width
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = -h/2
-            elif self._verticalalignment=='top': offsety = 0
-            else: offsety = -h
-        else:
-            h, w = self._height, self._width
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = h/2
-            elif self._verticalalignment=='top': offsety = 0
-            else: offsety = h
-
-        return (offsetx, offsety)
-    
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text to the drawable (or the default if drawable is None)
-        """
-        DEBUG_MSG("_draw()", 1, self)
-            
-        if drawable != None:
-            self._drawable = drawable
-
-        assert self._drawable != None, "Must define a drawable"
-        if self._text=='':
-            return
-            
-        gc = drawable.new_gc()
-        self._set_font()
-
-        x = self.transx.positions(self._x)
-        y = self.transy.positions(self._y)
-        ox, oy = self._compute_offsets()
-        xox = int(x+ox)
-        yoy = int(y+oy)
-
-        if self._clipOn:
-            gc.set_clip_rectangle(self.bbox.get_bounds())
-        gc.set_foreground(self._color)
-        self._reset = 0
-
-        if y+oy<0:
-            print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % self._text
-        if x+ox<0:
-            print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % self._text
-        
-        if self._rotation == 'vertical':
-            drawable.draw_rotated_text(gc, self._text, xox, yoy)            
-        else:            
-            drawable.draw_text(gc, self._text, xox, yoy)
-         
-    def get_window_extent(self):
-        """
-        Return the ink extent of the text as (left, bottom, width, height)
-        """
-        DEBUG_MSG("get_data_extent()", 1, self)
-        
-        if self._reset or self.dpi.get() != self._lastDPI:
-            self._set_font()
-        
-        x = self.transx.positions(self._x)
-        y = self.transy.positions(self._y)
-        w = self._width
-        h = self._height
-        ox, oy = self._compute_offsets()
-        l, b = x + ox, y + oy - h
-        if self._rotation == 'vertical':
-            b = b + h
-            w, h = h, w
-        return Bound2D(l,b,w,h)
-    
-    def _set_font(self):
-        """
-        Update any font information; this function will be called if
-        font state (eg, fontsize, fontweight) has been changed
-        """
-        DEBUG_MSG("_set_font()", 1, self)
-        assert self._drawable != None, "Cannot _set_font() without a drawable"
-        gc = self._drawable.get_gc()
-        self._reset = False
-        
-        # Allow use of platform independent and dependent font names
-        try:
-            wxFontname = self.fontnames[self._fontname]
-            wxFacename = '' # Empty => wxPython chooses based on wx_fontname
-        except KeyError:
-            wxFontname = wxSWISS
-            wxFacename = self._fontname
-            
-        # Font colour is determined by the active wxPen
-        # TODO: It may be wise to cache font information
-        scale = int(math.ceil(self.dpi.get() / SCREENDPI))
-        DEBUG_MSG('_set_font(): font:%s size:%d text:%s' % (self._fontname, self._fontsize*scale, self._text), 1, self) 
-        self._font = wxFont(self._fontsize * scale,             # Size
-                            wxFontname,                         # 'Generic' name
-                            self.fontangles[self._fontangle],   # Angle
-                            self.fontweights[self._fontweight], # Weight
-                            False,                              # Underline
-                            wxFacename)                         # Platform font name
-                            
-        # Now work out the size of our text on the device context
-
-        gc.SetFont(self._font)
-        self._width, self._height = gc.GetTextExtent(self._text)
 
 ########################################################################
 #    
@@ -1427,8 +1390,6 @@ class NavigationToolbarWx(wxToolBar):
         self.button_fn(direction)
         
     def _onRedraw(self, evt):
-        for a in self.figure.axes:
-            a.wash_brushes()
         self.figure.draw()
 
     def _onSave(self, evt):
@@ -1477,7 +1438,6 @@ class StatusBarWx(wxStatusBar):
 # 
 ########################################################################
 
-AxisText = AxisTextWx
 Figure = FigureWx
 Toolbar = NavigationToolbarWx
 FigureManager = FigureManagerWx

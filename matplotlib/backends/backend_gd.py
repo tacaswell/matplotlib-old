@@ -11,7 +11,7 @@ except ImportError:
 
 from matplotlib.backend_bases import RendererBase, \
      GraphicsContextBase, FigureBase, FigureManagerBase,\
-     AxisTextBase, _process_text_args, error_msg, arg_to_rgb
+     error_msg, arg_to_rgb
 
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.transforms import Bound1D, Bound2D, Transform
@@ -40,6 +40,61 @@ class RendererGD(RendererBase):
 
         self.width, self.height = im.size()
         self.dpi = dpi
+
+
+        
+    def compute_text_offsets(self, t):
+        """
+        Return the (x,y) offsets to adjust for the alignment
+        specifications
+        """
+
+        fontname = t.get_fontname()
+        fontweight = t.get_fontweight()
+        fontangle = t.get_fontangle()
+        text = t.get_text()
+        size = t.get_fontsize()
+        font = fontManager.findfont(fontname, fontweight, fontangle)
+
+        scale = t.dpi.get()/72.0
+        try:
+            llx, lly, lrx, lry, urx, ury, ulx, uly = \
+                 self.im.get_bounding_rect(
+                font, scale*size, 0.0, (0,0), text)
+        except ValueError:
+            error_msg('Could not load font %s.  Try setting GDFONTPATH to include this font' % fontname)
+            
+        w = lrx - llx
+        h = lly - uly
+
+        #print self._text, llx, lrx, lry, ury
+
+        halign = t.get_horizontalalignment()
+        valign = t.get_verticalalignment()
+
+        if t.get_rotation()=='vertical':
+            w, h = h, w
+            if halign=='center': offsetx = w/2
+            elif halign=='right': offsetx = 0
+            else: offsetx = w
+
+            if valign=='center': offsety = -h/2
+            elif valign=='top': offsety = -h
+            else: offsety = 0
+        else:
+            if halign=='center': offsetx = -w/2
+            elif halign=='right': offsetx = -w
+            else: offsetx = 0
+
+            if valign=='center': offsety = -h/2
+            elif valign=='top': offsety = -h
+            else: offsety = 0
+
+        return (offsetx, offsety)
+
+
+
+
     def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
@@ -75,6 +130,18 @@ class RendererGD(RendererBase):
         points = [ (int(thisx),self.height-int(thisy))
                    for thisx,thisy in zip(x,y)]
         self.im.lines(points, gd.gdStyled)
+
+
+
+
+    def draw_point(self, gc, x, y):
+        """
+        Draw a single point at x,y
+        """
+        self.im.setPixel((int(x),self.height-int(y)),
+                         self.get_gd_color( gc.get_rgb() ))
+
+
 
     
     def draw_polygon(self, gc, faceColor, points):
@@ -114,28 +181,35 @@ class RendererGD(RendererBase):
         if color != faceColor:
             self.im.rectangle(ur, lb, color)
 
-
-
-    def draw_point(self, gc, x, y):
+    def draw_text(self, gc, x, y, t):
         """
-        Draw a single point at x,y
+        Render the text using the RendererGD instance
         """
-        self.im.setPixel((int(x),self.height-int(y)),
-                         self.get_gd_color( gc.get_rgb() ))
+        fontname = t.get_fontname()
+        fontweight = t.get_fontweight()
+        fontangle = t.get_fontangle()
+        text = t.get_text()
+        size = t.get_fontsize()
+        font = fontManager.findfont(fontname, fontweight, fontangle)
 
+        ox, oy = self.compute_text_offsets(t)
+        x = int(x+ox)
+        y = int(y+oy)
+        y = self.height - y
 
+        color = self.get_gd_color( gc.get_rgb() )
+
+        if t.get_rotation()=='vertical': angle=math.pi/2.0
+        else: angle = 0
+
+        scale = t.dpi.get()/SCREENDPI
+        self.im.string_ft(font, scale*size, angle,
+                            (x, y), text, color)
     def finish(self):
         pass
         #self.im.writePng( file('xx.png', 'w') )
 
-    def new_gc(self):
-        """
-        Return an instance of a GraphicsContextGD
-        """
-        #size = self.im.size()
-        #return GraphicsContextGD( gd.image(size) )
-        return GraphicsContextGD( self.im )
-
+    
     def get_gd_color(self, rgb):
         """
         RGB is a unit RGB tuple, return a gd color
@@ -158,6 +232,45 @@ class RendererGD(RendererBase):
             distance, color = distances[0]
         self._cached[rgb] = color
         return color
+
+
+
+    def get_text_extent(self, t):
+
+        # there is a very small error in the x window extent.  Don't
+        # know where it is coming from right now
+
+        fontname = t.get_fontname()
+        fontweight = t.get_fontweight()
+        fontangle = t.get_fontangle()
+        text = t.get_text()
+        size = t.get_fontsize()
+        font = fontManager.findfont(fontname, fontweight, fontangle)
+
+        x,y = t.get_xy_display()
+        ox, oy = self.compute_text_offsets(t)
+        x = int(x+ox)
+        y = int(y+oy)
+
+        scale = t.dpi.get()/SCREENDPI
+        llx, lly, lrx, lry, urx, ury, ulx, uly = self.im.get_bounding_rect(
+            font, scale*size, 0, (int(x),int(y)), text) 
+        w = lrx - llx
+        h = lly - uly
+        if t.get_rotation()=='vertical':
+            w,h = h,w
+            x = x - w
+        bbox = Bound2D(x, y, w, h)
+        return bbox
+    
+
+    def new_gc(self):
+        """
+        Return an instance of a GraphicsContextGD
+        """
+        #size = self.im.size()
+        #return GraphicsContextGD( gd.image(size) )
+        return GraphicsContextGD( self.im )
 
     def _set_gd_style(self, gc):
         color = self.get_gd_color( gc.get_rgb() )
@@ -206,26 +319,25 @@ class FigureGD(FigureBase):
         self._figurePatch.set_facecolor( white )
         self._figurePatch.set_edgecolor( white)
 
-    def draw(self, drawable, *args, **kwargs):
+    def draw(self, renderer, *args, **kwargs):
         """
-        Render the figure using RendererGD instance drawable
+        Render the figure using RendererGD instance renderer
         """
         # draw the figure bounding box, perhaps none for white figure
 
-        self._figurePatch.draw(drawable)
+        self._figurePatch.draw(renderer)
 
         # render the axes
         for a in self.axes:
-            a.wash_brushes()
-            a.draw(drawable)
+            a.draw(renderer)
 
         # render the figure text
         for t in self._text:
-            t.draw(drawable)
+            t.draw(renderer)
     
     def print_figure(self, filename, dpi):
         """
-        Render the figure to hardcopy using self.drawable as the
+        Render the figure to hardcopy using self.renderer as the
         renderer if neccessary
 
         # todo -- how should we handle dpi?
@@ -241,7 +353,7 @@ class FigureGD(FigureBase):
         self.dpi.set(dpi)
         left, bottom, width, height = self.bbox.get_bounds()
         im = gd.image((int(width), int(height)))
-        drawable = RendererGD(im, self.dpi)
+        renderer = RendererGD(im, self.dpi)
         for a in self.axes:
             a.set_child_attr('_im', im)
             a.resize()
@@ -249,8 +361,8 @@ class FigureGD(FigureBase):
         for t in self._text:
             t.set_child_attr('_im', im)
             
-        self.draw(drawable)
-        drawable.finish()
+        self.draw(renderer)
+        renderer.finish()
 
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.png'
@@ -259,123 +371,8 @@ class FigureGD(FigureBase):
         # allow write to ps based on extension
 
 
-    def text(self, x, y, s, *args, **kwargs):
-        """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
-        """
-
-        override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextGD(
-            self.dpi, self.bbox,
-            x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
-        self._text.append(t)
-        return t
 
 
-
-
-class AxisTextGD(AxisTextBase):    
-    """
-    Handle storing and drawing of text
-    """
-
-    def __init__(self, *args, **kwargs):                                  
-        AxisTextBase.__init__(self, *args, **kwargs)
-        self._font = fontManager.findfont(
-            self._fontname, self._fontweight, self._fontangle)
-        
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        scale = self.dpi.get()/72.0
-        try:
-            llx, lly, lrx, lry, urx, ury, ulx, uly = \
-                 self._im.get_bounding_rect(
-                self._font, scale*self._fontsize, 0.0, (0,0), self._text)
-        except ValueError:
-            error_msg('Could not load font %s.  Try setting GDFONTPATH to include this font' % self._font)
-            
-        w = lrx - llx
-        h = lly - uly
-
-        #print self._text, llx, lrx, lry, ury
-        if self._rotation=='vertical':
-            w, h = h, w
-            if self._horizontalalignment=='center': offsetx = w/2
-            elif self._horizontalalignment=='right': offsetx = 0
-            else: offsetx = w
-
-            if self._verticalalignment=='center': offsety = -h/2
-            elif self._verticalalignment=='top': offsety = -h
-            else: offsety = 0
-        else:
-            if self._horizontalalignment=='center': offsetx = -w/2
-            elif self._horizontalalignment=='right': offsetx = -w
-            else: offsetx = 0
-
-            if self._verticalalignment=='center': offsety = -h/2
-            elif self._verticalalignment=='top': offsety = -h
-            else: offsety = 0
-
-        return (offsetx, offsety)
-
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text using the RendererGD instance
-        """
-        x,y = self._get_xy_pos()
-        y = drawable.height - y
-        
-        gc = drawable.new_gc()
-        gc.set_foreground(self._color)
-        color = drawable.get_gd_color( gc.get_rgb() )
-
-        if self._rotation=='vertical': angle=math.pi/2.0
-        else: angle = 0
-
-        scale = self.dpi.get()/SCREENDPI
-        self._im.string_ft(self._font, scale*self._fontsize, angle,
-                            (x,y), self._text, color)
-
-        self._drawable = drawable
-         
-    def _get_xy_pos(self):
-        if self._reset: self._set_font()
-        x, y = self._get_xy_display()
-        ox, oy = self._compute_offsets()
-        pos = int(x+ox), int(y+oy)
-        return pos
-    
-    def get_window_extent(self):
-
-        # there is a very small error in the x window extent.  Don't
-        # know where it is coming from right now
-        x,y = self._get_xy_pos()
-        scale = self.dpi.get()/SCREENDPI
-        llx, lly, lrx, lry, urx, ury, ulx, uly = self._im.get_bounding_rect(
-            self._font, scale*self._fontsize, 0.0, (x,y), self._text) 
-        w = lrx - llx
-        h = lly - uly
-        if self._rotation=='vertical':
-            w,h = h,w
-            x = x - w
-        bbox = Bound2D(x, y, w, h)
-        return bbox
-    
-
-    def _set_font(self):
-        """
-        Update any font information; this function will be called if
-        font state (eg, fontsize, fontweight) has been changed
-        """
-        self._font = fontManager.findfont(
-            self._fontname, self._fontweight, self._fontangle)
         
 ########################################################################
 #    
@@ -478,7 +475,6 @@ fontManager = FontManager()
 ########################################################################
 
 FigureManager = FigureManagerGD
-AxisText = AxisTextGD
 Figure = FigureGD
 error_msg = error_msg_template
          

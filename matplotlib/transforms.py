@@ -216,6 +216,9 @@ class RRef:
     def __mul__(self, other):
         return BinOp(self, other, bintimes)
 
+    def __rmul__(self, other):
+        return BinOp(self, other, bintimes)
+
     def __sub__(self, other):
         return BinOp(self, other, binsub)
 
@@ -315,6 +318,7 @@ class Bound1D:
     def shift(self, val):
         'Shift min and max by val and return a reference to self'
         smin, smax = self.bounds()
+
         if self._min.get() is not None:
             newmin = smin + val
             self.set_min(newmin)

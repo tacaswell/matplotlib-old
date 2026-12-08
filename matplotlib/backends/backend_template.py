@@ -7,8 +7,8 @@ a backend with
   matplotlib.use('Template')
 
 and your matplotlib scripts will (should!) run without error, though
-no output is produced.  This provides a nice starting points for
-backend writers because you can selectively start implementing methods
+no output is produced.  This provides a nice starting point for
+backend writers because you can selectively implement methods
 (draw_rectangle, draw_lines, etc...) and slowly see your figure come
 to life w/o having to have a full blown implementation before getting
 any results.
@@ -54,7 +54,7 @@ REQUIREMENTS
 import sys
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, FigureManagerBase, AxisTextBase, _process_text_args, error_msg
+     FigureBase, FigureManagerBase, error_msg
 
 from matplotlib.cbook import True, False
 from matplotlib.transforms import Bound1D, Bound2D, Transform
@@ -72,6 +72,27 @@ class RendererTemplate(RendererBase):
     The renderer handles all the drawing primitives using a graphics
     context instance that controls the colors/styles
     """
+
+    def compute_text_offsets(self, text):
+        """
+        Return the (x,y) offsets to adjust for the alignment
+        specifications.  This method is not required by the API, but
+        is a useful to compute the alignment offsets
+        """
+        return (0,0)  # your actual offsets here
+    
+    def draw_text(self, gc, x, y, text):
+        """
+        Render the matplotlib.text.Text instance at x, y in window
+        coords using GraphicsContext gc
+        """
+        pass
+         
+    def get_text_extent(self, text):
+        """
+        Return the ink extent of the text as Bound2D instance
+        """
+        return Bound2D(0,0,1,1)  # your actual extent here
     
     def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
         """
@@ -165,35 +186,34 @@ class FigureTemplate(FigureBase):
         FigureBase.__init__(self, figsize, dpi)
         self._isRealized = False
         
-    def draw(self, drawable=None, *args, **kwargs):
+    def draw(self, renderer=None, *args, **kwargs):
         """
-        Render the figure using RendererTemplate instance drawable
+        Render the figure using RendererTemplate instance renderer
         """
         # at the least, you'll want to do some version of the following
 
-        # the drawable instance is saved so that redraws can be qued
+        # the renderer instance is saved so that redraws can be qued
         # and the print_figure instance has access to the last
-        # drawable
+        # renderer
 
-        if drawable is not None: self.drawable = drawable
-        else: drawable=self.drawable
-        if drawable is None: return
+        if renderer is not None: self.renderer = renderer
+        else: renderer=self.renderer
+        if renderer is None: return
 
         # draw the figure bounding box, perhaps none for white figure
-        self._figurePatch.draw(drawable)
+        self._figurePatch.draw(renderer)
 
         # render the axes
         for a in self.axes:
-            a.wash_brushes()
-            a.draw(drawable)
+            a.draw(renderer)
 
         # render the figure text
         for t in self._text:
-            t.draw(drawable)
+            t.draw(renderer)
     
     def print_figure(self, filename, dpi=300):
         """
-        Render the figure to hardcopy using self.drawable as the
+        Render the figure to hardcopy using self.renderer as the
         renderer if neccessary
         """
         pass
@@ -204,59 +224,8 @@ class FigureTemplate(FigureBase):
         eg when a GUI window is realized
         """
         self._isRealized = True  
-        drawable = RendererTemplate()
-        self.draw(drawable)
-
-    def text(self, x, y, s, *args, **kwargs):
-        """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
-        """
-
-        override = _process_text_args({}, *args, **kwargs)
-        t = AxisTextTemplate(
-            self.dpi, self.bbox,
-            x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
-        self._text.append(t)
-        return t
-
-class AxisTextTemplate(AxisTextBase):    
-    """
-    Handle storing and drawing of text
-    """
-
-    def __init__(self, *args, **kwargs):
-        AxisTextBase.__init__(self, *args, **kwargs)
-    
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        return (0,0)  # your actual offsets here
-    
-    def _draw(self, drawable, *args, **kwargs):
-        """
-        Render the text using the RendererTemplate instance
-        """
-        pass
-         
-    def get_window_extent(self):
-        """
-        Return the ink extent of the text as Bound2D instance
-        """
-        return Bound2D(0,0,1,1)  # your actual extent here
-    
-    def _set_font(self):
-        """
-        Update any font information; this function will be called if
-        font state (eg, fontsize, fontweight) has been changed
-        """
-        # update font info then turn off reset
-        self._reset = False
+        renderer = RendererTemplate()
+        self.draw(renderer)
         
 ########################################################################
 #    
@@ -306,7 +275,6 @@ class FigureManagerTemplate(FigureManagerBase):
 
 
 FigureManager = FigureManagerTemplate
-AxisText = AxisTextTemplate
 Figure = FigureTemplate
 error_msg = error_msg_template
          

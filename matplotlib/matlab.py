@@ -117,17 +117,16 @@ from MLab import *
 from mlab import *
 from FFT import fft
 
-from cbook import is_string_like, flatten
-from axes import Subplot, Axes
 import _matlab_helpers
 import mlab  #so I can override hist, psd, etc...
 
-from backends import Figure, AxisText,  new_figure_manager, \
-     error_msg, draw_if_interactive, show
-from patches import Rectangle
+from axes import Subplot, Axes
+from backends import Figure, new_figure_manager, error_msg, \
+     draw_if_interactive, show
+from cbook import flatten, is_string_like
 from colormap import ColormapJet
-from cbook import flatten
 from lines import Line2D
+from patches import Rectangle
 
 def colors():
     """
@@ -258,44 +257,41 @@ def axes(*args, **kwargs):
     """
     Add an axis at positon rect specified by
 
-      axes() by itself creates a default full window axis
+      axes() by itself creates a default full subplot(111) window axis
 
       axes(rect, axisbg='w') where rect=[left, bottom, width, height] in
         normalized (0,1) units background is the background color for
         the axis, default white
 
-      axes(h, axisbg='w') where h is an axes instance makes h the
+      axes(h) where h is an axes instance makes h the
         current axis An Axes instance is returned
 
     axisbg is a color format string which sets the background color of
-    the axes (default white).
+    the axes
 
     If axisbg is a length 1 string, assume it's a color format string
     (see plot for legal color strings).  If it is a length 7 string,
     assume it's a hex color string, as used in html, eg, '#eeefff'.
     If it is a len(3) tuple, assume it's an rgb value where r,g,b in
-    (0,255).
+    [0,1].
     
     """
 
     nargs = len(args)
-    if args==0: return subplot(111, **kwargs)
+    if len(args)==0: return subplot(111, **kwargs)
     if nargs>1:
         error_msg('Only one non keyword arg to axes allowed')
-
+        return
+    
     arg = args[0]
 
     if isinstance(arg, Axes):
         get_current_fig_manager().set_current_axes(arg)
         return arg
     else:
-        if len(args)==2:
-            rect, bg = args
-        else:
-            rect = arg
-            bg = kwargs.get('axisbg', 'w')
-        #print 'rect', arg
-        ret =  get_current_fig_manager().add_axes(rect, bg)
+        rect = arg
+        bg = kwargs.get('axisbg', 'w')
+        ret = get_current_fig_manager().add_axes(rect, bg)
         return ret
 
 
@@ -303,9 +299,21 @@ def bar(*args, **kwargs):
     """
     bar(self, x, y, width=0.8)
 
-    Make a bar plot with rectangles at x, x+width, 0, y
-    x and y are Numeric arrays
+      Make a bar plot with rectangles at x, x+width, 0, y x and y are
+      Numeric arrays
 
+    bar(x, y, width=0.8, color='b', yerr=None, xerr=None, capsize=3)
+
+      xerr and yerr, if not None, will be used to generate errorbars
+      on the bar chart for the x and y axes, respectively.  See
+      errorbar for more info on the xerr and yerr optional arguments.
+
+      color can be a matplotlib color string or tuple, or it can be
+      a len(x) list of matplotlib color strings or tuples
+
+      capsize gives the length of the errorbar; see errorbar for more
+      info.
+      
     Return value is a list of Rectangle patch instances
     """
 
@@ -498,7 +506,7 @@ def get(o, s):
     """
     Return the value of handle property s
 
-    h is an instance of a class, eg a Line2D or an Axes or AxisText.
+    h is an instance of a class, eg a Line2D or an Axes or Text.
     if s is 'somename', this function returns
 
       o.get_somename()
@@ -844,7 +852,7 @@ def set(h, *args, **kwargs):
     h can be a handle or vector of handles.
 
     h is an instance (or vector of instances) of a class, eg a Line2D
-    or an Axes or AxisText.
+    or an Axes or Text.
 
     args is a list of string, value pairs.  if the string
     is 'somename', set function calls
@@ -945,7 +953,7 @@ def text(x, y, label, fontdict=None, **kwargs):
         ylabel('My ylabel', fonts, fontsize=10)
         text(12, 20, 'some text', fonts, fontsize=8)
 
-    The AxisText defaults are
+    The Text defaults are
 
         'color'               : 'k',
         'fontname'            : 'Sans',

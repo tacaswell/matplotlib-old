@@ -1,18 +1,18 @@
 """
 Abstract base classes definine the primitives that renderers and
 graphics contexts must implement to serve as a matplotlib backend
-
 """
 
 from __future__ import division
 import sys
 from Numeric import array
+
 from artist import Artist, DPI
+from axes import Axes, Subplot
 from patches import Rectangle
 from cbook import is_string_like, enumerate, True, False
+from text import _process_text_args
 from transforms import Bound1D, Bound2D, Transform, BinOp
-import axes
-
 
 colors = {
     'b' : (0.0, 0.0, 1.0),
@@ -59,6 +59,12 @@ def arg_to_rgb(arg):
 
 
 class RendererBase:
+
+    def get_text_extent(self, text):
+        """
+        Get the text extent in window coords
+        """
+        pass
 
     def draw_arc(self, gcEdge, faceColor, x, y, width, height, angle1, angle2):
         """
@@ -109,6 +115,14 @@ class RendererBase:
         """
         pass # derived must override
 
+
+    def draw_text(self, text):
+        """
+        Draw a text instance
+        """
+        pass
+
+    
     def new_gc(self):
         """
         Return an instance of a GraphicsContextBase
@@ -272,274 +286,6 @@ class GraphicsContextBase:
         self._cliprect = gc._cliprect
         
         
-class AxisTextBase(Artist):
-    """
-    Handle storing and drawing of text in window or data coordinates
-
-    Publicly accessible attributes
-      dpi     : a DPI instance
-      bbox    : the display bounding box Bound2D instance
-      transx : the transform of the x data
-      transy : the transform of the y data
-
-    """
-    fontweights = {'normal' : None,  # set these constants as app for backend
-                   'bold' : None,
-                   'heavy' : None,
-                   'light' : None,
-                   'ultrabold' : None,
-                   'ultralight' : None,
-                   }
-    fontangles = {
-        'italic': None,
-        'normal' : None,
-        'oblique' : None,
-        }
-
-    def __init__(self,
-                 dpi,
-                 bbox,
-                 x=0, y=0, text='',
-                 color='k',
-                 verticalalignment='bottom',
-                 horizontalalignment='left',
-                 fontname='Times',
-                 fontsize=10,
-                 fontweight='normal',
-                 fontangle='normal',
-                 rotation=None,
-                 transx=Transform(), 
-                 transy=Transform(),
-                 ):
-        
-        Artist.__init__(self, dpi, bbox)
-        self.transx = transx
-        self.transy = transy
-        self._x, self._y = x, y
-        
-        self._color = color
-        self._text = text
-        self._verticalalignment = verticalalignment
-        self._horizontalalignment = horizontalalignment
-        self._rotation = rotation
-        self._fontname = fontname
-        self._fontsize = fontsize
-        self._fontweight = fontweight
-        self._fontangle = fontangle
-        self._reset = True
-        self._eraseImg = None
-        self._lastDPI = self.dpi.get()  # watch for changes in dpi
-        
-    def _compute_offsets(self):
-        """
-        Return the (x,y) offsets to adjust for the alignment
-        specifications
-        """
-        return 0,0  # derived must override
-
-            
-    def erase(self):
-        pass # derived must override (optional)
-
-
-    def get_fontname(self):
-        "Return the font name as string"
-        return self._fontname
-
-    def get_fontsize(self):
-        "Return the font size as integer"
-        return self._fontsize
-
-    def get_fontweight(self):
-        "Get the font weight as string"
-        return self._fontweight
-
-    def get_fontangle(self):
-        "Get the font angle as string"
-        return self._fontangle
-
-    def get_horizontalalignment(self):
-        "Return the horizontal alignment as string"
-        return self._horizontalalignment
-
-    def get_position(self):
-        "Return x, y as tuple"
-        return self._x, self._y
-
-    def get_text(self):
-        "Get the text as string"
-        return self._text
-
-    def get_verticalalignment(self):
-        "Return the vertical alignment as string"
-        return self._verticalalignment
-
-    def _get_xy_display(self):
-        try: x = self._x.get()
-        except AttributeError: x = self._x
-        try: y = self._y.get()
-        except AttributeError: y = self._y
-
-        return self.transx.positions(x), self.transy.positions(y)
-        
-    def wash_brushes(self):
-        "Flush all state vars and prepare for a clean redraw"
-        self._reset = 1
-        self._eraseImg = None
-        
-    def set_backgroundcolor(self, color):
-        "Set the background color of the text"
-        if color == self._backgroundcolor: return 
-        self._state_change()
-        self._backgroundcolor = color
-
-        
-    def set_color(self, color):
-        "Set the foreground color of the text"
-        if self._color == color: return 
-        self._state_change()
-        self._color = color
-
-    def set_horizontalalignment(self, align):
-        """
-        Set the horizontal alignment to one of
-        'center', 'right', or 'left'
-        """
-        legal = ('center', 'right', 'left')
-        if align not in legal:
-            raise ValueError('Horizontal alignment must be one of %s' % legal)
-        if self._horizontalalignment == align: return     
-        self._state_change()
-        self._horizontalalignment = align
-
-
-    def _set_font(self):
-        "Update the font object"
-        pass # derived must override
-
-    def _set_font_on_dpi_change(self):
-        if self.dpi.get() != self._lastDPI:
-            self._set_font()
-            
-    def set_fontname(self, fontname):
-        """
-        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
-        """
-        if self._fontname == fontname: return
-        self._state_change()
-        self._fontname = fontname
-        
-
-    def set_fontsize(self, fontsize):
-        """
-        Set the font size, eg, 8, 10, 12, 14...
-        """
-        if self._fontsize == fontsize: return
-        self._state_change()
-        self._fontsize = fontsize
-        
-        
-    def set_fontweight(self, weight):
-        """
-        Set the font weight, one of:
-        'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
-        """
-        if self._fontweight == weight: return
-        self._state_change()
-        self._fontweight = weight
-        
-        
-    def set_fontangle(self, angle):
-        """
-        Set the font angle, one of 'normal', 'italic', 'oblique'
-        """
-        if self._fontangle == angle: return  
-        self._state_change()
-        self._fontangle = angle
-        
-        
-    def set_position(self, xy):
-        self.set_x(xy[0])
-        self.set_y(xy[1])
-
-    def set_x(self, x):        
-        if x == self._x: return
-        self._state_change()
-        try: self._x.set(x)
-        except AttributeError: self._x = x
-
-
-    def set_y(self, y):
-        if y == self._y: return
-        self._state_change()
-        try: self._y.set(y)
-        except AttributeError: self._y = y
-        
-    def set_rotation(self, s):
-        "Currently only s='vertical', or s='horizontal' are supported"
-        if s==self._rotation: return
-        self._state_change()
-        self._rotation = s
-        
-        
-    def set_verticalalignment(self, align):
-        """
-        Set the vertical alignment to one of
-        'center', 'top', or 'bottom'
-        """
-
-        legal = ('top', 'bottom', 'center')
-        if align not in legal:
-            raise ValueError('Vertical alignment must be one of %s' % legal)
-
-        if self._verticalalignment == align: return
-        self._state_change()
-        self._verticalalignment = align
-        
-        
-    def set_text(self, text):
-        "Set the text"
-        if self._text == text: return
-        self._state_change()
-        self._text = text
-        
-    def _state_change(self):
-        self._reset = 1
-    
-
-    def update_properties(self, d):
-        "Update the font attributes with the dictionary in d"
-        #check the keys
-        
-        legal = ('color', 'verticalalignment', 'horizontalalignment',
-                 'fontname', 'fontsize', 'fontweight',
-                 'fontangle', 'rotation')
-        for k,v in d.items():
-            if k not in legal:
-                raise ValueError('Illegal key %s.  Legal values are %s' % (
-                    k, legal))
-            self.__dict__['_' + k] = v
-            #print self.__dict__
-        self._state_change()
-        
-    def __del__(self):
-        "Bye bye"
-        self.erase()
-
-    def copy_properties(self, text):
-        text._x = self._x
-        text._y = self._y
-        text._text = self._text
-        text._color = self._color,
-        text._verticalalignment = self._verticalalignment
-        text._horizontalalignment = self._horizontalalignment
-        text._fontname = self._fontname
-        text._fontsize = self._fontsize
-        text._fontweight = self._fontweight
-        text._fontangle = self._fontangle
-        text._rotation = self._rotation
-        text.transx = self.transx 
-        text.transy = self.transy
         
 class FigureBase:
     def __init__(self, figsize, dpi, facecolor=0.75, edgecolor='k'):
@@ -549,9 +295,13 @@ class FigureBase:
         """
         self.figsize = figsize
         self.bbox = Bound2D(0, 0, figsize[0]*dpi, figsize[1]*dpi)
+
         self.dpi = DPI(dpi)
+        self.facecolor = facecolor
+        self.edgecolor = edgecolor
+        
         self.axes = []
-        self.drawable = None
+        self.renderer = None
         self._text=[]
         
         self._figurePatch = Rectangle(
@@ -570,9 +320,9 @@ class FigureBase:
         self.axes = []
         self.draw()
         
-    def draw(self, drawable=None, *args, **kwargs):
+    def draw(self, renderer=None, *args, **kwargs):
         """
-        Render the figure using Renderer instance drawable
+        Render the figure using Renderer instance renderer
         """
         pass  # derived must override 
 
@@ -594,7 +344,16 @@ class FigureBase:
         Add text to figure at location x,y (relative 0-1 coords) See
         the help for Axis text for the meaning of the other arguments
         """
-        pass
+
+        override = _process_text_args({}, *args, **kwargs)
+        t = Text(
+            self.dpi, self.bbox,
+            x=x, y=y, text=s,
+            transx = Transform(Bound1D(0,1), self.bbox.x),
+            transy = Transform(Bound1D(0,1), self.bbox.y),
+            **override)
+        self._text.append(t)
+        return t
 
 class FigureManagerBase:
     def __init__(self, figure, num):
@@ -609,7 +368,7 @@ class FigureManagerBase:
         if self.axes.has_key(args):
             self.currentAxis = self.axes[args]
         else:
-            a = axes.Subplot(self.figure, *args, **kwargs)
+            a = Subplot(self.figure, *args, **kwargs)
             self.figure.add_axis(a)
             self.axes[args] = a
             self.currentAxis = a
@@ -624,7 +383,7 @@ class FigureManagerBase:
             self.currentAxis = self.axes[rect]
             return self.currentAxis
         else:
-            a = axes.Axes(self.figure, position=rect, axisbg=axisbg)
+            a = Axes(self.figure, position=rect, axisbg=axisbg)
             self.figure.add_axis(a)
             self.axes[rect] = a
             self.currentAxis = a
@@ -651,14 +410,6 @@ class FigureManagerBase:
     def destroy(self):
         pass
 
-def _process_text_args(override, fontdict=None, **kwargs):
-    "Return an override dict.  See 'text' docstring for info"
-
-    if fontdict is not None:
-        override.update(fontdict)
-
-    override.update(kwargs)
-    return override
 
 
 

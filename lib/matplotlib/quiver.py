@@ -10,50 +10,59 @@ the Quiver code.
 """
 
 
+import numpy as np
+from numpy import ma
+import matplotlib.collections as collections
+import matplotlib.transforms as transforms
+import matplotlib.text as mtext
+import matplotlib.artist as martist
+import matplotlib.font_manager as font_manager
+import math
+
+
 _quiver_doc = """
 Plot a 2-D field of arrows.
 
-Function signatures:
+call signatures::
 
-    quiver(U, V, **kw)
-    quiver(U, V, C, **kw)
-    quiver(X, Y, U, V, **kw)
-    quiver(X, Y, U, V, C, **kw)
+  quiver(U, V, **kw)
+  quiver(U, V, C, **kw)
+  quiver(X, Y, U, V, **kw)
+  quiver(X, Y, U, V, C, **kw)
 
 Arguments:
 
-    X, Y give the x and y coordinates of the arrow locations
-        (default is tail of arrow; see 'pivot' kwarg)
-    U, V give the x and y components of the arrow vectors
-    C is an optional array used to map colors to the arrows
+  *X*, *Y*:
+    The x and y coordinates of the arrow locations
+    (default is tail of arrow; see *pivot* kwarg)
 
-    All arguments may be 1-D or 2-D arrays or sequences.
-    If X and Y are absent, they will be generated as a uniform grid.
-    If U and V are 2-D arrays but X and Y are 1-D, and if
-        len(X) and len(Y) match the column and row dimensions
-        of U, then X and Y will be expanded with meshgrid.
-    U, V, C may be masked arrays, but masked X, Y are not
-        supported at present.
+  *U*, *V*:
+    give the *x* and *y* components of the arrow vectors
 
-Keyword arguments (default given first):
+  *C*:
+    an optional array used to map colors to the arrows
 
-  * units = 'width' | 'height' | 'dots' | 'inches' | 'x' | 'y'
-            arrow units; the arrow dimensions *except for length*
-            are in multiples of this unit.
-  * scale = None | float
-            data units per arrow unit, e.g. m/s per plot width;
-            a smaller scale parameter makes the arrow longer.
-            If None, a simple autoscaling algorithm is used, based
-            on the average vector length and the number of vectors.
+All arguments may be 1-D or 2-D arrays or sequences. If *X* and *Y*
+are absent, they will be generated as a uniform grid.  If *U* and *V*
+are 2-D arrays but *X* and *Y* are 1-D, and if len(*X*) and len(*Y*)
+match the column and row dimensions of *U*, then *X* and *Y* will be
+expanded with :func:`numpy.meshgrid`.
 
-    Arrow dimensions and scales can be in any of several units:
+*U*, *V*, *C* may be masked arrays, but masked *X*, ** are not
+supported at present.
 
-    'width' or 'height': the width or height of the axes
-    'dots' or 'inches':  pixels or inches, based on the figure dpi
-    'x' or 'y': X or Y data units
+Keyword arguments:
 
-    In all cases the arrow aspect ratio is 1, so that if U==V the angle
-    of the arrow on the plot is 45 degrees CCW from the X-axis.
+  *units*: ['width' | 'height' | 'dots' | 'inches' | 'x' | 'y' ]
+    arrow units; the arrow dimensions *except for length* are
+    in multiples of this unit.
+
+    * 'width' or 'height': the width or height of the axes
+    * 'dots' or 'inches':  pixels or inches, based on the figure dpi
+    * 'x' or 'y': *X* or *Y* data units
+
+    In all cases the arrow aspect ratio is 1, so that if *U*==*V* the
+    angle of the arrow on the plot is 45 degrees CCW from the *x*-axis.
 
     The arrows scale differently depending on the units, however.
     For 'x' or 'y', the arrows get larger as one zooms in; for other
@@ -62,97 +71,122 @@ Keyword arguments (default given first):
     height of the axes, respectively, when the the window is resized;
     for 'dots' or 'inches', resizing does not change the arrows.
 
+  *scale*: [ None | float ]
+    data units per arrow unit, e.g. m/s per plot width;
+    a smaller scale parameter makes the arrow longer.
+    If *None*, a simple autoscaling algorithm is used, based
+    on the average vector length and the number of vectors.
 
-  * width = ?       shaft width in arrow units; default depends on
-                        choice of units, above, and number of vectors;
-                        a typical starting value is about
-                        0.005 times the width of the plot.
-  * headwidth = 3    head width as multiple of shaft width
-  * headlength = 5   head length as multiple of shaft width
-  * headaxislength = 4.5  head length at shaft intersection
-  * minshaft = 1     length below which arrow scales, in units
-                        of head length. Do not set this to less
-                        than 1, or small arrows will look terrible!
-  * minlength = 1    minimum length as a multiple of shaft width;
-                     if an arrow length is less than this, plot a
-                     dot (hexagon) of this diameter instead.
+  *width*:
+    shaft width in arrow units; default depends on choice of units,
+    above, and number of vectors; a typical starting value is about
+    0.005 times the width of the plot.
 
-    The defaults give a slightly swept-back arrow; to make the
-    head a triangle, make headaxislength the same as headlength.
-    To make the arrow more pointed, reduce headwidth or increase
-    headlength and headaxislength.
-    To make the head smaller relative to the shaft, scale down
-    all the head* parameters.
-    You will probably do best to leave minshaft alone.
+  *headwidth*: scalar
+    head width as multiple of shaft width, default is 3
 
-  * pivot = 'tail' | 'middle' | 'tip'
-        The part of the arrow that is at the grid point; the arrow
-        rotates about this point, hence the name 'pivot'.
+  *headlength*: scalar
+    head length as multiple of shaft width, default is 5
 
-  * color = 'k' | any matplotlib color spec or sequence of color specs.
-        This is a synonym for the PolyCollection facecolor kwarg.
-        If C has been set, 'color' has no effect.
+  *headaxislength*: scalar
+    head length at shaft intersection, default is 4.5
 
-   * All PolyCollection kwargs are valid, in the sense that they
-        will be passed on to the PolyCollection constructor.
-        In particular, one might want to use, for example:
-            linewidths = (1,), edgecolors = ('g',)
-        to make the arrows have green outlines of unit width.
+  *minshaft*: scalar
+    length below which arrow scales, in units of head length. Do not
+    set this to less than 1, or small arrows will look terrible!
+    Default is 1
 
-"""
+  *minlength*: scalar
+    minimum length as a multiple of shaft width; if an arrow length
+    is less than this, plot a dot (hexagon) of this diameter instead.
+    Default is 1.
+
+  *pivot*: [ 'tail' | 'middle' | 'tip' ]
+    The part of the arrow that is at the grid point; the arrow
+    rotates about this point, hence the name *pivot*.
+
+  *color*: [ color | color sequence ]
+    This is a synonym for the
+    :class:`~matplotlib.collections.PolyCollection` facecolor kwarg.
+    If *C* has been set, *color* has no effect.
+
+The defaults give a slightly swept-back arrow; to make the head a
+triangle, make *headaxislength* the same as *headlength*. To make the
+arrow more pointed, reduce *headwidth* or increase *headlength* and
+*headaxislength*. To make the head smaller relative to the shaft,
+scale down all the head parameters. You will probably do best to leave
+minshaft alone.
+
+linewidths and edgecolors can be used to customize the arrow
+outlines. Additional :class:`~matplotlib.collections.PolyCollection`
+keyword arguments:
+
+%(PolyCollection)s
+""" % martist.kwdocd
 
 _quiverkey_doc = """
 Add a key to a quiver plot.
 
-Function signature:
-    quiverkey(Q, X, Y, U, label, **kw)
+call signature::
+
+  quiverkey(Q, X, Y, U, label, **kw)
 
 Arguments:
-    Q is the Quiver instance returned by a call to quiver.
-    X, Y give the location of the key; additional explanation follows.
-    U is the length of the key
-    label is a string with the length and units of the key
 
-Keyword arguments (default given first):
-  * coordinates = 'axes' | 'figure' | 'data' | 'inches'
-        Coordinate system and units for X, Y: 'axes' and 'figure'
-        are normalized coordinate systems with 0,0 in the lower
-        left and 1,1 in the upper right; 'data' are the axes
-        data coordinates (used for the locations of the vectors
-        in the quiver plot itself); 'inches' is position in the
-        figure in inches, with 0,0 at the lower left corner.
-  * color overrides face and edge colors from Q.
-  * labelpos = 'N' | 'S' | 'E' | 'W'
-        Position the label above, below, to the right, to the left
-        of the arrow, respectively.
-  * labelsep = 0.1 inches distance between the arrow and the label
-  * labelcolor (defaults to default Text color)
-  * fontproperties is a dictionary with keyword arguments accepted
-        by the FontProperties initializer: family, style, variant,
-        size, weight
+  *Q*:
+    The Quiver instance returned by a call to quiver.
 
-    Any additional keyword arguments are used to override vector
-    properties taken from Q.
+  *X*, *Y*:
+    The location of the key; additional explanation follows.
 
-    The positioning of the key depends on X, Y, coordinates, and
-    labelpos.  If labelpos is 'N' or 'S', X,Y give the position
-    of the middle of the key arrow.  If labelpos is 'E', X,Y
-    positions the head, and if labelpos is 'W', X,Y positions the
-    tail; in either of these two cases, X,Y is somewhere in the middle
-    of the arrow+label key object.
+  *U*:
+    The length of the key
+
+  *label*:
+    a string with the length and units of the key
+
+Keyword arguments:
+
+  *coordinates* = [ 'axes' | 'figure' | 'data' | 'inches' ]
+    Coordinate system and units for *X*, *Y*: 'axes' and 'figure'
+    are normalized coordinate systems with 0,0 in the lower
+    left and 1,1 in the upper right; 'data' are the axes
+    data coordinates (used for the locations of the vectors
+    in the quiver plot itself); 'inches' is position in the
+    figure in inches, with 0,0 at the lower left corner.
+
+  *color*:
+    overrides face and edge colors from *Q*.
+
+  *labelpos* = [ 'N' | 'S' | 'E' | 'W' ]
+    Position the label above, below, to the right, to the left
+    of the arrow, respectively.
+
+  *labelsep*:
+    Distance in inches between the arrow and the label.
+    Default is 0.1
+
+  *labelcolor*:
+    defaults to default :class:`~matplotlib.text.Text` color.
+
+  *fontproperties*:
+    A dictionary with keyword arguments accepted by the
+    :class:`~matplotlib.font_manager.FontProperties` initializer:
+    *family*, *style*, *variant*, *size*, *weight*
+
+Any additional keyword arguments are used to override vector
+properties taken from *Q*.
+
+The positioning of the key depends on *X*, *Y*, *coordinates*, and
+*labelpos*.  If *labelpos* is 'N' or 'S', *X*, *Y* give the position
+of the middle of the key arrow.  If *labelpos* is 'E', *X*, *Y*
+positions the head, and if *labelpos* is 'W', *X*, *Y* positions the
+tail; in either of these two cases, *X*, *Y* is somewhere in the
+middle of the arrow+label key object.
 """
 
-import numpy as npy
-import matplotlib.numerix.npyma as ma
-import matplotlib.collections as collections
-import matplotlib.transforms as transforms
-import matplotlib.text as text
-import matplotlib.artist as artist
-import matplotlib.font_manager as font_manager
-import math
 
-
-class QuiverKey(artist.Artist):
+class QuiverKey(martist.Artist):
     """ Labelled arrow for use as a quiver plot scale key.
     """
     halign = {'N': 'center', 'S': 'center', 'E': 'left',   'W': 'right'}
@@ -160,7 +194,7 @@ class QuiverKey(artist.Artist):
     pivot  = {'N': 'mid',    'S': 'mid',    'E': 'tip',    'W': 'tail'}
 
     def __init__(self, Q, X, Y, U, label, **kw):
-        artist.Artist.__init__(self)
+        martist.Artist.__init__(self)
         self.Q = Q
         self.X = X
         self.Y = Y
@@ -168,14 +202,24 @@ class QuiverKey(artist.Artist):
         self.coord = kw.pop('coordinates', 'axes')
         self.color = kw.pop('color', None)
         self.label = label
-        self.labelsep = (transforms.Value(kw.pop('labelsep', 0.1))
-                                                     * Q.ax.figure.dpi)
+        self._labelsep_inches = kw.pop('labelsep', 0.1)
+        self.labelsep = (self._labelsep_inches * Q.ax.figure.dpi)
+
+        def on_dpi_change(fig):
+            self.labelsep = (self._labelsep_inches * fig.dpi)
+            self._initialized = False # simple brute force update
+                                      # works because _init is called
+                                      # at the start of draw.
+
+        Q.ax.figure.callbacks.connect('dpi_changed', on_dpi_change)
+
         self.labelpos = kw.pop('labelpos', 'N')
         self.labelcolor = kw.pop('labelcolor', None)
         self.fontproperties = kw.pop('fontproperties', dict())
         self.kw = kw
         _fp = self.fontproperties
-        self.text = text.Text(text=label,
+        #boxprops = dict(facecolor='red')
+        self.text = mtext.Text(text=label,  #      bbox=boxprops,
                        horizontalalignment=self.halign[self.labelpos],
                        verticalalignment=self.valign[self.labelpos],
                        fontproperties=font_manager.FontProperties(**_fp))
@@ -191,8 +235,8 @@ class QuiverKey(artist.Artist):
             self._set_transform()
             _pivot = self.Q.pivot
             self.Q.pivot = self.pivot[self.labelpos]
-            self.verts = self.Q._make_verts(npy.array([self.U]),
-                                                        npy.zeros((1,)))
+            self.verts = self.Q._make_verts(np.array([self.U]),
+                                                        np.zeros((1,)))
             self.Q.pivot = _pivot
             kw = self.Q.polykw
             kw.update(self.kw)
@@ -207,24 +251,24 @@ class QuiverKey(artist.Artist):
 
     def _text_x(self, x):
         if self.labelpos == 'E':
-            return x + self.labelsep.get()
+            return x + self.labelsep
         elif self.labelpos == 'W':
-            return x - self.labelsep.get()
+            return x - self.labelsep
         else:
             return x
 
     def _text_y(self, y):
         if self.labelpos == 'N':
-            return y + self.labelsep.get()
+            return y + self.labelsep
         elif self.labelpos == 'S':
-            return y - self.labelsep.get()
+            return y - self.labelsep
         else:
             return y
 
     def draw(self, renderer):
         self._init()
         self.vector.draw(renderer)
-        x, y = self.get_transform().xy_tup((self.X, self.Y))
+        x, y = self.get_transform().transform_point((self.X, self.Y))
         self.text.set_x(self._text_x(x))
         self.text.set_y(self._text_y(y))
         self.text.draw(renderer)
@@ -239,8 +283,8 @@ class QuiverKey(artist.Artist):
             self.set_transform(self.Q.ax.figure.transFigure)
         elif self.coord == 'inches':
             dx = ax.figure.dpi
-            bb = transforms.Bbox(transforms.origin(), transforms.Point(dx, dx))
-            trans = transforms.get_bbox_transform(transforms.unit_bbox(), bb)
+            bb = transforms.Bbox.from_extents(0, 0, dx, dy)
+            trans = transforms.BboxTransformTo(bb)
             self.set_transform(trans)
         else:
             raise ValueError('unrecognized coordinates')
@@ -268,6 +312,7 @@ class Quiver(collections.PolyCollection):
         X, Y, U, V, C = self._parse_args(*args)
         self.X = X
         self.Y = Y
+        self.XY = np.hstack((X[:,np.newaxis], Y[:,np.newaxis]))
         self.N = len(X)
         self.scale = kw.pop('scale', None)
         self.headwidth = kw.pop('headwidth', 3)
@@ -281,14 +326,24 @@ class Quiver(collections.PolyCollection):
         self.pivot = kw.pop('pivot', 'tail')
         kw.setdefault('facecolors', self.color)
         kw.setdefault('linewidths', (0,))
-        collections.PolyCollection.__init__(self, None, offsets=zip(X, Y),
-                                       transOffset=ax.transData, **kw)
+        collections.PolyCollection.__init__(self, [], offsets=self.XY,
+                                            transOffset=ax.transData, **kw)
         self.polykw = kw
         self.set_UVC(U, V, C)
         self._initialized = False
 
         self.keyvec = None
         self.keytext = None
+
+        def on_dpi_change(fig):
+            self._new_UV = True # vertices depend on width, span
+                                # which in turn depend on dpi
+            self._initialized = False # simple brute force update
+                                      # works because _init is called
+                                      # at the start of draw.
+
+        self.ax.figure.callbacks.connect('dpi_changed', on_dpi_change)
+
 
     __init__.__doc__ = """
         The constructor takes one required argument, an Axes
@@ -303,18 +358,18 @@ class Quiver(collections.PolyCollection):
             C = ma.asarray(args.pop(-1)).ravel()
         V = ma.asarray(args.pop(-1))
         U = ma.asarray(args.pop(-1))
-        nn = npy.shape(U)
+        nn = np.shape(U)
         nc = nn[0]
         nr = 1
         if len(nn) > 1:
             nr = nn[1]
-        if len(args) == 2:
-            X, Y = [npy.array(a).ravel() for a in args]
+        if len(args) == 2: # remaining after removing U,V,C
+            X, Y = [np.array(a).ravel() for a in args]
             if len(X) == nc and len(Y) == nr:
-                X, Y = [a.ravel() for a in npy.meshgrid(X, Y)]
+                X, Y = [a.ravel() for a in np.meshgrid(X, Y)]
         else:
-            indexgrid = npy.meshgrid(npy.arange(nc), npy.arange(nr))
-            X, Y = [npy.ravel(a) for a in indexgrid]
+            indexgrid = np.meshgrid(np.arange(nc), np.arange(nr))
+            X, Y = [np.ravel(a) for a in indexgrid]
         return X, Y, U, V, C
 
     def _init(self):
@@ -324,7 +379,8 @@ class Quiver(collections.PolyCollection):
         if not self._initialized:
             trans = self._set_transform()
             ax = self.ax
-            sx, sy = trans.inverse_xy_tup((ax.bbox.width(), ax.bbox.height()))
+            sx, sy = trans.inverted().transform_point(
+                                            (ax.bbox.width, ax.bbox.height))
             self.span = sx
             sn = max(8, min(25, math.sqrt(self.N)))
             if self.width is None:
@@ -334,12 +390,7 @@ class Quiver(collections.PolyCollection):
         self._init()
         if self._new_UV:
             verts = self._make_verts(self.U, self.V)
-            # Using nan internally here is the easiest
-            # way to support masked inputs; it doesn't
-            # require adding mask support to PolyCollection,
-            # and it keeps all array dimensions (X, Y, U, V, C)
-            # intact.
-            self.set_verts(verts.filled(npy.nan))
+            self.set_verts(verts)
             self._new_UV = False
         collections.PolyCollection.draw(self, renderer)
 
@@ -354,25 +405,24 @@ class Quiver(collections.PolyCollection):
         ax = self.ax
         if self.units in ('x', 'y'):
             if self.units == 'x':
-                dx0 = ax.viewLim.ur().x() - ax.viewLim.ll().x()
-                dx1 = ax.bbox.ur().x() - ax.bbox.ll().x()
+                dx0 = ax.viewLim.width
+                dx1 = ax.bbox.width
             else:
-                dx0 = ax.viewLim.ur().y() - ax.viewLim.ll().y()
-                dx1 = ax.bbox.ur().y() - ax.bbox.ll().y()
+                dx0 = ax.viewLim.height
+                dx1 = ax.bbox.height
             dx = dx1/dx0
         else:
             if self.units == 'width':
-                dx = ax.bbox.ur().x() - ax.bbox.ll().x()
+                dx = ax.bbox.width
             elif self.units == 'height':
-                dx = ax.bbox.ur().y() - ax.bbox.ll().y()
+                dx = ax.bbox.height
             elif self.units == 'dots':
-                dx = transforms.Value(1)
+                dx = 1.0
             elif self.units == 'inches':
                 dx = ax.figure.dpi
             else:
                 raise ValueError('unrecognized units')
-        bb = transforms.Bbox(transforms.origin(), transforms.Point(dx, dx))
-        trans = transforms.get_bbox_transform(transforms.unit_bbox(), bb)
+        trans = transforms.Affine2D().scale(dx)
         self.set_transform(trans)
         return trans
 
@@ -388,9 +438,9 @@ class Quiver(collections.PolyCollection):
         # There seems to be a ma bug such that indexing
         # a masked array with one element converts it to
         # an ndarray.
-        theta = npy.angle(ma.asarray(uv[..., npy.newaxis]).filled(0))
-        xy = (X+Y*1j) * npy.exp(1j*theta)*self.width
-        xy = xy[:,:,npy.newaxis]
+        theta = np.angle(ma.asarray(uv[..., np.newaxis]).filled(0))
+        xy = (X+Y*1j) * np.exp(1j*theta)*self.width
+        xy = xy[:,:,np.newaxis]
         XY = ma.concatenate((xy.real, xy.imag), axis=2)
         return XY
 
@@ -404,15 +454,15 @@ class Quiver(collections.PolyCollection):
         N = len(length)
         length = length.reshape(N, 1)
         # x, y: normal horizontal arrow
-        x = npy.array([0, -self.headaxislength,
-                        -self.headlength, 0], npy.float64)
-        x = x + npy.array([0,1,1,1]) * length
-        y = 0.5 * npy.array([1, 1, self.headwidth, 0], npy.float64)
-        y = npy.repeat(y[npy.newaxis,:], N, axis=0)
+        x = np.array([0, -self.headaxislength,
+                        -self.headlength, 0], np.float64)
+        x = x + np.array([0,1,1,1]) * length
+        y = 0.5 * np.array([1, 1, self.headwidth, 0], np.float64)
+        y = np.repeat(y[np.newaxis,:], N, axis=0)
         # x0, y0: arrow without shaft, for short vectors
-        x0 = npy.array([0, minsh-self.headaxislength,
-                        minsh-self.headlength, minsh], npy.float64)
-        y0 = 0.5 * npy.array([1, 1, self.headwidth, 0], npy.float64)
+        x0 = np.array([0, minsh-self.headaxislength,
+                        minsh-self.headlength, minsh], np.float64)
+        y0 = 0.5 * np.array([1, 1, self.headwidth, 0], np.float64)
         ii = [0,1,2,3,2,1,0]
         X = x.take(ii, 1)
         Y = y.take(ii, 1)
@@ -421,32 +471,30 @@ class Quiver(collections.PolyCollection):
         Y0 = y0.take(ii)
         Y0[3:] *= -1
         shrink = length/minsh
-        X0 = shrink * X0[npy.newaxis,:]
-        Y0 = shrink * Y0[npy.newaxis,:]
-        short = npy.repeat(length < minsh, 7, axis=1)
+        X0 = shrink * X0[np.newaxis,:]
+        Y0 = shrink * Y0[np.newaxis,:]
+        short = np.repeat(length < minsh, 7, axis=1)
         #print 'short', length < minsh
         # Now select X0, Y0 if short, otherwise X, Y
         X = ma.where(short, X0, X)
         Y = ma.where(short, Y0, Y)
         if self.pivot[:3] == 'mid':
-            X -= 0.5 * X[:,3, npy.newaxis]
+            X -= 0.5 * X[:,3, np.newaxis]
         elif self.pivot[:3] == 'tip':
-            X = X - X[:,3, npy.newaxis]   #numpy bug? using -= does not
+            X = X - X[:,3, np.newaxis]   #numpy bug? using -= does not
                                          # work here unless we multiply
                                          # by a float first, as with 'mid'.
         tooshort = length < self.minlength
         if tooshort.any():
             # Use a heptagonal dot:
-            th = npy.arange(0,7,1, npy.float64) * (npy.pi/3.0)
-            x1 = npy.cos(th) * self.minlength * 0.5
-            y1 = npy.sin(th) * self.minlength * 0.5
-            X1 = npy.repeat(x1[npy.newaxis, :], N, axis=0)
-            Y1 = npy.repeat(y1[npy.newaxis, :], N, axis=0)
+            th = np.arange(0,7,1, np.float64) * (np.pi/3.0)
+            x1 = np.cos(th) * self.minlength * 0.5
+            y1 = np.sin(th) * self.minlength * 0.5
+            X1 = np.repeat(x1[np.newaxis, :], N, axis=0)
+            Y1 = np.repeat(y1[np.newaxis, :], N, axis=0)
             tooshort = ma.repeat(tooshort, 7, 1)
             X = ma.where(tooshort, X1, X)
             Y = ma.where(tooshort, Y1, Y)
         return X, Y
 
     quiver_doc = _quiver_doc
-
-

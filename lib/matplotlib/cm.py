@@ -2,10 +2,10 @@
 This module contains the instantiations of color mapping classes
 """
 
-import numpy as npy
+import numpy as np
+from numpy import ma
 import matplotlib as mpl
 import matplotlib.colors as colors
-import matplotlib.numerix.npyma as ma
 import matplotlib.cbook as cbook
 from matplotlib._cm import *
 
@@ -13,7 +13,7 @@ from matplotlib._cm import *
 
 def get_cmap(name=None, lut=None):
     """
-    Get a colormap instance, defaulting to rc values if name is None
+    Get a colormap instance, defaulting to rc values if *name* is None
     """
     if name is None: name = mpl.rcParams['image.cmap']
     if lut is None: lut = mpl.rcParams['image.lut']
@@ -29,9 +29,13 @@ class ScalarMappable:
 
     def __init__(self, norm=None, cmap=None):
         """
-        norm is a colors.normalize instance to map luminance to 0-1
-        cmap is a cm colormap instance
+        *norm* is an instance of :class:`colors.Normalize` or one of
+        its subclasses, used to map luminance to 0-1. *cmap* is a
+        :mod:`cm` colormap instance, for example :data:`cm.jet`
         """
+
+        self.callbacksSM = cbook.CallbackRegistry((
+                'changed',))
 
         if cmap is None: cmap = get_cmap()
         if norm is None: norm = colors.Normalize()
@@ -39,7 +43,6 @@ class ScalarMappable:
         self._A = None
         self.norm = norm
         self.cmap = cmap
-        self.observers = []
         self.colorbar = None
         self.update_dict = {'array':False}
 
@@ -48,26 +51,26 @@ class ScalarMappable:
         self.colorbar = im, ax
 
     def to_rgba(self, x, alpha=1.0, bytes=False):
-        '''Return a normalized rgba array corresponding to x.
-        If x is already an rgb array, insert alpha; if it is
-        already rgba, return it unchanged.
-        If bytes is True, return rgba as 4 uint8s instead of 4 floats.
+        '''Return a normalized rgba array corresponding to *x*. If *x*
+        is already an rgb array, insert *alpha*; if it is already
+        rgba, return it unchanged. If *bytes* is True, return rgba as
+        4 uint8s instead of 4 floats.
         '''
         try:
             if x.ndim == 3:
                 if x.shape[2] == 3:
-                    if x.dtype == npy.uint8:
-                        alpha = npy.array(alpha*255, npy.uint8)
+                    if x.dtype == np.uint8:
+                        alpha = np.array(alpha*255, np.uint8)
                     m, n = x.shape[:2]
-                    xx = npy.empty(shape=(m,n,4), dtype = x.dtype)
+                    xx = np.empty(shape=(m,n,4), dtype = x.dtype)
                     xx[:,:,:3] = x
                     xx[:,:,3] = alpha
                 elif x.shape[2] == 4:
                     xx = x
                 else:
                     raise ValueError("third dimension must be 3 or 4")
-                if bytes and xx.dtype != npy.uint8:
-                    xx = (xx * 255).astype(npy.uint8)
+                if bytes and xx.dtype != np.uint8:
+                    xx = (xx * 255).astype(np.uint8)
                 return xx
         except AttributeError:
             pass
@@ -77,7 +80,7 @@ class ScalarMappable:
         return x
 
     def set_array(self, A):
-        'Set the image array from numpy array A'
+        'Set the image array from numpy array *A*'
         self._A = A
         self.update_dict['array'] = True
 
@@ -85,14 +88,18 @@ class ScalarMappable:
         'Return the array'
         return self._A
 
+    def get_cmap(self):
+        'return the colormap'
+        return self.cmap
+
     def get_clim(self):
         'return the min, max of the color limits for image scaling'
         return self.norm.vmin, self.norm.vmax
 
     def set_clim(self, vmin=None, vmax=None):
         """
-        set the norm limits for image scaling; if vmin is a length2
-        sequence, interpret it as (vmin, vmax) which is used to
+        set the norm limits for image scaling; if *vmin* is a length2
+        sequence, interpret it as ``(vmin, vmax)`` which is used to
         support setp
 
         ACCEPTS: a length 2 sequence of floats
@@ -159,39 +166,12 @@ class ScalarMappable:
             return True
         return False
 
-    def add_observer(self, mappable):
-        """
-        whenever the norm, clim or cmap is set, call the notify
-        instance of the mappable observer with self.
-
-        This is designed to allow one image to follow changes in the
-        cmap of another image
-        """
-        self.observers.append(mappable)
-        try:
-            self.add_callback(mappable.notify)
-        except AttributeError:
-            pass
-
-    def notify(self, mappable):
-        """
-        If this is called then we are pegged to another mappable.
-        Update our cmap, norm, alpha from the other mappable.
-        """
-        self.set_cmap(mappable.cmap)
-        self.set_norm(mappable.norm)
-        try:
-            self.set_alpha(mappable.get_alpha())
-        except AttributeError:
-            pass
-
     def changed(self):
         """
-        Call this whenever the mappable is changed so observers can
-        update state
+        Call this whenever the mappable is changed to notify all the
+        callbackSM listeners to the 'changed' signal
         """
-        for observer in self.observers:
-            observer.notify(self)
+        self.callbacksSM.process('changed', self)
+
         for key in self.update_dict:
             self.update_dict[key] = True
-

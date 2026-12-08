@@ -172,31 +172,35 @@ License   : matplotlib license (PSF compatible)
 
 """
 from __future__ import division
-import os, sys
+import os
 from cStringIO import StringIO
-from math import floor, ceil
+from math import ceil
 from sets import Set
 import unicodedata
 from warnings import warn
 
 from numpy import inf, isinf
-
-from matplotlib import verbose
-from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, Combine, Group, \
-     Optional, Forward, NotAny, alphas, nums, alphanums, StringStart, \
-     StringEnd, ParseFatalException, FollowedBy, Regex, operatorPrecedence, \
-     opAssoc, ParseResults, Or, Suppress, oneOf, ParseException, MatchFirst, \
-     NoMatch, Empty
+import numpy as np
+from matplotlib.pyparsing import Combine, Group, Optional, Forward, \
+    Literal, OneOrMore, ZeroOrMore, ParseException, Empty, \
+    ParseResults, Suppress, oneOf, StringEnd, ParseFatalException, \
+    FollowedBy, Regex, ParserElement
+# Enable packrat parsing
+ParserElement.enablePackrat()
 
 from matplotlib.afm import AFM
-from matplotlib.cbook import enumerate, iterable, Bunch, get_realpath_and_stat, \
-    is_string_like
+from matplotlib.cbook import Bunch, get_realpath_and_stat, \
+    is_string_like, maxdict
 from matplotlib.ft2font import FT2Font, FT2Image, KERNING_DEFAULT, LOAD_FORCE_AUTOHINT, LOAD_NO_HINTING
 from matplotlib.font_manager import findfont, FontProperties
 from matplotlib._mathtext_data import latex_to_bakoma, \
         latex_to_standard, tex2uni, latex_to_cmex, stix_virtual_fonts
 from matplotlib import get_data_path, rcParams
 
+
+
+import matplotlib.colors as mcolors
+import matplotlib._png as _png
 ####################
 
 
@@ -337,7 +341,7 @@ def MathtextBackendAgg():
 
 class MathtextBackendBitmapRender(MathtextBackendAggRender):
     def get_results(self, box):
-        return self.image
+        return self.image, self.depth
 
 def MathtextBackendBitmap():
     return MathtextBackendBbox(MathtextBackendBitmapRender())
@@ -683,12 +687,15 @@ class BakomaFonts(TruetypeFonts):
     fontmap = {}
 
     def __init__(self, *args, **kwargs):
+        self._stix_fallback = StixFonts(*args, **kwargs)
+
         TruetypeFonts.__init__(self, *args, **kwargs)
         if not len(self.fontmap):
             for key, val in self._fontmap.iteritems():
                 fullpath = findfont(val)
                 self.fontmap[key] = fullpath
                 self.fontmap[val] = fullpath
+
 
     _slanted_symbols = Set(r"\int \oint".split())
 
@@ -718,14 +725,8 @@ class BakomaFonts(TruetypeFonts):
                         cached_font.charmap[num])
 
         if symbol_name is None:
-            warn("Unrecognized symbol '%s'. Substituting with a dummy symbol."
-                 % sym.encode('ascii', 'backslashreplace'), MathTextWarning)
-            fontname = 'it'
-            cached_font = self._get_font(fontname)
-            num = 0x3F # currency character, for lack of anything better
-            gid = cached_font.charmap[num]
-            symbol_name = cached_font.font.get_glyph_name(gid)
-            slanted = False
+            return self._stix_fallback._get_glyph(
+                fontname, font_class, sym, fontsize)
 
         return cached_font, num, symbol_name, fontsize, slanted
 
@@ -858,10 +859,7 @@ class UnicodeFonts(TruetypeFonts):
                     glyphindex = cached_font.charmap[uniindex]
                     found_symbol = True
                 except KeyError:
-                    warn("Font '%s' does not have a glyph for '%s'" %
-                         (cached_font.font.postscript_name,
-                          sym.encode('ascii', 'backslashreplace')),
-                         MathTextWarning)
+                    pass
 
         if not found_symbol:
             if self.cm_fallback:
@@ -872,6 +870,10 @@ class UnicodeFonts(TruetypeFonts):
             else:
                 if fontname == 'it' and isinstance(self, StixFonts):
                     return self._get_glyph('rm', font_class, sym, fontsize)
+                warn("Font '%s' does not have a glyph for '%s'" %
+                     (cached_font.font.postscript_name,
+                      sym.encode('ascii', 'backslashreplace')),
+                     MathTextWarning)
                 warn("Substituting with a dummy symbol.", MathTextWarning)
                 fontname = 'rm'
                 new_fontname = fontname
@@ -894,18 +896,18 @@ class StixFonts(UnicodeFonts):
     A font handling class for the STIX fonts
     """
     _fontmap = { 'rm'  : 'STIXGeneral',
-                 'it'  : 'STIXGeneralItalic',
-                 'bf'  : 'STIXGeneralBol',
-                 'nonunirm' : 'STIXNonUni',
-                 'nonuniit' : 'STIXNonUniIta',
-                 'nonunibf' : 'STIXNonUniBol',
+                 'it'  : 'STIXGeneral:italic',
+                 'bf'  : 'STIXGeneral:weight=bold',
+                 'nonunirm' : 'STIXNonUnicode',
+                 'nonuniit' : 'STIXNonUnicode:italic',
+                 'nonunibf' : 'STIXNonUnicode:weight=bold',
 
                  0 : 'STIXGeneral',
-                 1 : 'STIXSiz1Sym',
-                 2 : 'STIXSiz2Sym',
-                 3 : 'STIXSiz3Sym',
-                 4 : 'STIXSiz4Sym',
-                 5 : 'STIXSiz5Sym'
+                 1 : 'STIXSize1',
+                 2 : 'STIXSize2',
+                 3 : 'STIXSize3',
+                 4 : 'STIXSize4',
+                 5 : 'STIXSize5'
                  }
     fontmap = {}
     use_cmex = False
@@ -1442,8 +1444,8 @@ class Hlist(List):
         w: specifies a width
         m: is either 'exactly' or 'additional'.
 
-        Thus, hpack(w, exactly) produces a box whose width is exactly w, while
-        hpack (w, additional ) yields a box whose width is the natural width
+        Thus, hpack(w, 'exactly') produces a box whose width is exactly w, while
+        hpack (w, 'additional') yields a box whose width is the natural width
         plus w.  The default values produce a box with the natural width.
         node644, node649"""
         # I don't know why these get reset in TeX.  Shift_amount is pretty
@@ -1506,8 +1508,8 @@ class Vlist(List):
         m: is either 'exactly' or 'additional'.
         l: a maximum height
 
-        Thus, vpack(h, exactly) produces a box whose width is exactly w, while
-        vpack(w, additional) yields a box whose width is the natural width
+        Thus, vpack(h, 'exactly') produces a box whose width is exactly w, while
+        vpack(w, 'additional') yields a box whose width is the natural width
         plus w.  The default values produce a box with the natural width.
         node644, node668"""
         # I don't know why these get reset in TeX.  Shift_amount is pretty
@@ -2024,11 +2026,11 @@ class Parser(object):
         autoDelim = Forward().setParseAction(self.auto_sized_delimiter)
         self._expression = Forward().setParseAction(self.finish).setName("finish")
 
-        float        = Regex(r"-?[0-9]+\.?[0-9]*")
+        float        = Regex(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)")
 
         lbrace       = Literal('{').suppress()
         rbrace       = Literal('}').suppress()
-        start_group  = (Optional(latexfont) + lbrace)
+        start_group  = (Optional(latexfont) - lbrace)
         start_group.setParseAction(self.start_group)
         end_group    = rbrace.copy()
         end_group.setParseAction(self.end_group)
@@ -2044,20 +2046,19 @@ class Parser(object):
         latex2efont  = oneOf(['math' + x for x in self._fontnames])
 
         space        =(FollowedBy(bslash)
-                     +   (Literal(r'\ ')
-                       |  Literal(r'\/')
-                       |  Literal(r'\,')
-                       |  Literal(r'\;')
-                       |  Literal(r'\quad')
-                       |  Literal(r'\qquad')
-                       |  Literal(r'\!')
-                       )
+                     + oneOf([r'\ ',
+                              r'\/',
+                              r'\,',
+                              r'\;',
+                              r'\quad',
+                              r'\qquad',
+                              r'\!'])
                       ).setParseAction(self.space).setName('space')
 
         customspace  =(Literal(r'\hspace')
-                     + (( lbrace
-                        + float
-                        + rbrace
+                     - (( lbrace
+                        - float
+                        - rbrace
                        ) | Error(r"Expected \hspace{n}"))
                      ).setParseAction(self.customspace).setName('customspace')
 
@@ -2066,7 +2067,7 @@ class Parser(object):
                      | (Combine(
                          bslash
                        + oneOf(tex2uni.keys())
-                       ) + FollowedBy(Regex("[^A-Za-z]")))
+                       ) + FollowedBy(Regex("[^a-zA-Z]")))
                      ).setParseAction(self.symbol).leaveWhitespace()
 
         c_over_c     =(Suppress(bslash)
@@ -2076,7 +2077,7 @@ class Parser(object):
         accent       = Group(
                          Suppress(bslash)
                        + accent
-                       + placeable
+                       - placeable
                      ).setParseAction(self.accent).setName("accent")
 
         function     =(Suppress(bslash)
@@ -2088,7 +2089,7 @@ class Parser(object):
                        + ZeroOrMore(
                            autoDelim
                          | simple)
-                       + end_group
+                       - end_group
                      ).setParseAction(self.group).setName("group")
 
         font        <<(Suppress(bslash)
@@ -2098,23 +2099,17 @@ class Parser(object):
                      + latex2efont)
 
         frac         = Group(
-                       Suppress(
-                         bslash
-                       + Literal("frac")
-                       )
+                       Suppress(Literal(r"\frac"))
                      + ((group + group)
                         | Error(r"Expected \frac{num}{den}"))
                      ).setParseAction(self.frac).setName("frac")
 
         sqrt         = Group(
-                       Suppress(
-                         bslash
-                       + Literal("sqrt")
-                       )
+                       Suppress(Literal(r"\sqrt"))
                      + Optional(
                          Suppress(Literal("["))
-                       + Regex("[0-9]+")
-                       + Suppress(Literal("]")),
+                       - Regex("[0-9]+")
+                       - Suppress(Literal("]")),
                          default = None
                        )
                      + (group | Error("Expected \sqrt{value}"))
@@ -2126,7 +2121,7 @@ class Parser(object):
                      ^ group
                      ^ frac
                      ^ sqrt
-                     ) | Error("Expected symbol or group")
+                     )
 
         simple      <<(space
                      | customspace
@@ -2134,15 +2129,13 @@ class Parser(object):
                      | subsuper
                      )
 
-        subsuperop   =(Literal("_")
-                     | Literal("^")
-                     )
+        subsuperop   = oneOf(["_", "^"])
 
         subsuper    << Group(
                          ( Optional(placeable)
                          + OneOrMore(
                              subsuperop
-                           + placeable
+                           - placeable
                            )
                          )
                        | placeable
@@ -2165,8 +2158,7 @@ class Parser(object):
                      ^ simple
                      ).setParseAction(self.math).setName("math")
 
-        math_delim   =(~bslash
-                     + Literal('$'))
+        math_delim   = ~bslash + Literal('$')
 
         non_math     = Regex(r"(?:(?:\\[$])|[^$])*"
                      ).setParseAction(self.non_math).setName("non_math").leaveWhitespace()
@@ -2175,14 +2167,12 @@ class Parser(object):
             non_math
           + ZeroOrMore(
                 Suppress(math_delim)
-              + math
+              + Optional(math)
               + (Suppress(math_delim)
                  | Error("Expected end of math '$'"))
               + non_math
             )
           ) + StringEnd()
-
-        self._expression.enablePackrat()
 
         self.clear()
 
@@ -2673,12 +2663,12 @@ class MathTextParser(object):
     _parser = None
 
     _backend_mapping = {
-        'Bitmap': MathtextBackendBitmap,
-        'Agg'   : MathtextBackendAgg,
-        'PS'    : MathtextBackendPs,
-        'Pdf'   : MathtextBackendPdf,
-        'SVG'   : MathtextBackendSvg,
-        'Cairo' : MathtextBackendCairo
+        'bitmap': MathtextBackendBitmap,
+        'agg'   : MathtextBackendAgg,
+        'ps'    : MathtextBackendPs,
+        'pdf'   : MathtextBackendPdf,
+        'svg'   : MathtextBackendSvg,
+        'cairo' : MathtextBackendCairo
         }
 
     _font_type_mapping = {
@@ -2689,13 +2679,12 @@ class MathTextParser(object):
         }
 
     def __init__(self, output):
-        self._output = output
-        self._cache = {}
+        self._output = output.lower()
+        self._cache = maxdict(50)
 
     def parse(self, s, dpi = 72, prop = None):
         if prop is None:
             prop = FontProperties()
-
         cacheKey = (s, dpi, hash(prop))
         result = self._cache.get(cacheKey)
         if result is not None:
@@ -2706,7 +2695,7 @@ class MathTextParser(object):
         else:
             backend = self._backend_mapping[self._output]()
             fontset = rcParams['mathtext.fontset']
-            fontset_class = self._font_type_mapping.get(fontset)
+            fontset_class = self._font_type_mapping.get(fontset.lower())
             if fontset_class is not None:
                 font_output = fontset_class(prop, backend)
             else:
@@ -2734,3 +2723,112 @@ class MathTextParser(object):
         font_output.mathtext_backend = None
 
         return result
+
+    def to_mask(self, texstr, dpi=120, fontsize=14):
+        """
+        Returns a tuple (*array*, *depth*)
+
+          - *array* is an NxM uint8 alpha ubyte mask array of
+            rasterized tex.
+
+          - depth is the offset of the baseline from the bottom of the
+            image in pixels.
+
+        ''texstr''
+            A valid mathtext string, eg r'IQ: $\sigma_i=15$'
+
+        ''dpi''
+            The dots-per-inch to render the text
+
+        ''fontsize''
+            The font size in points
+        """
+        assert(self._output=="bitmap")
+        prop = FontProperties(size=fontsize)
+        ftimage, depth = self.parse(texstr, dpi=dpi, prop=prop)
+
+        x = ftimage.as_array()
+        return x, depth
+
+    def to_rgba(self, texstr, color='black', dpi=120, fontsize=14):
+        """
+        Returns a tuple (*array*, *depth*)
+
+          - *array* is an NxMx4 RGBA array of ubyte rasterized tex.
+
+          - depth is the offset of the baseline from the bottom of the
+            image in pixels.
+
+        Returns a tuple (array, depth), where depth is the offset of
+        the baseline from the bottom of the image.
+
+        ''texstr''
+            A valid mathtext string, eg r'IQ: $\sigma_i=15$'
+
+        ''color''
+            A valid matplotlib color argument
+
+        ''dpi''
+            The dots-per-inch to render the text
+
+        ''fontsize''
+            The font size in points
+        """
+        x, depth = self.to_mask(texstr, dpi=dpi, fontsize=fontsize)
+
+        r, g, b = mcolors.colorConverter.to_rgb(color)
+        RGBA = np.zeros((x.shape[0], x.shape[1], 4), dtype=np.uint8)
+        RGBA[:,:,0] = int(255*r)
+        RGBA[:,:,1] = int(255*g)
+        RGBA[:,:,2] = int(255*b)
+        RGBA[:,:,3] = x
+        return RGBA, depth
+
+    def to_png(self, filename, texstr, color='black', dpi=120, fontsize=14):
+        """
+        Writes a tex expression to a PNG file.
+
+        Returns the offset of the baseline from the bottom of the
+        image in pixels.
+
+        ''filename''
+            A writable filename or fileobject
+
+        ''texstr''
+            A valid mathtext string, eg r'IQ: $\sigma_i=15$'
+
+        ''color''
+            A valid matplotlib color argument
+
+        ''dpi''
+            The dots-per-inch to render the text
+
+        ''fontsize''
+            The font size in points
+
+            """
+
+        rgba, depth = self.to_rgba(texstr, color=color, dpi=dpi, fontsize=fontsize)
+        numrows, numcols, tmp = rgba.shape
+        _png.write_png(rgba.tostring(), numcols, numrows, filename)
+        return depth
+
+    def get_depth(self, texstr, dpi=120, fontsize=14):
+        """
+        Returns the offset of the baseline from the bottom of the
+        image in pixels.
+
+        ''texstr''
+            A valid mathtext string, eg r'IQ: $\sigma_i=15$'
+
+        ''dpi''
+            The dots-per-inch to render the text
+
+        ''fontsize''
+            The font size in points
+
+            """
+        assert(self._output=="bitmap")
+        prop = FontProperties(size=fontsize)
+        ftimage, depth = self.parse(texstr, dpi=dpi, prop=prop)
+        return depth

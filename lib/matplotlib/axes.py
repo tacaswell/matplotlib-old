@@ -1,37 +1,34 @@
 from __future__ import division, generators
-import math, sys, warnings, datetime
+import math, sys, warnings, datetime, new
 
-import numpy as npy
-
-import matplotlib.numerix.npyma as ma
+import numpy as np
+from numpy import ma
 
 import matplotlib
 rcParams = matplotlib.rcParams
 
-from matplotlib import artist as martist
-from matplotlib import agg
-from matplotlib import axis as maxis
-from matplotlib import cbook
-from matplotlib import collections as mcoll
-from matplotlib import colors as mcolors
-from matplotlib import contour as mcontour
-from matplotlib import dates as mdates
-from matplotlib import font_manager
-from matplotlib import image as mimage
-from matplotlib import legend as mlegend
-from matplotlib import lines as mlines
-from matplotlib import mlab
-from matplotlib import cm
-from matplotlib import patches as mpatches
-from matplotlib import quiver as mquiver
-from matplotlib import table as mtable
-from matplotlib import text as mtext
-from matplotlib import ticker as mticker
-from matplotlib import transforms as mtrans
+import matplotlib.artist as martist
+import matplotlib.axis as maxis
+import matplotlib.cbook as cbook
+import matplotlib.collections as mcoll
+import matplotlib.colors as mcolors
+import matplotlib.contour as mcontour
+import matplotlib.dates as mdates
+import matplotlib.font_manager as font_manager
+import matplotlib.image as mimage
+import matplotlib.legend as mlegend
+import matplotlib.lines as mlines
+import matplotlib.mlab as mlab
+import matplotlib.patches as mpatches
+import matplotlib.quiver as mquiver
+import matplotlib.scale as mscale
+import matplotlib.table as mtable
+import matplotlib.text as mtext
+import matplotlib.ticker as mticker
+import matplotlib.transforms as mtransforms
 
 iterable = cbook.iterable
 is_string_like = cbook.is_string_like
-
 
 
 def delete_masked_points(*args):
@@ -73,11 +70,11 @@ def _process_plot_format(fmt):
     """
     Process a matlab(TM) style color/line style format string.  Return a
     linestyle, color tuple as a result of the processing.  Default
-    values are ('-', 'b').  Example format strings include
+    values are ('-', 'b').  Example format strings include:
 
-    'ko'    : black circles
-    '.b'    : blue dots
-    'r--'   : red dashed lines
+    * 'ko': black circles
+    * '.b': blue dots
+    * 'r--': red dashed lines
 
     See Line2D.lineStyles and GraphicsContext.colors for all possible
     styles and color format string.
@@ -138,11 +135,23 @@ def _process_plot_format(fmt):
 
     return linestyle, marker, color
 
+def set_default_color_cycle(clist):
+    """
+    Change the default cycle of colors that will be used by the plot
+    command.  This must be called before creating the Axes to which
+    it will apply; it will apply to all future Axes.
+
+    clist is a sequence of mpl color specifiers
+
+    """
+    _process_plot_var_args.defaultColors = clist[:]
+    rcParams['lines.color'] = clist[0]
+
 class _process_plot_var_args:
     """
 
     Process variable length arguments to the plot command, so that
-    plot commands like the following are supported
+    plot commands like the following are supported::
 
       plot(t, s)
       plot(t1, s1, t2, s2)
@@ -171,6 +180,12 @@ class _process_plot_var_args:
 
         self.Ncolors = len(self.colors)
 
+        self.count = 0
+
+    def set_color_cycle(self, clist):
+        self.colors = clist[:]
+        self.firstColor = self.colors[0]
+        self.Ncolors = len(self.colors)
         self.count = 0
 
     def _get_next_cycle_color(self):
@@ -215,15 +230,16 @@ class _process_plot_var_args:
     def _xy_from_y(self, y):
         if self.axes.yaxis is not None:
             b = self.axes.yaxis.update_units(y)
-            if b: return npy.arange(len(y)), y, False
+            if b: return np.arange(len(y)), y, False
 
-        y = ma.asarray(y)
+        if not ma.isMaskedArray(y):
+            y = np.asarray(y)
         if len(y.shape) == 1:
-            y = y[:,npy.newaxis]
+            y = y[:,np.newaxis]
         nr, nc = y.shape
-        x = npy.arange(nr)
+        x = np.arange(nr)
         if len(x.shape) == 1:
-            x = x[:,npy.newaxis]
+            x = x[:,np.newaxis]
         return x,y, True
 
     def _xy_from_xy(self, x, y):
@@ -237,18 +253,18 @@ class _process_plot_var_args:
         x = ma.asarray(x)
         y = ma.asarray(y)
         if len(x.shape) == 1:
-            x = x[:,npy.newaxis]
+            x = x[:,np.newaxis]
         if len(y.shape) == 1:
-            y = y[:,npy.newaxis]
+            y = y[:,np.newaxis]
         nrx, ncx = x.shape
         nry, ncy = y.shape
         assert nrx == nry, 'Dimensions of x and y are incompatible'
         if ncx == ncy:
             return x, y, True
         if ncx == 1:
-            x = npy.repeat(x, ncy, axis=1)
+            x = np.repeat(x, ncy, axis=1)
         if ncy == 1:
-            y = npy.repeat(y, ncx, axis=1)
+            y = np.repeat(y, ncx, axis=1)
         assert x.shape == y.shape, 'Dimensions of x and y are incompatible'
         return x, y, True
 
@@ -323,16 +339,22 @@ class _process_plot_var_args:
                 ret.append(seg)
 
             def makefill(x, y):
+                x = self.axes.convert_xunits(x)
+                y = self.axes.convert_yunits(y)
                 facecolor = self._get_next_cycle_color()
                 seg = mpatches.Polygon(zip(x, y),
                               facecolor = facecolor,
                               fill=True,
+                              closed=closed
                               )
                 self.set_patchprops(seg, **kwargs)
                 ret.append(seg)
 
-            if self.command == 'plot': func = makeline
-            else:                      func = makefill
+            if self.command == 'plot':
+                func = makeline
+            else:
+                closed = kwargs.get('closed', True)
+                func = makefill
             if multicol:
                 for j in range(y.shape[1]):
                     func(x[:,j], y[:,j])
@@ -364,15 +386,21 @@ class _process_plot_var_args:
 
         def makefill(x, y):
             facecolor = color
+            x = self.axes.convert_xunits(x)
+            y = self.axes.convert_yunits(y)
             seg = mpatches.Polygon(zip(x, y),
                           facecolor = facecolor,
                           fill=True,
+                          closed=closed
                           )
             self.set_patchprops(seg, **kwargs)
             ret.append(seg)
 
-        if self.command == 'plot': func = makeline
-        else:                      func = makefill
+        if self.command == 'plot':
+            func = makeline
+        else:
+            closed = kwargs.get('closed', True)
+            func = makefill
 
         if multicol:
             for j in range(y.shape[1]):
@@ -413,13 +441,6 @@ class _process_plot_var_args:
                     yield seg
                 remaining=remaining[2:]
 
-ValueType=type(mtrans.zero())
-def makeValue(v):
-    if type(v) == ValueType:
-        return v
-    else:
-        return mtrans.Value(v)
-
 
 class Axes(martist.Artist):
     """
@@ -431,16 +452,14 @@ class Axes(martist.Artist):
     connect to are 'xlim_changed' and 'ylim_changed' and the callback
     will be called with func(ax) where ax is the Axes instance
 
-
     """
+    name = "rectilinear"
 
-    scaled = {mtrans.IDENTITY : 'linear',
-              mtrans.LOG10 : 'log',
-              }
+    _shared_x_axes = cbook.Grouper()
+    _shared_y_axes = cbook.Grouper()
 
     def __str__(self):
-        return "Axes(%g,%g;%gx%g)"%(self._position[0].get(),self._position[1].get(),
-                                    self._position[2].get(),self._position[3].get())
+        return "Axes(%g,%g;%gx%g)" % tuple(self._position.bounds)
     def __init__(self, fig, rect,
                  axisbg = None, # defaults to rc axes.facecolor
                  frameon = True,
@@ -450,62 +469,69 @@ class Axes(martist.Artist):
                  **kwargs
                  ):
         """
+        Build an Axes instance in Figure fig with
+        rect=[left, bottom, width, height] in Figure coords
 
-        Build an Axes instance in Figure with
-        rect=[left, bottom, width,height in Figure coords
+        Optional keyword arguments:
 
-        adjustable: ['box' | 'datalim']
-        alpha: the alpha transparency
-        anchor: ['C', 'SW', 'S', 'SE', 'E', 'NE', 'N', 'NW', 'W']
-        aspect: ['auto' | 'equal' | aspect_ratio]
-        autoscale_on: boolean - whether or not to autoscale the viewlim
-        axis_bgcolor: any matplotlib color - see help(colors)
-        axisbelow: draw the grids and ticks below the other artists
-        cursor_props: a (float, color) tuple
-        figure: a Figure instance
-        frame_on: a boolean - draw the axes frame
-        label: the axes label
-        navigate: True|False
-        navigate_mode: the navigation toolbar button status: 'PAN', 'ZOOM', or None
-        position: [left, bottom, width,height in Figure coords
-        sharex : an Axes instance to share the x-axis with
-        sharey : an Axes instance to share the y-axis with
-        title: the title string
-        visible: a boolean - whether the axes is visible
-        xlabel: the xlabel
-        xlim: (xmin, xmax) view limits
-        xscale: ['log' | 'linear' ]
-        xticklabels: sequence of strings
-        xticks: sequence of floats
-        ylabel: the ylabel strings
-        ylim: (ymin, ymax) view limits
-        yscale: ['log' | 'linear']
-        yticklabels: sequence of strings
-        yticks: sequence of floats
-
-        """
+          ==============   ====================================================
+          Keyword          Description
+          ==============   ====================================================
+          adjustable       [ 'box' | 'datalim' ]
+          alpha            float: the alpha transparency
+          anchor           [ 'C', 'SW', 'S', 'SE', 'E', 'NE', 'N', 'NW', 'W' ]
+          aspect           [ 'auto' | 'equal' | aspect_ratio ]
+          autoscale_on     [ True | False ] whether or not to autoscale the
+                           viewlim
+          axis_bgcolor     any matplotlib color - see help(colors)
+          axisbelow        draw the grids and ticks below the other artists
+          cursor_props     a (float, color) tuple
+          figure           a Figure instance
+          frame_on         a boolean - draw the axes frame
+          label            the axes label
+          navigate         [ True | False ]
+          navigate_mode    [ 'PAN' | 'ZOOM' | None ] the navigation toolbar
+                           button status
+          position         [left, bottom, width, height] in Figure coords
+          sharex           an Axes instance to share the x-axis with
+          sharey           an Axes instance to share the y-axis with
+          title            the title string
+          visible          [ True | False ] whether the axes is visible
+          xlabel           the xlabel
+          xlim             (xmin, xmax) view limits
+          xscale           [%(scale)s]
+          xticklabels      sequence of strings
+          xticks           sequence of floats
+          ylabel           the ylabel strings
+          ylim             (ymin, ymax) view limits
+          yscale           [%(scale)s]
+          yticklabels      sequence of strings
+          yticks           sequence of floats
+          ==============   ====================================================
+        """ % {'scale': ' | '.join([repr(x) for x in mscale.get_scale_names()])}
         martist.Artist.__init__(self)
-        self._position = map(makeValue, rect)
-        self._originalPosition = rect
+        if isinstance(rect, mtransforms.Bbox):
+            self._position = rect
+        else:
+            self._position = mtransforms.Bbox.from_bounds(*rect)
+        self._originalPosition = self._position.frozen()
         self.set_axes(self)
         self.set_aspect('auto')
         self.set_adjustable('box')
         self.set_anchor('C')
 
-        # must be set before set_figure
         self._sharex = sharex
         self._sharey = sharey
-        # Flag: True if some other Axes instance is sharing our x or y axis
-        self._masterx = False
-        self._mastery = False
-        if sharex: sharex._masterx = True
-        if sharey: sharey._mastery = True
+        if sharex is not None:
+            self._shared_x_axes.join(self, sharex)
+        if sharey is not None:
+            self._shared_y_axes.join(self, sharey)
+
         self.set_label(label)
         self.set_figure(fig)
 
         # this call may differ for non-sep axes, eg polar
         self._init_axis()
-
 
         if axisbg is None: axisbg = rcParams['axes.facecolor']
         self._axisbg = axisbg
@@ -535,7 +561,6 @@ class Axes(martist.Artist):
         if self.yaxis is not None:
             self._ycid = self.yaxis.callbacks.connect('units finalize', self.relim)
 
-
     def get_window_extent(self, *args, **kwargs):
         'get the axes bounding box in display space; args and kwargs are empty'
         return self.bbox
@@ -544,147 +569,174 @@ class Axes(martist.Artist):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = maxis.XAxis(self)
         self.yaxis = maxis.YAxis(self)
-
-
-    def sharex_foreign(self, axforeign):
-        """
-        You can share your x-axis view limits with another Axes in the
-        same Figure by using the sharex and sharey property of the
-        Axes.  But this doesn't work for Axes in a different figure.
-        This function sets of the callbacks so that when the xaxis of
-        this Axes or the Axes in a foreign figure are changed, both
-        will be synchronized.
-
-        The connection ids for the self.callbacks and
-        axforeign.callbacks cbook.CallbackRegistry instances are
-        returned in case you want to disconnect the coupling
-        """
-
-        def follow_foreign_xlim(ax):
-            xmin, xmax = axforeign.get_xlim()
-            # do not emit here or we'll get a ping png effect
-            self.set_xlim(xmin, xmax, emit=False)
-            self.figure.canvas.draw_idle()
-
-        def follow_self_xlim(ax):
-            xmin, xmax = self.get_xlim()
-            # do not emit here or we'll get a ping png effect
-            axforeign.set_xlim(xmin, xmax, emit=False)
-            axforeign.figure.canvas.draw_idle()
-
-
-        cidForeign = axforeign.callbacks.connect('xlim_changed', follow_foreign_xlim)
-        cidSelf = self.callbacks.connect('xlim_changed', follow_self_xlim)
-        return cidSelf, cidForeign
-
-
-    def sharey_foreign(self, axforeign):
-        """
-        You can share your y-axis view limits with another Axes in the
-        same Figure by using the sharey and sharey property of the
-        Axes.  But this doesn't work for Axes in a different figure.
-        This function sets of the callbacks so that when the yaxis of
-        this Axes or the Axes in a foreign figure are changed, both
-        will be synchronized.
-
-        The connection ids for the self.callbacks and
-        axforeign.callbacks cbook.CallbackRegistry instances are
-        returned in case you want to disconnect the coupling
-        """
-
-        def follow_foreign_ylim(ax):
-            ymin, ymax = axforeign.get_ylim()
-            # do not emit here or we'll get a ping png effect
-            self.set_ylim(ymin, ymax, emit=False)
-            self.figure.canvas.draw_idle()
-
-        def follow_self_ylim(ax):
-            ymin, ymax = self.get_ylim()
-            # do not emit here or we'll get a ping png effect
-            axforeign.set_ylim(ymin, ymax, emit=False)
-            axforeign.figure.canvas.draw_idle()
-
-
-        cidForeign = axforeign.callbacks.connect('ylim_changed', follow_foreign_ylim)
-        cidSelf = self.callbacks.connect('ylim_changed', follow_self_ylim)
-        return cidSelf, cidForeign
+        self._update_transScale()
 
     def set_figure(self, fig):
         """
-        Set the Axes figure
+        Set the Axes' figure
 
-        ACCEPTS: a Figure instance
+        accepts a Figure instance
         """
         martist.Artist.set_figure(self, fig)
 
-        l, b, w, h = self._position
-        xmin = fig.bbox.ll().x()
-        xmax = fig.bbox.ur().x()
-        ymin = fig.bbox.ll().y()
-        ymax = fig.bbox.ur().y()
-        figw = xmax-xmin
-        figh = ymax-ymin
-        self.left   =  l*figw
-        self.bottom =  b*figh
-        self.right  =  (l+w)*figw
-        self.top    =  (b+h)*figh
-
-
-        Bbox = mtrans.Bbox
-        Point = mtrans.Point
-        self.bbox = Bbox(
-            Point(self.left, self.bottom),
-            Point(self.right, self.top ),
-            )
+        self.bbox = mtransforms.TransformedBbox(self._position, fig.transFigure)
         #these will be updated later as data is added
+        self.dataLim = mtransforms.Bbox.unit()
+        self.viewLim = mtransforms.Bbox.unit()
+        self.transScale = mtransforms.TransformWrapper(mtransforms.IdentityTransform())
+
         self._set_lim_and_transforms()
 
     def _set_lim_and_transforms(self):
         """
         set the dataLim and viewLim BBox attributes and the
-        transData and transAxes Transformation attributes
+        transScale, transData, transLimits and transAxes
+        transformations.
         """
+        self.transAxes = mtransforms.BboxTransformTo(self.bbox)
 
+        # Transforms the x and y axis separately by a scale factor
+        # It is assumed that this part will have non-linear components
+        self.transScale = mtransforms.TransformWrapper(mtransforms.IdentityTransform())
 
-        one = mtrans.one
-        zero = mtrans.zero
-        Point = mtrans.Point
-        Bbox = mtrans.Bbox
-        if self._sharex is not None:
-            left=self._sharex.viewLim.ll().x()
-            right=self._sharex.viewLim.ur().x()
-        else:
-            left=zero()
-            right=one()
-        if self._sharey is not None:
-            bottom=self._sharey.viewLim.ll().y()
-            top=self._sharey.viewLim.ur().y()
-        else:
-            bottom=zero()
-            top=one()
+        # An affine transformation on the data, generally to limit the
+        # range of the axes
+        self.transLimits = mtransforms.BboxTransformFrom(
+            mtransforms.TransformedBbox(self.viewLim, self.transScale))
 
+        # The parentheses are important for efficiency here -- they
+        # group the last two (which are usually affines) separately
+        # from the first (which, with log-scaling can be non-affine).
+        self.transData = self.transScale + (self.transLimits + self.transAxes)
 
+        self._xaxis_transform = mtransforms.blended_transform_factory(
+                self.axes.transData, self.axes.transAxes)
+        self._yaxis_transform = mtransforms.blended_transform_factory(
+                self.axes.transAxes, self.axes.transData)
 
-        self.viewLim = Bbox(Point(left, bottom), Point(right, top))
-        self.dataLim = mtrans.unit_bbox()
+    def get_xaxis_transform(self):
+        """
+        Get the transformation used for drawing x-axis labels, ticks
+        and gridlines.  The x-direction is in data coordinates and the
+        y-direction is in axis coordinates.
 
-        self.transData = mtrans.get_bbox_transform(
-            self.viewLim, self.bbox)
-        self.transAxes = mtrans.get_bbox_transform(
-            mtrans.unit_bbox(), self.bbox)
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return self._xaxis_transform
 
-        if self._sharex:
-            self.transData.set_funcx(self._sharex.transData.get_funcx())
+    def get_xaxis_text1_transform(self, pad_points):
+        """
+        Get the transformation used for drawing x-axis labels, which
+        will add the given amount of padding (in points) between the
+        axes and the label.  The x-direction is in data coordinates
+        and the y-direction is in axis coordinates.  Returns a 3-tuple
+        of the form::
 
-        if self._sharey:
-            self.transData.set_funcy(self._sharey.transData.get_funcy())
+          (transform, valign, halign)
+
+        where valign and halign are requested alignments for the text.
+
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return (self._xaxis_transform +
+                mtransforms.ScaledTranslation(0, -1 * pad_points / 72.0,
+                                              self.figure.dpi_scale_trans),
+                "top", "center")
+
+    def get_xaxis_text2_transform(self, pad_points):
+        """
+        Get the transformation used for drawing the secondary x-axis
+        labels, which will add the given amount of padding (in points)
+        between the axes and the label.  The x-direction is in data
+        coordinates and the y-direction is in axis coordinates.
+        Returns a 3-tuple of the form::
+
+          (transform, valign, halign)
+
+        where valign and halign are requested alignments for the text.
+
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return (self._xaxis_transform +
+                mtransforms.ScaledTranslation(0, pad_points / 72.0,
+                                              self.figure.dpi_scale_trans),
+                "bottom", "center")
+
+    def get_yaxis_transform(self):
+        """
+        Get the transformation used for drawing y-axis labels, ticks
+        and gridlines.  The x-direction is in axis coordinates and the
+        y-direction is in data coordinates.
+
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return self._yaxis_transform
+
+    def get_yaxis_text1_transform(self, pad_points):
+        """
+        Get the transformation used for drawing y-axis labels, which
+        will add the given amount of padding (in points) between the
+        axes and the label.  The x-direction is in axis coordinates
+        and the y-direction is in data coordinates.  Returns a 3-tuple
+        of the form::
+
+          (transform, valign, halign)
+
+        where valign and halign are requested alignments for the text.
+
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return (self._yaxis_transform +
+                mtransforms.ScaledTranslation(-1 * pad_points / 72.0, 0,
+                                               self.figure.dpi_scale_trans),
+                "center", "right")
+
+    def get_yaxis_text2_transform(self, pad_points):
+        """
+        Get the transformation used for drawing the secondary y-axis
+        labels, which will add the given amount of padding (in points)
+        between the axes and the label.  The x-direction is in axis
+        coordinates and the y-direction is in data coordinates.
+        Returns a 3-tuple of the form::
+
+          (transform, valign, halign)
+
+        where valign and halign are requested alignments for the text.
+
+        This transformation is primarily used by the Axis class, and
+        is meant to be overridden by new kinds of projections that may
+        need to place axis elements in different locations.
+        """
+        return (self._yaxis_transform +
+                mtransforms.ScaledTranslation(pad_points / 72.0, 0,
+                                               self.figure.dpi_scale_trans),
+                "center", "left")
+
+    def _update_transScale(self):
+        self.transScale.set(
+            mtransforms.blended_transform_factory(
+                self.xaxis.get_transform(), self.yaxis.get_transform()))
+        if hasattr(self, "lines"):
+            for line in self.lines:
+                line._transformed_path.invalidate()
 
     def get_position(self, original=False):
-        'Return the axes rectangle left, bottom, width, height'
+        'Return the a copy of the axes rectangle as a Bbox'
         if original:
-            return self._originalPosition[:]
+            return self._originalPosition.frozen()
         else:
-            return [val.get() for val in self._position]
+            return self._position.frozen()
+
 
     def set_position(self, pos, which='both'):
         """
@@ -695,18 +747,28 @@ class Axes(martist.Artist):
         used, but which may be modified by apply_aspect, and a second
         which is the starting point for apply_aspect.
 
-        which = 'active' to change the first;
-                'original' to change the second;
-                'both' to change both
+        Required arguments:
+          pos:
+            len(4) sequence of floats, or a Bbox object
 
-        ACCEPTS: len(4) sequence of floats
+        Optional keyword arguments:
+          which:
+
+            ==========   ====================
+            value        description
+            ==========   ====================
+            'active'     to change the first
+            'original'   to change the second
+            'both'       to change both
+            ==========   ====================
+
         """
+        if not isinstance(pos, mtransforms.BboxBase):
+            pos = mtransforms.Bbox.from_bounds(*pos)
         if which in ('both', 'active'):
-            # Change values within self._position--don't replace it.
-            for num,val in zip(pos, self._position):
-                val.set(num)
+            self._position.set(pos)
         if which in ('both', 'original'):
-            self._originalPosition = pos
+            self._originalPosition.set(pos)
 
     def _set_artist_props(self, a):
         'set the boilerplate props for artists added to axes'
@@ -715,15 +777,25 @@ class Axes(martist.Artist):
             a.set_transform(self.transData)
         a.axes = self
 
+    def get_axes_patch(self):
+        """
+        Returns the patch used to draw the background of the axes.  It
+        is also used as the clipping path for any data elements on the
+        axes.
+
+        In the standard axes, this is a rectangle, but in other
+        projections it may not be.
+
+        Intended to be overridden by new projection types.
+        """
+        return mpatches.Rectangle((0.0, 0.0), 1.0, 1.0)
+
     def cla(self):
         'Clear the current axes'
-
         self.xaxis.cla()
         self.yaxis.cla()
-        self.set_xscale('linear')
-        self.set_yscale('linear')
 
-        self.dataLim.ignore(1)
+        self.ignore_existing_data_limits = True
         self.callbacks = cbook.CallbackRegistry(('xlim_changed', 'ylim_changed'))
 
         if self._sharex is not None:
@@ -747,39 +819,58 @@ class Axes(martist.Artist):
         self.collections = []  # collection.Collection instances
 
         self._autoscaleon = True
+        self.set_xscale('linear')
+        self.set_yscale('linear')
 
         self.grid(self._gridOn)
         props = font_manager.FontProperties(size=rcParams['axes.titlesize'])
+
+
+        self.titleOffsetTrans = mtransforms.ScaledTranslation(
+            0.0, 5.0 / 72.0, self.figure.dpi_scale_trans)
         self.title =  mtext.Text(
-            x=0.5, y=1.02, text='',
+            x=0.5, y=1.0, text='',
             fontproperties=props,
             verticalalignment='bottom',
             horizontalalignment='center',
             )
-        self.title.set_transform(self.transAxes)
+        self.title.set_transform(self.transAxes + self.titleOffsetTrans)
         self.title.set_clip_box(None)
 
         self._set_artist_props(self.title)
 
-        self.axesPatch = mpatches.Rectangle(
-            xy=(0,0), width=1, height=1,
-            facecolor=self._axisbg,
-            edgecolor=rcParams['axes.edgecolor'],
-            )
+        self.axesPatch = self.get_axes_patch()
         self.axesPatch.set_figure(self.figure)
-        self.axesPatch.set_transform(self.transAxes)
+        self.axesPatch.set_facecolor(self._axisbg)
+        self.axesPatch.set_edgecolor(rcParams['axes.edgecolor'])
         self.axesPatch.set_linewidth(rcParams['axes.linewidth'])
-        self.axesFrame = mlines.Line2D((0,1,1,0,0), (0,0,1,1,0),
-                            linewidth=rcParams['axes.linewidth'],
-                            color=rcParams['axes.edgecolor'],
-                            figure=self.figure)
+        self.axesPatch.set_transform(self.transAxes)
+
+        self.axesFrame = self.get_axes_patch()
+        self.axesFrame.set_figure(self.figure)
+        self.axesFrame.set_facecolor('none')
+        self.axesFrame.set_edgecolor(rcParams['axes.edgecolor'])
+        self.axesFrame.set_linewidth(rcParams['axes.linewidth'])
         self.axesFrame.set_transform(self.transAxes)
         self.axesFrame.set_zorder(2.5)
         self.axison = True
 
+        self.xaxis.set_clip_path(self.axesPatch)
+        self.yaxis.set_clip_path(self.axesPatch)
+
+
     def clear(self):
         'clear the axes'
         self.cla()
+
+    def set_color_cycle(self, clist):
+        """
+        Set the color cycle for any future plot commands on this Axes.
+
+        clist is a list of mpl color specifiers.
+        """
+        self._get_lines.set_color_cycle(clist)
+
 
     def ishold(self):
         'return the HOLD status of the axes'
@@ -787,15 +878,21 @@ class Axes(martist.Artist):
 
     def hold(self, b=None):
         """
-        HOLD(b=None)
+        call signature::
+
+          hold(b=None)
 
         Set the hold state.  If hold is None (default), toggle the
         hold state.  Else set the hold state to boolean value b.
 
-        Eg
-            hold()      # toggle hold
-            hold(True)  # hold is on
-            hold(False) # hold is off
+        Examples:
+
+        * toggle hold:
+          >>> hold()
+        * turn hold on:
+          >>> hold(True)
+        * turn hold off
+          >>> hold(False)
 
 
         When hold is True, subsequent plot commands will be added to
@@ -803,8 +900,10 @@ class Axes(martist.Artist):
         figure will be cleared on the next plot command
 
         """
-        if b is None: self._hold = not self._hold
-        else: self._hold = b
+        if b is None:
+            self._hold = not self._hold
+        else:
+            self._hold = b
 
     def get_aspect(self):
         return self._aspect
@@ -812,25 +911,39 @@ class Axes(martist.Artist):
     def set_aspect(self, aspect, adjustable=None, anchor=None):
         """
         aspect:
-           'auto'   -  automatic; fill position rectangle with data
-           'normal' -  same as 'auto'; deprecated
-           'equal'  -  same scaling from data to plot units for x and y
-            num     -  a circle will be stretched such that the height
-                       is num times the width. aspect=1 is the same as
-                       aspect='equal'.
+
+          ========   ================================================
+          value      description
+          ========   ================================================
+          'auto'     automatic; fill position rectangle with data
+          'normal'   same as 'auto'; deprecated
+          'equal'    same scaling from data to plot units for x and y
+           num       a circle will be stretched such that the height
+                     is num times the width. aspect=1 is the same as
+                     aspect='equal'.
+          ========   ================================================
 
         adjustable:
-            'box'      - change physical size of axes
-            'datalim'  - change xlim or ylim
+
+          =========   ============================
+          value       description
+          =========   ============================
+          'box'       change physical size of axes
+          'datalim'   change xlim or ylim
+          =========   ============================
 
         anchor:
-            'C'     - centered
-            'SW'    - lower left corner
-            'S'     - middle of bottom edge
-            'SE'    - lower right corner
-                 etc.
 
-        ACCEPTS: ['auto' | 'equal' | aspect_ratio]
+          =====   =====================
+          value   description
+          =====   =====================
+          'C'     centered
+          'SW'    lower left corner
+          'S'     middle of bottom edge
+          'SE'    lower right corner
+          etc.
+          =====   =====================
+
         """
         if aspect in ('normal', 'auto'):
             self._aspect = 'auto'
@@ -849,7 +962,7 @@ class Axes(martist.Artist):
 
     def set_adjustable(self, adjustable):
         """
-        ACCEPTS: ['box' | 'datalim']
+        ACCEPTS: [ 'box' | 'datalim' ]
         """
         if adjustable in ('box', 'datalim'):
             self._adjustable = adjustable
@@ -861,55 +974,80 @@ class Axes(martist.Artist):
 
     def set_anchor(self, anchor):
         """
-        ACCEPTS: ['C', 'SW', 'S', 'SE', 'E', 'NE', 'N', 'NW', 'W']
+        anchor:
+
+          =====  ============
+          value  description
+          =====  ============
+          'C'    Center
+          'SW'   bottom left
+          'S'    bottom
+          'SE'   bottom right
+          'E'    right
+          'NE'   top right
+          'N'    top
+          'NW'   top left
+          'W'    left
+          =====  ============
+
         """
-        if anchor in mtrans.PBox.coefs.keys() or len(anchor) == 2:
+        if anchor in mtransforms.Bbox.coefs.keys() or len(anchor) == 2:
             self._anchor = anchor
         else:
             raise ValueError('argument must be among %s' %
-                                ', '.join(PBox.coefs.keys()))
+                                ', '.join(mtransforms.BBox.coefs.keys()))
 
+    def get_data_ratio(self):
+        """
+        Returns the aspect ratio of the raw data.
 
-    def apply_aspect(self, data_ratio = None):
-        '''
-        Use self._aspect and self._adjustable to modify the
-        axes box or the view limits.
-        The data_ratio kwarg is set to 1 for polar axes.  It is
-        used only when _adjustable is 'box'.
-        '''
-
-        if self._aspect == 'auto':
-            self.set_position( self._originalPosition , 'active')
-            return
-
-        if self._aspect == 'equal':
-            A = 1
-        else:
-            A = self._aspect
-
-        #Ensure at drawing time that any Axes involved in axis-sharing
-        # does not have its position changed.
-        if self._masterx or self._mastery or self._sharex or self._sharey:
-            self._adjustable = 'datalim'
-
-        figW,figH = self.get_figure().get_size_inches()
-        fig_aspect = figH/figW
-        #print 'figW, figH, fig_aspect', figW, figH, fig_aspect
+        This method is intended to be overridden by new projection
+        types.
+        """
         xmin,xmax = self.get_xbound()
         xsize = max(math.fabs(xmax-xmin), 1e-30)
         ymin,ymax = self.get_ybound()
         ysize = max(math.fabs(ymax-ymin), 1e-30)
-        if self._adjustable == 'box':
-            if data_ratio is None:
-                data_ratio = ysize/xsize
-            box_aspect = A * data_ratio
-            pb = mtrans.PBox(self._originalPosition)
-            pb1 = pb.shrink_to_aspect(box_aspect, fig_aspect)
-            self.set_position(pb1.anchor(self._anchor), 'active')
+        return ysize/xsize
+
+    def apply_aspect(self, position=None):
+        '''
+        Use self._aspect and self._adjustable to modify the
+        axes box or the view limits.
+        '''
+        if position is None:
+            position = self.get_position(True)
+
+        aspect = self.get_aspect()
+        if aspect == 'auto':
+            self.set_position( position , 'active')
             return
 
+        if aspect == 'equal':
+            A = 1
+        else:
+            A = aspect
 
-        l,b,w,h = self.get_position(original=True)
+        #Ensure at drawing time that any Axes involved in axis-sharing
+        # does not have its position changed.
+        if self in self._shared_x_axes or self in self._shared_y_axes:
+            self._adjustable = 'datalim'
+
+        figW,figH = self.get_figure().get_size_inches()
+        fig_aspect = figH/figW
+        if self._adjustable == 'box':
+            box_aspect = A * self.get_data_ratio()
+            pb = position.frozen()
+            pb1 = pb.shrunk_to_aspect(box_aspect, pb, fig_aspect)
+            self.set_position(pb1.anchored(self.get_anchor(), pb), 'active')
+            return
+
+        xmin,xmax = self.get_xbound()
+        xsize = max(math.fabs(xmax-xmin), 1e-30)
+        ymin,ymax = self.get_ybound()
+        ysize = max(math.fabs(ymax-ymin), 1e-30)
+
+        l,b,w,h = position.bounds
         box_aspect = fig_aspect * (h/w)
         data_ratio = box_aspect / A
 
@@ -920,8 +1058,8 @@ class Axes(martist.Artist):
             #print 'good enough already'
             return
         dL = self.dataLim
-        xr = 1.05 * dL.width()
-        yr = 1.05 * dL.height()
+        xr = 1.05 * dL.width
+        yr = 1.05 * dL.height
         xmarg = xsize - xr
         ymarg = ysize - yr
         Ysize = data_ratio * xsize
@@ -933,10 +1071,10 @@ class Axes(martist.Artist):
         #print 'xmin, xmax, ymin, ymax', xmin, xmax, ymin, ymax
         #print 'xsize, Xsize, ysize, Ysize', xsize, Xsize, ysize, Ysize
 
-        changex = ((self._sharey or self._mastery) and not
-                            (self._sharex or self._masterx))
-        changey = ((self._sharex or self._masterx) and not
-                            (self._sharey or self._mastery))
+        changex = (self in self._shared_y_axes
+                   and self not in self._shared_x_axes)
+        changey = (self in self._shared_x_axes
+                   and self not in self._shared_y_axes)
         if changex and changey:
             warnings.warn("adjustable='datalim' cannot work with shared x and y axes")
             return
@@ -966,8 +1104,6 @@ class Axes(martist.Artist):
             #print 'New x0, x1:', x0, x1
             #print 'New xsize, ysize/xsize', x1-x0, ysize/(x1-x0)
 
-
-
     def axis(self, *v, **kwargs):
         '''
         Convenience method for manipulating the x and y view limits
@@ -984,7 +1120,7 @@ class Axes(martist.Artist):
                 self.set_autoscale_on(True)
                 self.set_aspect('auto')
                 self.autoscale_view()
-                self.apply_aspect()
+                # self.apply_aspect()
                 if s=='equal':
                     self.set_aspect('equal', adjustable='datalim')
                 elif s == 'scaled':
@@ -1025,7 +1161,6 @@ class Axes(martist.Artist):
         self.set_ylim([v[2], v[3]])
 
         return v
-
 
     def get_child_artists(self):
         """
@@ -1095,24 +1230,26 @@ class Axes(martist.Artist):
         a.set_axes(self)
         self.artists.append(a)
         self._set_artist_props(a)
+        a.set_clip_path(self.axesPatch)
         a._remove_method = lambda h: self.artists.remove(h)
 
-    def add_collection(self, collection, autolim=False):
+    def add_collection(self, collection, autolim=True):
         'add a Collection instance to Axes'
         label = collection.get_label()
         if not label:
             collection.set_label('collection%d'%len(self.collections))
         self.collections.append(collection)
         self._set_artist_props(collection)
-        collection.set_clip_box(self.bbox)
+        collection.set_clip_path(self.axesPatch)
         if autolim:
-            self.update_datalim(collection.get_verts(self.transData))
+            if collection._paths and len(collection._paths):
+                self.update_datalim(collection.get_datalim(self.transData))
         collection._remove_method = lambda h: self.collections.remove(h)
 
     def add_line(self, line):
         'Add a line to the list of plot lines'
         self._set_artist_props(line)
-        line.set_clip_box(self.bbox)
+        line.set_clip_path(self.axesPatch)
 
         self._update_line_limits(line)
         if not line.get_label():
@@ -1121,17 +1258,8 @@ class Axes(martist.Artist):
         line._remove_method = lambda h: self.lines.remove(h)
 
     def _update_line_limits(self, line):
-        xdata = line.get_xdata(orig=False)
-        ydata = line.get_ydata(orig=False)
-
-        if line.get_transform() != self.transData:
-            xys = self._get_verts_in_data_coords(
-                line.get_transform(), zip(xdata, ydata))
-            xdata = npy.array([x for x,y in xys])
-            ydata = npy.array([y for x,y in xys])
-
-        self.update_datalim_numerix( xdata, ydata )
-
+        xydata = line.get_xydata()
+        self.update_datalim( xydata )
 
     def add_patch(self, p):
         """
@@ -1141,27 +1269,38 @@ class Axes(martist.Artist):
         """
 
         self._set_artist_props(p)
-        p.set_clip_box(self.bbox)
+        p.set_clip_path(self.axesPatch)
         self._update_patch_limits(p)
         self.patches.append(p)
         p._remove_method = lambda h: self.patches.remove(h)
 
     def _update_patch_limits(self, p):
         'update the datalimits for patch p'
-        xys = self._get_verts_in_data_coords(
-            p.get_transform(), p.get_verts())
-        self.update_datalim(xys)
+        # hist can add zero height Rectangles, which is useful to keep
+        # the bins, counts and patches lined up, but it throws off log
+        # scaling.  We'll ignore rects with zero height or width in
+        # the auto-scaling
+        if isinstance(p, mpatches.Rectangle) and (p.get_width()==0. or p.get_height()==0.):
+            return
 
+        vertices = p.get_patch_transform().transform(p.get_path().vertices)
+        if p.get_data_transform() != self.transData:
+            transform = p.get_data_transform() + self.transData.inverted()
+            xys = transform.transform(vertices)
+
+        self.update_datalim(vertices)
 
     def add_table(self, tab):
         'Add a table instance to the list of axes tables'
         self._set_artist_props(tab)
         self.tables.append(tab)
+        tab.set_clip_path(self.axesPatch)
         tab._remove_method = lambda h: self.tables.remove(h)
 
     def relim(self):
         'recompute the datalimits based on current artists'
         self.dataLim.ignore(True)
+        self.ignore_existing_data_limits = True
         for line in self.lines:
             self._update_line_limits(line)
 
@@ -1174,10 +1313,12 @@ class Axes(martist.Artist):
         # limits and set the bound to be the bounds of the xydata.
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
-        if iterable(xys) and not len(xys): return
-        xys = npy.asarray(xys)
-        self.dataLim.update_numerix_xy(xys, -1)
 
+        if iterable(xys) and not len(xys): return
+        if not ma.isMaskedArray(xys):
+            xys = np.asarray(xys)
+        self.dataLim.update_from_data_xy(xys, self.ignore_existing_data_limits)
+        self.ignore_existing_data_limits = False
 
     def update_datalim_numerix(self, x, y):
         'Update the data lim bbox with seq of xy tups'
@@ -1185,19 +1326,13 @@ class Axes(martist.Artist):
         # limits and set the bound to be the bounds of the xydata.
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
-        #print type(x), type(y)
         if iterable(x) and not len(x): return
-        self.dataLim.update_numerix(x, y, -1)
+        self.dataLim.update_from_data(x, y, self.ignore_existing_data_limits)
+        self.ignore_existing_data_limits = False
 
-    def _get_verts_in_data_coords(self, trans, xys):
-        if trans == self.transData:
-            return xys
-        # data is not in axis data units.  We must transform it to
-        # display and then back to data to get it in data units
-        #xys = trans.seq_xy_tups(xys)
-        #return [ self.transData.inverse_xy_tup(xy) for xy in xys]
-        xys = trans.numerix_xy(npy.asarray(xys))
-        return self.transData.inverse_numerix_xy(xys)
+    def update_datalim_bounds(self, bounds):
+        'Update the datalim to include the given Bbox'
+        self.dataLim.set(Bbox.union([self.dataLim, bounds]))
 
     def _process_unit_info(self, xdata=None, ydata=None, kwargs=None):
         'look for unit kwargs and update the axis instances as necessary'
@@ -1225,9 +1360,9 @@ class Axes(martist.Artist):
                 #print '\tkw setting yunits', yunits
                 self.yaxis.set_units(yunits)
 
-    def in_axes(self, xwin, ywin):
-        'return True is the point xwin, ywin (display coords) are in the Axes'
-        return self.bbox.contains(xwin, ywin)
+    def in_axes(self, mouseevent):
+        'return True if the given mouseevent (in display coords) is in the Axes'
+        return self.axesPatch.contains(mouseevent)[0]
 
     def get_autoscale_on(self):
         """
@@ -1239,10 +1374,9 @@ class Axes(martist.Artist):
         """
         Set whether autoscaling is applied on plot commands
 
-        ACCEPTS: True|False
+        accepts: True|False
         """
         self._autoscaleon = b
-
 
     def autoscale_view(self, tight=False, scalex=True, scaley=True):
         """
@@ -1252,26 +1386,23 @@ class Axes(martist.Artist):
         axis direction reversal that has already been done.
         """
         # if image data only just use the datalim
-
         if not self._autoscaleon: return
         if (tight or (len(self.images)>0 and
                       len(self.lines)==0 and
                       len(self.patches)==0)):
 
-            if scalex: self.set_xbound(self.dataLim.intervalx().get_bounds())
+            if scalex: self.set_xbound(self.dataLim.intervalx)
 
-            if scaley: self.set_ybound(self.dataLim.intervaly().get_bounds())
+            if scaley: self.set_ybound(self.dataLim.intervaly)
             return
 
         if scalex:
-            xl = self.get_xbound()
             XL = self.xaxis.get_major_locator().autoscale()
             self.set_xbound(XL)
         if scaley:
-            ylocator = self.yaxis.get_major_locator()
-            yl = self.get_ybound()
-            YL = ylocator.autoscale()
+            YL = self.yaxis.get_major_locator().autoscale()
             self.set_ybound(YL)
+
     #### Drawing
 
     def draw(self, renderer=None, inframe=False):
@@ -1283,10 +1414,12 @@ class Axes(martist.Artist):
             raise RuntimeError('No renderer defined')
         if not self.get_visible(): return
         renderer.open_group('axes')
-        self.apply_aspect()
-        self.transData.freeze()  # eval the lazy objects
-        self.transAxes.freeze()
-        if self.axison and self._frameon: self.axesPatch.draw(renderer)
+
+        self.apply_aspect(self.get_position(True))
+
+        if self.axison and self._frameon:
+            self.axesPatch.draw(renderer)
+
         artists = []
 
 
@@ -1298,22 +1431,28 @@ class Axes(martist.Artist):
             # make a composite image blending alpha
             # list of (mimage.Image, ox, oy)
 
-
             mag = renderer.get_image_magnification()
             ims = [(im.make_image(mag),0,0)
                    for im in self.images if im.get_visible()]
 
 
-            im = mimage.from_images(self.bbox.height()*mag,
-                                    self.bbox.width()*mag,
+            l, b, r, t = self.bbox.extents
+            width = mag*((round(r) + 0.5) - (round(l) - 0.5))
+            height = mag*((round(t) + 0.5) - (round(b) - 0.5))
+            im = mimage.from_images(height,
+                                    width,
                                     ims)
+            if self.images[0].origin=='upper':
+                im.flipud_out()
+
             im.is_grayscale = False
-            l, b, w, h = self.bbox.get_bounds()
+            l, b, w, h = self.bbox.bounds
             # composite images need special args so they will not
             # respect z-order for now
-            renderer.draw_image(l, b, im, self.bbox)
-
-
+            renderer.draw_image(
+                round(l), round(b), im, self.bbox,
+                self.axesPatch.get_path(),
+                self.axesPatch.get_transform())
 
         artists.extend(self.collections)
         artists.extend(self.patches)
@@ -1335,16 +1474,13 @@ class Axes(martist.Artist):
         if self.axison and self._frameon:
             artists.append(self.axesFrame)
 
-        # keep track of i to guarantee stable sort for python 2.2
         dsu = [ (a.zorder, i, a) for i, a in enumerate(artists)
-                if not a.get_animated()]
+                if not a.get_animated() ]
         dsu.sort()
 
         for zorder, i, a in dsu:
             a.draw(renderer)
 
-        self.transData.thaw()  # release the lazy objects
-        self.transAxes.thaw()  # release the lazy objects
         renderer.close_group('axes')
         self._cachedRenderer = renderer
 
@@ -1392,7 +1528,7 @@ class Axes(martist.Artist):
         """
         Set whether the axes rectangle patch is drawn
 
-        ACCEPTS: True|False
+        ACCEPTS: [ True | False ]
         """
         self._frameon = b
 
@@ -1406,24 +1542,28 @@ class Axes(martist.Artist):
         """
         Set whether the axis ticks and gridlines are above or below most artists
 
-        ACCEPTS: True|False
+        ACCEPTS: [ True | False ]
         """
         self._axisbelow = b
 
     def grid(self, b=None, **kwargs):
         """
-        GRID(self, b=None, **kwargs)
-        Set the axes grids on or off; b is a boolean
+        call signature::
 
-        if b is None and len(kwargs)==0, toggle the grid state.  if
-        kwargs are supplied, it is assumed that you want a grid and b
-        is thus set to True
+          grid(self, b=None, **kwargs)
 
-        kawrgs are used to set the grid line properties, eg
+        Set the axes grids on or off; *b* is a boolean
+
+        If *b* is *None* and len(kwargs)==0, toggle the grid state.  If
+        kwargs are supplied, it is assumed that you want a grid and *b*
+        is thus set to *True*
+
+        kawrgs are used to set the grid line properties, eg::
 
           ax.grid(color='r', linestyle='-', linewidth=2)
 
-        Valid Line2D kwargs are
+        Valid :class:`~matplotlib.lines.Line2D` kwargs are
+
         %(Line2D)s
         """
         if len(kwargs): b = True
@@ -1436,10 +1576,15 @@ class Axes(martist.Artist):
         Convenience method for manipulating the ScalarFormatter
         used by default for linear axes.
 
-        kwargs:
-            style = 'sci' (or 'scientific') or 'plain';
-                        plain turns off scientific notation
-            axis = 'x', 'y', or 'both'
+        Optional keyword arguments:
+
+          =======   =====================================
+          Keyword   Description
+          =======   =====================================
+          style     [ 'sci' (or 'scientific') | 'plain' ]
+                    plain turns off scientific notation
+          axis      [ 'x' | 'y' | 'both' ]
+          =======   =====================================
 
         Only the major ticks are affected.
         If the method is called when the ScalarFormatter is not
@@ -1471,19 +1616,11 @@ class Axes(martist.Artist):
                 self.yaxis.major.formatter.set_scientific(sb)
 
     def set_axis_off(self):
-        """
-        turn off the axis
-
-        ACCEPTS: void
-        """
+        """turn off the axis"""
         self.axison = False
 
     def set_axis_on(self):
-        """
-        turn on the axis
-
-        ACCEPTS: void
-        """
+        """turn on the axis"""
         self.axison = True
 
     def get_axis_bgcolor(self):
@@ -1513,16 +1650,22 @@ class Axes(martist.Artist):
         return right < left
 
     def get_xbound(self):
-        "Returns the x-axis numerical bounds in the form of lowerBound < upperBound"
+        """
+        Returns the x-axis numerical bounds where::
+
+          lowerBound < upperBound
+
+        """
         left, right = self.get_xlim()
         if left < right:
-           return left, right
+            return left, right
         else:
-           return right, left
+            return right, left
 
     def set_xbound(self, lower=None, upper=None):
-        """Set the lower and upper numerical bounds of the x-axis.
-           This method will honor axes inversion regardless of parameter order.
+        """
+        Set the lower and upper numerical bounds of the x-axis.
+        This method will honor axes inversion regardless of parameter order.
         """
         if upper is None and iterable(lower):
             lower,upper = lower
@@ -1544,33 +1687,40 @@ class Axes(martist.Artist):
                 self.set_xlim(upper, lower)
 
     def get_xlim(self):
-        'Get the x axis range [xmin, xmax]'
-        return self.viewLim.intervalx().get_bounds()
-
+        """
+        Get the x-axis range [xmin, xmax]
+        """
+        return self.viewLim.intervalx
 
     def set_xlim(self, xmin=None, xmax=None, emit=True, **kwargs):
         """
-        set_xlim(self, *args, **kwargs):
+        call signature::
 
-        Set the limits for the xaxis; v = [xmin, xmax]
+          set_xlim(self, *args, **kwargs)
 
-        set_xlim((valmin, valmax))
-        set_xlim(valmin, valmax)
-        set_xlim(xmin=1) # xmax unchanged
-        set_xlim(xmax=1) # xmin unchanged
+        Set the limits for the xaxis
 
-        Valid kwargs:
+        Returns the current xlimits as a length 2 tuple: [xmin, xmax]
 
-        xmin : the min of the xlim
-        xmax : the max of the xlim
-        emit : notify observers of lim change
+        Examples::
 
+          set_xlim((valmin, valmax))
+          set_xlim(valmin, valmax)
+          set_xlim(xmin=1) # xmax unchanged
+          set_xlim(xmax=1) # xmin unchanged
 
-        Returns the current xlimits as a length 2 tuple
+        Valid keyword arguments:
+
+          =======   ==============================
+          Keyword   Description
+          =======   ==============================
+          xmin      the min of the xlim
+          xmax      the max of the xlim
+          emit      notify observers of lim change
+          =======   ==============================
 
         ACCEPTS: len(2) sequence of floats
         """
-
         if xmax is None and iterable(xmin):
             xmin,xmax = xmin
 
@@ -1585,55 +1735,47 @@ class Axes(martist.Artist):
         if xmin is None: xmin = old_xmin
         if xmax is None: xmax = old_xmax
 
-        if (self.transData.get_funcx().get_type()==mtrans.LOG10
-            and min(xmin, xmax)<=0):
-            raise ValueError('Cannot set nonpositive limits with log transform')
+        xmin, xmax = mtransforms.nonsingular(xmin, xmax, increasing=False)
+        xmin, xmax = self.xaxis.limit_range_for_scale(xmin, xmax)
 
-        xmin, xmax = mtrans.nonsingular(xmin, xmax, increasing=False)
-        self.viewLim.intervalx().set_bounds(xmin, xmax)
-        if emit: self.callbacks.process('xlim_changed', self)
+        self.viewLim.intervalx = (xmin, xmax)
+
+        if emit:
+            self.callbacks.process('xlim_changed', self)
+            # Call all of the other x-axes that are shared with this one
+            for other in self._shared_x_axes.get_siblings(self):
+                if other is not self:
+                    other.set_xlim(self.viewLim.intervalx, emit=False)
+                    if other.figure != self.figure and other.figure.canvas is not None:
+                        other.figure.canvas.draw_idle()
 
         return xmin, xmax
 
     def get_xscale(self):
-        'return the xaxis scale string: log or linear'
-        return self.scaled[self.transData.get_funcx().get_type()]
+        'return the xaxis scale string: %s' % (
+            ", ".join(mscale.get_scale_names()))
+        return self.xaxis.get_scale()
 
-    def set_xscale(self, value, basex = 10, subsx=None):
+    def set_xscale(self, value, **kwargs):
         """
-        SET_XSCALE(value, basex=10, subsx=None)
+        call signature::
 
-        Set the xscaling: 'log' or 'linear'
+          set_xscale(value)
 
-        If value is 'log', the additional kwargs have the following meaning
+        Set the scaling of the x-axis: %(scale)s
 
-            * basex: base of the logarithm
+        ACCEPTS: [%(scale)s]
 
-            * subsx: a sequence of the location of the minor ticks;
-              None defaults to autosubs, which depend on the number of
-              decades in the plot.  Eg for base 10, subsx=(1,2,5) will
-              put minor ticks on 1,2,5,11,12,15,21, ....To turn off
-              minor ticking, set subsx=[]
-
-        ACCEPTS: ['log' | 'linear' ]
+        Different kwargs are accepted, depending on the scale:
+        %(scale_docs)s
         """
+        self.xaxis.set_scale(value, **kwargs)
+        self.autoscale_view()
+        self._update_transScale()
 
-        #if subsx is None: subsx = range(2, basex)
-        assert(value.lower() in ('log', 'linear', ))
-        if value == 'log':
-            self.xaxis.set_major_locator(mticker.LogLocator(basex))
-            self.xaxis.set_major_formatter(mticker.LogFormatterMathtext(basex))
-            self.xaxis.set_minor_locator(mticker.LogLocator(basex,subsx))
-            self.transData.get_funcx().set_type(mtrans.LOG10)
-            minx, maxx = self.get_xlim()
-            if min(minx, maxx)<=0:
-                self.autoscale_view()
-        elif value == 'linear':
-            self.xaxis.set_major_locator(mticker.AutoLocator())
-            self.xaxis.set_major_formatter(mticker.ScalarFormatter())
-            self.xaxis.set_minor_locator(mticker.NullLocator())
-            self.xaxis.set_minor_formatter(mticker.NullFormatter())
-            self.transData.get_funcx().set_type( mtrans.IDENTITY )
+    set_xscale.__doc__ = cbook.dedent(set_xscale.__doc__) % {
+        'scale': ' | '.join([repr(x) for x in mscale.get_scale_names()]),
+        'scale_docs': mscale.get_scale_docs().strip()}
 
     def get_xticks(self, minor=False):
         'Return the x ticks as a list of locations'
@@ -1661,7 +1803,9 @@ class Axes(martist.Artist):
 
     def set_xticklabels(self, labels, fontdict=None, minor=False, **kwargs):
         """
-        set_xticklabels(labels, fontdict=None, minor=False, **kwargs)
+        call signature::
+
+          set_xticklabels(labels, fontdict=None, minor=False, **kwargs)
 
         Set the xtick labels with list of strings labels Return a list of axis
         text instances.
@@ -1688,9 +1832,9 @@ class Axes(martist.Artist):
         "Returns the y-axis numerical bounds in the form of lowerBound < upperBound"
         left, right = self.get_ylim()
         if left < right:
-           return left, right
+            return left, right
         else:
-           return right, left
+            return right, left
 
     def set_ybound(self, lower=None, upper=None):
         """Set the lower and upper numerical bounds of the y-axis.
@@ -1716,32 +1860,37 @@ class Axes(martist.Artist):
                 self.set_ylim(upper, lower)
 
     def get_ylim(self):
-        'Get the y axis range [ymin, ymax]'
-        return self.viewLim.intervaly().get_bounds()
+        """
+        Get the y-axis range [xmin, xmax]
+        """
+        return self.viewLim.intervaly
 
     def set_ylim(self, ymin=None, ymax=None, emit=True, **kwargs):
         """
-        set_ylim(self, *args, **kwargs):
+        call signature::
 
-        Set the limits for the yaxis; v = [ymin, ymax]
+          set_ylim(self, *args, **kwargs):
 
-        set_ylim((valmin, valmax))
-        set_ylim(valmin, valmax)
-        set_ylim(ymin=1) # ymax unchanged
-        set_ylim(ymax=1) # ymin unchanged
+        Set the limits for the yaxis; v = [ymin, ymax]::
 
-        Valid kwargs:
+          set_ylim((valmin, valmax))
+          set_ylim(valmin, valmax)
+          set_ylim(ymin=1) # ymax unchanged
+          set_ylim(ymax=1) # ymin unchanged
 
-        ymin : the min of the ylim
-        ymax : the max of the ylim
-        emit : notify observers of lim change
+        Keyword arguments:
+
+        ymin: scalar
+            the min of the ylim
+        ymax: scalar
+            the max of the ylim
+        emit: [ True | False ]
+            notify observers of lim change
 
         Returns the current ylimits as a length 2 tuple
 
         ACCEPTS: len(2) sequence of floats
         """
-
-
         if ymax is None and iterable(ymin):
             ymin,ymax = ymin
 
@@ -1755,57 +1904,45 @@ class Axes(martist.Artist):
         if ymin is None: ymin = old_ymin
         if ymax is None: ymax = old_ymax
 
-        if (self.transData.get_funcy().get_type()==mtrans.LOG10
-            and min(ymin, ymax)<=0):
-            raise ValueError('Cannot set nonpositive limits with log transform')
+        ymin, ymax = mtransforms.nonsingular(ymin, ymax, increasing=False)
+        ymin, ymax = self.yaxis.limit_range_for_scale(ymin, ymax)
+        self.viewLim.intervaly = (ymin, ymax)
 
-        ymin, ymax = mtrans.nonsingular(ymin, ymax, increasing=False)
-        self.viewLim.intervaly().set_bounds(ymin, ymax)
-        if emit: self.callbacks.process('ylim_changed', self)
-
+        if emit:
+            self.callbacks.process('ylim_changed', self)
+            # Call all of the other y-axes that are shared with this one
+            for other in self._shared_y_axes.get_siblings(self):
+                if other is not self:
+                    other.set_ylim(self.viewLim.intervaly, emit=False)
+                    if other.figure != self.figure and other.figure.canvas is not None:
+                        other.figure.canvas.draw_idle()
         return ymin, ymax
 
     def get_yscale(self):
-        'return the yaxis scale string: log or linear'
-        return self.scaled[self.transData.get_funcy().get_type()]
+        'return the xaxis scale string: %s' % (
+                ", ".join(mscale.get_scale_names()))
+        return self.yaxis.get_scale()
 
-    def set_yscale(self, value, basey=10, subsy=None):
+    def set_yscale(self, value, **kwargs):
         """
-        SET_YSCALE(value, basey=10, subsy=None)
+        call signature::
 
-        Set the yscaling: 'log' or 'linear'
+          set_yscale(value)
 
-        If value is 'log', the additional kwargs have the following meaning
+        Set the scaling of the y-axis: %(scale)s
 
-            * basey: base of the logarithm
+        ACCEPTS: [%(scale)s]
 
-            * subsy: a sequence of the location of the minor ticks;
-              None defaults to autosubs, which depend on the number of
-              decades in the plot.  Eg for base 10, subsy=(1,2,5) will
-              put minor ticks on 1,2,5,11,12,15, 21, ....To turn off
-              minor ticking, set subsy=[]
-
-        ACCEPTS: ['log' | 'linear']
+        Different kwargs are accepted, depending on the scale:
+        %(scale_docs)s
         """
+        self.yaxis.set_scale(value, **kwargs)
+        self.autoscale_view()
+        self._update_transScale()
 
-        #if subsy is None: subsy = range(2, basey)
-        assert(value.lower() in ('log', 'linear', ))
-
-        if value == 'log':
-            self.yaxis.set_major_locator(mticker.LogLocator(basey))
-            self.yaxis.set_major_formatter(mticker.LogFormatterMathtext(basey))
-            self.yaxis.set_minor_locator(mticker.LogLocator(basey,subsy))
-            self.transData.get_funcy().set_type(mtrans.LOG10)
-            miny, maxy = self.get_ylim()
-            if min(miny, maxy)<=0:
-                self.autoscale_view()
-
-        elif value == 'linear':
-            self.yaxis.set_major_locator(mticker.AutoLocator())
-            self.yaxis.set_major_formatter(mticker.ScalarFormatter())
-            self.yaxis.set_minor_locator(mticker.NullLocator())
-            self.yaxis.set_minor_formatter(mticker.NullFormatter())
-            self.transData.get_funcy().set_type( mtrans.IDENTITY )
+    set_yscale.__doc__ = cbook.dedent(set_yscale.__doc__) % {
+        'scale': ' | '.join([repr(x) for x in mscale.get_scale_names()]),
+        'scale_docs': mscale.get_scale_docs().strip()}
 
     def get_yticks(self, minor=False):
         'Return the y ticks as a list of locations'
@@ -1816,6 +1953,11 @@ class Axes(martist.Artist):
         Set the y ticks with list of ticks
 
         ACCEPTS: sequence of floats
+
+        Keyword arguments:
+
+          minor: [ False | True ]
+            Sets the minor ticks if True
         """
         return self.yaxis.set_ticks(ticks, minor=minor)
 
@@ -1833,7 +1975,9 @@ class Axes(martist.Artist):
 
     def set_yticklabels(self, labels, fontdict=None, minor=False, **kwargs):
         """
-        set_yticklabels(labels, fontdict=None, minor=False, **kwargs)
+        call signature::
+
+          set_yticklabels(labels, fontdict=None, minor=False, **kwargs)
 
         Set the ytick labels with list of strings labels.  Return a list of
         Text instances.
@@ -1846,31 +1990,22 @@ class Axes(martist.Artist):
         return self.yaxis.set_ticklabels(labels, fontdict, minor=minor, **kwargs)
     set_yticklabels.__doc__ = cbook.dedent(set_yticklabels.__doc__) % martist.kwdocd
 
-    def toggle_log_lineary(self):
-        'toggle between log and linear on the y axis'
-        funcy = self.transData.get_funcy().get_type()
-        if funcy==mtrans.LOG10: self.set_yscale('linear')
-        elif funcy==mtrans.IDENTITY: self.set_yscale('log')
-
     def xaxis_date(self, tz=None):
         """Sets up x-axis ticks and labels that treat the x data as dates.
 
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
 
-        if self.dataLim.is_ignore():
+        if self.ignore_existing_data_limits:
             # no data has been added - let's set the default datalim.
             # We should probably use a better proxy for the datalim
             # have been updated than the ignore setting
             dmax = today = datetime.date.today()
             dmin = today-datetime.timedelta(days=10)
             self._process_unit_info(xdata=(dmin, dmax))
-
             dmin, dmax = self.convert_xunits([dmin, dmax])
-
-            self.viewLim.intervalx().set_bounds(dmin, dmax)
-            self.dataLim.intervalx().set_bounds(dmin, dmax)
-
+            self.viewLim.intervalx = dmin, dmax
+            self.dataLim.intervalx = dmin, dmax
 
         locator = self.xaxis.get_major_locator()
         if not isinstance(locator, mdates.DateLocator):
@@ -1889,7 +2024,7 @@ class Axes(martist.Artist):
 
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
-        if self.dataLim.is_ignore():
+        if self.ignore_existing_data_limits:
             # no data has been added - let's set the default datalim.
             # We should probably use a better proxy for the datalim
             # have been updated than the ignore setting
@@ -1898,15 +2033,14 @@ class Axes(martist.Artist):
             self._process_unit_info(ydata=(dmin, dmax))
 
             dmin, dmax = self.convert_yunits([dmin, dmax])
-            self.viewLim.intervaly().set_bounds(dmin, dmax)
-            self.dataLim.intervaly().set_bounds(dmin, dmax)
+            self.viewLim.intervaly = dmin, dmax
+            self.dataLim.intervaly = dmin, dmax
 
 
         locator = self.yaxis.get_major_locator()
         if not isinstance(locator, mdates.DateLocator):
             locator = mdates.AutoDateLocator(tz)
             self.yaxis.set_major_locator(locator)
-
         locator.refresh()
 
         formatter = self.xaxis.get_major_formatter()
@@ -1940,13 +2074,21 @@ class Axes(martist.Artist):
 
     def format_coord(self, x, y):
         'return a format string formatting the x, y coord'
-
+        if x is None:
+            x = '???'
+        if y is None:
+            y = '???'
         xs = self.format_xdata(x)
         ys = self.format_ydata(y)
         return  'x=%s, y=%s'%(xs,ys)
 
-
     #### Interactive manipulation
+
+    def can_zoom(self):
+        """
+        Return True if this axes support the zoom box
+        """
+        return True
 
     def get_navigate(self):
         """
@@ -1958,7 +2100,7 @@ class Axes(martist.Artist):
         """
         Set whether the axes responds to navigation toolbar commands
 
-        ACCEPTS: True|False
+        ACCEPTS: [ True | False ]
         """
         self._navigate = b
 
@@ -1976,6 +2118,104 @@ class Axes(martist.Artist):
         """
         self._navigate_mode = b
 
+    def start_pan(self, x, y, button):
+        """
+        Called when a pan operation has started.
+
+        x, y are the mouse coordinates in display coords.
+        button is the mouse button number:
+
+        * 1: LEFT
+        * 2: MIDDLE
+        * 3: RIGHT
+
+        Intended to be overridden by new projection types.
+        """
+        self._pan_start = cbook.Bunch(
+            lim           = self.viewLim.frozen(),
+            trans         = self.transData.frozen(),
+            trans_inverse = self.transData.inverted().frozen(),
+            bbox          = self.bbox.frozen(),
+            x             = x,
+            y             = y
+            )
+
+    def end_pan(self):
+        """
+        Called when a pan operation completes (when the mouse button
+        is up.)
+
+        Intended to be overridden by new projection types.
+        """
+        del self._pan_start
+
+    def drag_pan(self, button, key, x, y):
+        """
+        Called when the mouse moves during a pan operation.
+
+        button is the mouse button number:
+
+        * 1: LEFT
+        * 2: MIDDLE
+        * 3: RIGHT
+
+        key is a "shift" key
+
+        x, y are the mouse coordinates in display coords.
+
+        Intended to be overridden by new projection types.
+        """
+        def format_deltas(key, dx, dy):
+            if key=='control':
+                if(abs(dx)>abs(dy)):
+                    dy = dx
+                else:
+                    dx = dy
+            elif key=='x':
+                dy = 0
+            elif key=='y':
+                dx = 0
+            elif key=='shift':
+                if 2*abs(dx) < abs(dy):
+                    dx=0
+                elif 2*abs(dy) < abs(dx):
+                    dy=0
+                elif(abs(dx)>abs(dy)):
+                    dy=dy/abs(dy)*abs(dx)
+                else:
+                    dx=dx/abs(dx)*abs(dy)
+            return (dx,dy)
+
+        p = self._pan_start
+        dx = x - p.x
+        dy = y - p.y
+        if dx == 0 and dy == 0:
+            return
+        if button == 1:
+            dx, dy = format_deltas(key, dx, dy)
+            result = p.bbox.translated(-dx, -dy) \
+                .transformed(p.trans_inverse)
+        elif button == 3:
+            try:
+                dx = -dx / float(self.bbox.width)
+                dy = -dy / float(self.bbox.height)
+                dx, dy = format_deltas(key, dx, dy)
+                if self.get_aspect() != 'auto':
+                    dx = 0.5 * (dx + dy)
+                    dy = dx
+
+                alpha = np.power(10.0, (dx, dy))
+                start = p.trans_inverse.transform_point((p.x, p.y))
+                lim_points = p.lim.get_points()
+                result = start + alpha * (lim_points - start)
+                result = mtransforms.Bbox(result)
+            except OverflowError:
+                warnings.warn('Overflow while panning')
+                return
+
+        self.set_xlim(*result.intervalx)
+        self.set_ylim(*result.intervaly)
+
     def get_cursor_props(self):
         """return the cursor props as a linewidth, color tuple where
         linewidth is a float and color is an RGBA tuple"""
@@ -1983,9 +2223,13 @@ class Axes(martist.Artist):
 
     def set_cursor_props(self, *args):
         """
-        Set the cursor property as
-        ax.set_cursor_props(linewidth, color)  OR
-        ax.set_cursor_props((linewidth, color))
+        Set the cursor property as::
+
+          ax.set_cursor_props(linewidth, color)
+
+        or::
+
+          ax.set_cursor_props((linewidth, color))
 
         ACCEPTS: a (float, color) tuple
         """
@@ -2002,7 +2246,7 @@ class Axes(martist.Artist):
         """
         Register observers to be notified when certain events occur.  Register
         with callback functions with the following signatures.  The function
-        has the following signature
+        has the following signature::
 
             func(ax)  # where ax is the instance making the callback.
 
@@ -2046,7 +2290,7 @@ class Axes(martist.Artist):
         """
         if callable(self._contains): return self._contains(self,mouseevent)
 
-        inside = self.bbox.contains(mouseevent.x,mouseevent.y)
+        inside = self.axesPatch.contains(mouseevent.x, mouseevent.y)
         return inside,{}
 
     def pick(self,*args):
@@ -2078,8 +2322,9 @@ class Axes(martist.Artist):
         Note this algorithm calculates distance to the vertices of the
         polygon, so if you want to pick a patch, click on the edge!
         """
+        # MGDTODO: Needs updating
         if trans is not None:
-            xywin = trans.xy_tup((x,y))
+            xywin = trans.transform_point((x,y))
         else:
             xywin = x,y
 
@@ -2092,24 +2337,24 @@ class Axes(martist.Artist):
         def dist_x_y(p1, x, y):
             'x and y are arrays; return the distance to the closest point'
             x1, y1 = p1
-            return min(npy.sqrt((x-x1)**2+(y-y1)**2))
+            return min(np.sqrt((x-x1)**2+(y-y1)**2))
 
         def dist(a):
             if isinstance(a, Text):
                 bbox = a.get_window_extent()
-                l,b,w,h = bbox.get_bounds()
+                l,b,w,h = bbox.bounds
                 verts = (l,b), (l,b+h), (l+w,b+h), (l+w, b)
                 xt, yt = zip(*verts)
             elif isinstance(a, Patch):
-                verts = a.get_verts()
-                tverts = a.get_transform().seq_xy_tups(verts)
+                path = a.get_path()
+                tverts = a.get_transform().transform_path(path)
                 xt, yt = zip(*tverts)
             elif isinstance(a, mlines.Line2D):
                 xdata = a.get_xdata(orig=False)
                 ydata = a.get_ydata(orig=False)
                 xt, yt = a.get_transform().numerix_x_y(xdata, ydata)
 
-            return dist_x_y(xywin, npy.asarray(xt), npy.asarray(yt))
+            return dist_x_y(xywin, np.asarray(xt), np.asarray(yt))
 
         artists = self.lines + self.patches + self.texts
         if callable(among):
@@ -2126,13 +2371,19 @@ class Axes(martist.Artist):
         ds.sort()
         return ds[0][1]
 
-
-
     #### Labelling
+
+    def get_title(self):
+        """
+        Get the title text string.
+        """
+        return self.title.get_text()
 
     def set_title(self, label, fontdict=None, **kwargs):
         """
-        SET_TITLE(label, fontdict=None, **kwargs):
+        call signature::
+
+          set_title(label, fontdict=None, **kwargs):
 
         Set the title for the axes.  See the text docstring for information
         of how override and the optional args work
@@ -2155,9 +2406,18 @@ class Axes(martist.Artist):
         return self.title
     set_title.__doc__ = cbook.dedent(set_title.__doc__) % martist.kwdocd
 
+    def get_xlabel(self):
+        """
+        Get the xlabel text string.
+        """
+        label = self.xaxis.get_label()
+        return label.get_text()
+
     def set_xlabel(self, xlabel, fontdict=None, **kwargs):
         """
-        SET_XLABEL(xlabel, fontdict=None, **kwargs)
+        call signature::
+
+          set_xlabel(xlabel, fontdict=None, **kwargs)
 
         Set the label for the xaxis.  See the text docstring for information
         of how override and the optional args work.
@@ -2174,9 +2434,18 @@ class Axes(martist.Artist):
         return label
     set_xlabel.__doc__ = cbook.dedent(set_xlabel.__doc__) % martist.kwdocd
 
+    def get_ylabel(self):
+        """
+        Get the ylabel text string.
+        """
+        label = self.yaxis.get_label()
+        return label.get_text()
+
     def set_ylabel(self, ylabel, fontdict=None, **kwargs):
         """
-        SET_YLABEL(ylabel, fontdict=None, **kwargs)
+        call signature::
+
+          set_ylabel(ylabel, fontdict=None, **kwargs)
 
         Set the label for the yaxis
 
@@ -2197,42 +2466,48 @@ class Axes(martist.Artist):
     def text(self, x, y, s, fontdict=None,
              withdash=False, **kwargs):
         """
-        TEXT(x, y, s, fontdict=None, **kwargs)
+        call signature::
 
-        Add text in string s to axis at location x,y (data coords)
+          text(x, y, s, fontdict=None, **kwargs)
 
-          fontdict is a dictionary to override the default text properties.
-          If fontdict is None, the defaults are determined by your rc
-          parameters.
+        Add text in string *s* to axis at location *x*, *y*, data
+        coordinates.
 
-          withdash=True will create a TextWithDash instance instead
-          of a Text instance.
+        Keyword arguments:
+
+          *fontdict*:
+            A dictionary to override the default text properties.
+            If *fontdict* is *None*, the defaults are determined by your rc
+            parameters.
+
+          *withdash*: [ False | True ]
+            Creates a :class:`~matplotlib.text.TextWithDash` instance
+            instead of a :class:`~matplotlib.text.Text` instance.
 
         Individual keyword arguments can be used to override any given
-        parameter
+        parameter::
 
             text(x, y, s, fontsize=12)
 
         The default transform specifies that text is in data coords,
-        alternatively, you can specify text in axis coords (0,0 lower left and
-        1,1 upper right).  The example below places text in the center of the
-        axes
+        alternatively, you can specify text in axis coords (0,0 is
+        lower-left and 1,1 is upper-right).  The example below places
+        text in the center of the axes::
 
             text(0.5, 0.5,'matplotlib',
                  horizontalalignment='center',
                  verticalalignment='center',
-                 transform = ax.transAxes,
-            )
+                 transform = ax.transAxes)
 
-
-       You can put a rectangular box around the text instance (eg to
-       set a background color) by using the keyword bbox.  bbox is a
-       dictionary of patches.Rectangle properties (see help
-       for Rectangle for a list of these).  For example
+       You can put a rectangular box around the text instance (eg. to
+       set a background color) by using the keyword *bbox*.  *bbox* is
+       a dictionary of :class:`matplotlib.patches.Rectangle`
+       properties.  For example::
 
          text(x, y, s, bbox=dict(facecolor='red', alpha=0.5))
 
-       Valid kwargs are Text properties
+       Valid kwargs are :class:`matplotlib.text.Text` properties:
+
        %(Text)s
         """
         default = {
@@ -2266,25 +2541,25 @@ class Axes(martist.Artist):
 
 
         #if t.get_clip_on():  t.set_clip_box(self.bbox)
-        if kwargs.get('clip_on'):  t.set_clip_box(self.bbox)
+        if kwargs.has_key('clip_on'):  t.set_clip_box(self.bbox)
         return t
     text.__doc__ = cbook.dedent(text.__doc__) % martist.kwdocd
 
     def annotate(self, *args, **kwargs):
         """
-        annotate(s, xy,
-                 xytext=None,
-                 xycoords='data',
-                 textcoords='data',
-                 arrowprops=None,
-                 **props)
+        call signature::
+
+          annotate(s, xy, xytext=None, xycoords='data',
+                   textcoords='data', arrowprops=None, **kwargs)
+
+        Keyword arguments:
 
         %(Annotation)s
         """
         a = mtext.Annotation(*args, **kwargs)
-        a.set_transform(mtrans.identity_transform())
+        a.set_transform(mtransforms.IdentityTransform())
         self._set_artist_props(a)
-        if kwargs.has_key('clip_on'):  a.set_clip_box(self.bbox)
+        if kwargs.has_key('clip_on'):  a.set_clip_path(self.axesPatch)
         self.texts.append(a)
         return a
     annotate.__doc__ = cbook.dedent(annotate.__doc__) % martist.kwdocd
@@ -2293,110 +2568,140 @@ class Axes(martist.Artist):
 
     def axhline(self, y=0, xmin=0, xmax=1, **kwargs):
         """
-        AXHLINE(y=0, xmin=0, xmax=1, **kwargs)
+        call signature::
+
+          axhline(y=0, xmin=0, xmax=1, **kwargs)
 
         Axis Horizontal Line
 
-        Draw a horizontal line at y from xmin to xmax.  With the default
-        values of xmin=0 and xmax=1, this line will always span the horizontal
-        extent of the axes, regardless of the xlim settings, even if you
-        change them, eg with the xlim command.  That is, the horizontal extent
-        is in axes coords: 0=left, 0.5=middle, 1.0=right but the y location is
-        in data coordinates.
+        Draw a horizontal line at *y* from *xmin* to *xmax*.  With the
+        default values of *xmin* = 0 and *xmax* = 1, this line will
+        always span the horizontal extent of the axes, regardless of
+        the xlim settings, even if you change them, eg. with the
+        :meth:`set_xlim` command.  That is, the horizontal extent is
+        in axes coords: 0=left, 0.5=middle, 1.0=right but the *y*
+        location is in data coordinates.
 
-        Return value is the Line2D instance.  kwargs are the same as kwargs to
-        plot, and can be used to control the line properties.  Eg
+        Return value is the :class:`~matplotlib.lines.Line2D`
+        instance.  kwargs are the same as kwargs to plot, and can be
+        used to control the line properties.  Eg.,
 
-          # draw a thick red hline at y=0 that spans the xrange
-          axhline(linewidth=4, color='r')
+        * draw a thick red hline at *y* = 0 that spans the xrange
 
-          # draw a default hline at y=1 that spans the xrange
-          axhline(y=1)
+            >>> axhline(linewidth=4, color='r')
 
-          # draw a default hline at y=.5 that spans the the middle half of
-          # the xrange
-          axhline(y=.5, xmin=0.25, xmax=0.75)
+        * draw a default hline at *y* = 1 that spans the xrange
 
-        Valid kwargs are Line2D properties
+            >>> axhline(y=1)
+
+        * draw a default hline at *y* = .5 that spans the the middle half of
+          the xrange
+
+            >>> axhline(y=.5, xmin=0.25, xmax=0.75)
+
+        Valid kwargs are :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
         """
 
-        trans = mtrans.blend_xy_sep_transform( self.transAxes, self.transData)
-        l, = self.plot([xmin,xmax], [y,y], transform=trans, scalex=False, **kwargs)
+        ymin, ymax = self.get_ylim()
+        if ymax<ymin: ymin, ymax = ymax, ymin
+        scaley = (y<ymin) or (y>ymax)
+
+        trans = mtransforms.blended_transform_factory(
+            self.transAxes, self.transData)
+        l, = self.plot([xmin,xmax], [y,y], transform=trans, scalex=False, scaley=scaley, **kwargs)
+
         return l
 
     axhline.__doc__ = cbook.dedent(axhline.__doc__) % martist.kwdocd
 
     def axvline(self, x=0, ymin=0, ymax=1, **kwargs):
         """
-        AXVLINE(x=0, ymin=0, ymax=1, **kwargs)
+        call signature::
+
+          axvline(x=0, ymin=0, ymax=1, **kwargs)
 
         Axis Vertical Line
 
-        Draw a vertical line at x from ymin to ymax.  With the default values
-        of ymin=0 and ymax=1, this line will always span the vertical extent
-        of the axes, regardless of the xlim settings, even if you change them,
-        eg with the xlim command.  That is, the vertical extent is in axes
-        coords: 0=bottom, 0.5=middle, 1.0=top but the x location is in data
-        coordinates.
+        Draw a vertical line at *x* from *ymin* to *ymax*.  With the
+        default values of *ymin* = 0 and *ymax* = 1, this line will
+        always span the vertical extent of the axes, regardless of the
+        xlim settings, even if you change them, eg. with the
+        :meth:`set_xlim` command.  That is, the vertical extent is in
+        axes coords: 0=bottom, 0.5=middle, 1.0=top but the *x* location
+        is in data coordinates.
 
-        Return value is the Line2D instance.  kwargs are the same as
-        kwargs to plot, and can be used to control the line properties.  Eg
+        Return value is the :class:`~matplotlib.lines.Line2D`
+        instance.  kwargs are the same as kwargs to plot, and can be
+        used to control the line properties.  Eg.,
 
-            # draw a thick red vline at x=0 that spans the yrange
-            l = axvline(linewidth=4, color='r')
+        * draw a thick red vline at *x* = 0 that spans the yrange
 
-            # draw a default vline at x=1 that spans the yrange
-            l = axvline(x=1)
+            >>> axvline(linewidth=4, color='r')
 
-            # draw a default vline at x=.5 that spans the the middle half of
-            # the yrange
-            axvline(x=.5, ymin=0.25, ymax=0.75)
+        * draw a default vline at *x* = 1 that spans the yrange
 
-        Valid kwargs are Line2D properties
+            >>> axvline(x=1)
+
+        * draw a default vline at *x* = .5 that spans the the middle half of
+          the yrange
+
+            >>> axvline(x=.5, ymin=0.25, ymax=0.75)
+
+        Valid kwargs are :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
         """
 
-        trans = mtrans.blend_xy_sep_transform( self.transData, self.transAxes )
-        l, = self.plot([x,x], [ymin,ymax] , transform=trans, scaley=False, **kwargs)
+        xmin, xmax = self.get_xlim()
+        if xmax<xmin: xmin, xmax = xmax, xmin
+        scalex = (x<xmin) or (x>xmax)
+
+        trans = mtransforms.blended_transform_factory(
+            self.transData, self.transAxes)
+        l, = self.plot([x,x], [ymin,ymax] , transform=trans, scalex=scalex, scaley=False, **kwargs)
+
         return l
 
     axvline.__doc__ = cbook.dedent(axvline.__doc__) % martist.kwdocd
 
     def axhspan(self, ymin, ymax, xmin=0, xmax=1, **kwargs):
         """
-        AXHSPAN(ymin, ymax, xmin=0, xmax=1, **kwargs)
+        call signature::
 
-        Axis Horizontal Span.  ycoords are in data units and x
-        coords are in axes (relative 0-1) units
+          axhspan(ymin, ymax, xmin=0, xmax=1, **kwargs)
 
-        Draw a horizontal span (regtangle) from ymin to ymax.  With the
-        default values of xmin=0 and xmax=1, this always span the xrange,
-        regardless of the xlim settings, even if you change them, eg with the
-        xlim command.  That is, the horizontal extent is in axes coords:
-        0=left, 0.5=middle, 1.0=right but the y location is in data
+        Axis Horizontal Span.
+
+        *y* coords are in data units and *x* coords are in axes (relative
+        0-1) units.
+
+        Draw a horizontal span (rectangle) from *ymin* to *ymax*.
+        With the default values of *xmin* = 0 and *xmax* = 1, this
+        always span the xrange, regardless of the xlim settings, even
+        if you change them, eg. with the :meth:`set_xlim` command.
+        That is, the horizontal extent is in axes coords: 0=left,
+        0.5=middle, 1.0=right but the *y* location is in data
         coordinates.
 
-        kwargs are the kwargs to Patch, eg
+        Return value is a :class:`matplotlib.patches.Polygon`
+        instance.
 
-          antialiased, aa
-          linewidth,   lw
-          edgecolor,   ec
-          facecolor,   fc
+        Examples:
 
-        the terms on the right are aliases
+        * draw a gray rectangle from *y* = 0.25-0.75 that spans the
+          horizontal extent of the axes
 
-        Return value is the patches.Polygon instance.
+            >>> axhspan(0.25, 0.75, facecolor='0.5', alpha=0.5)
 
-            #draws a gray rectangle from y=0.25-0.75 that spans the horizontal
-            #extent of the axes
-            axhspan(0.25, 0.75, facecolor='0.5', alpha=0.5)
+        Valid kwargs are :class:`~matplotlib.patches.Polygon` properties:
 
-        Valid kwargs are Polygon properties
         %(Polygon)s
         """
         # convert y axis units
-        trans = mtrans.blend_xy_sep_transform( self.transAxes, self.transData)
+        trans = mtransforms.blended_transform_factory(
+            self.transAxes, self.transData)
         verts = (xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)
         p = mpatches.Polygon(verts, **kwargs)
         p.set_transform(trans)
@@ -2406,37 +2711,40 @@ class Axes(martist.Artist):
 
     def axvspan(self, xmin, xmax, ymin=0, ymax=1, **kwargs):
         """
-        AXVSPAN(xmin, xmax, ymin=0, ymax=1, **kwargs)
+        call signature::
 
-        axvspan : Axis Vertical Span.  xcoords are in data units and y coords
-        are in axes (relative 0-1) units
+          axvspan(xmin, xmax, ymin=0, ymax=1, **kwargs)
 
-        Draw a vertical span (regtangle) from xmin to xmax.  With the default
-        values of ymin=0 and ymax=1, this always span the yrange, regardless
-        of the ylim settings, even if you change them, eg with the ylim
-        command.  That is, the vertical extent is in axes coords: 0=bottom,
-        0.5=middle, 1.0=top but the y location is in data coordinates.
+        Axis Vertical Span.
 
-        kwargs are the kwargs to Patch, eg
+        *x* coords are in data units and *y* coords are in axes (relative
+        0-1) units.
 
-          antialiased, aa
-          linewidth,   lw
-          edgecolor,   ec
-          facecolor,   fc
+        Draw a vertical span (rectangle) from *xmin* to *xmax*.  With
+        the default values of *ymin* = 0 and *ymax* = 1, this always
+        span the yrange, regardless of the ylim settings, even if you
+        change them, eg. with the :meth:`set_ylim` command.  That is,
+        the vertical extent is in axes coords: 0=bottom, 0.5=middle,
+        1.0=top but the *y* location is in data coordinates.
 
-        the terms on the right are aliases
+        Return value is the :class:`matplotlib.patches.Polygon`
+        instance.
 
-        return value is the patches.Polygon instance.
+        Examples:
 
-            # draw a vertical green translucent rectangle from x=1.25 to 1.55 that
-            # spans the yrange of the axes
-            axvspan(1.25, 1.55, facecolor='g', alpha=0.5)
+        * draw a vertical green translucent rectangle from x=1.25 to 1.55 that
+          spans the yrange of the axes
 
-        Valid kwargs are Polygon properties
+            >>> axvspan(1.25, 1.55, facecolor='g', alpha=0.5)
+
+        Valid kwargs are :class:`~matplotlib.patches.Polygon`
+        properties:
+
         %(Polygon)s
         """
         # convert x axis units
-        trans = mtrans.blend_xy_sep_transform(self.transData, self.transAxes)
+        trans = mtransforms.blended_transform_factory(
+            self.transData, self.transAxes)
         verts = [(xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)]
         p = mpatches.Polygon(verts, **kwargs)
         p.set_transform(trans)
@@ -2445,22 +2753,37 @@ class Axes(martist.Artist):
     axvspan.__doc__ = cbook.dedent(axvspan.__doc__) % martist.kwdocd
 
 
-    def hlines(self, y, xmin, xmax, colors='k', linestyle='solid',
+    def hlines(self, y, xmin, xmax, colors='k', linestyles='solid',
                      label='', **kwargs):
         """
-        HLINES(y, xmin, xmax, colors='k', linestyle='solid', **kwargs)
+        call signature::
 
-        plot horizontal lines at each y from xmin to xmax.  xmin or xmax can
-        be scalars or len(x) numpy arrays.  If they are scalars, then the
-        respective values are constant, else the widths of the lines are
-        determined by xmin and xmax
+          hlines(y, xmin, xmax, colors='k', linestyle='solid', **kwargs)
 
-        colors is a line collections color args, either a single color
-        or a len(x) list of colors
+        Plot horizontal lines at each *y* from *xmin* to *xmax*.
 
-        linestyle is one of solid|dashed|dashdot|dotted
+        Returns the :class:`~matplotlib.collections.LineCollection`
+        that was added.
 
-        Returns the LineCollection that was added
+        Required arguments:
+
+          *y*:
+            a 1-D numpy array or iterable.
+
+          *xmin* and *xmax*:
+            can be scalars or ``len(x)`` numpy arrays.  If they are
+            scalars, then the respective values are constant, else the
+            widths of the lines are determined by *xmin* and *xmax*.
+
+        Optional keyword arguments:
+
+          *colors*:
+            a line collections color argument, either a single color
+            or a ``len(y)`` list of colors
+
+          *linestyle*:
+            [ 'solid' | 'dashed' | 'dashdot' | 'dotted' ]
+
         """
         if kwargs.get('fmt') is not None:
             raise DeprecationWarning(
@@ -2469,16 +2792,14 @@ class Axes(martist.Artist):
         if not iterable(y): y = [y]
         if not iterable(xmin): xmin = [xmin]
         if not iterable(xmax): xmax = [xmax]
-        y = npy.asarray(y)
+        y = np.asarray(y)
+        xmin = np.asarray(xmin)
+        xmax = np.asarray(xmax)
 
         if len(xmin)==1:
-            xmin = npy.resize( xmin, y.shape )
+            xmin = np.resize( xmin, y.shape )
         if len(xmax)==1:
-            xmax = npy.resize( xmax, y.shape )
-
-
-        xmin = npy.asarray(xmin)
-        xmax = npy.asarray(xmax)
+            xmax = np.resize( xmax, y.shape )
 
         if len(xmin)!=len(y):
             raise ValueError, 'xmin and y are unequal sized sequences'
@@ -2488,7 +2809,7 @@ class Axes(martist.Artist):
         verts = [ ((thisxmin, thisy), (thisxmax, thisy))
                             for thisxmin, thisxmax, thisy in zip(xmin, xmax, y)]
         coll = mcoll.LineCollection(verts, colors=colors,
-                                    linestyle=linestyle, label=label)
+                                    linestyles=linestyles, label=label)
         self.add_collection(coll)
         coll.update(kwargs)
 
@@ -2508,25 +2829,28 @@ class Axes(martist.Artist):
         return coll
     hlines.__doc__ = cbook.dedent(hlines.__doc__)
 
-    def vlines(self, x, ymin, ymax, colors='k', linestyle='solid',
+    def vlines(self, x, ymin, ymax, colors='k', linestyles='solid',
                      label='', **kwargs):
         """
-        VLINES(x, ymin, ymax, color='k')
+        call signature::
 
-        Plot vertical lines at each x from ymin to ymax.  ymin or ymax can be
-        scalars or len(x) numpy arrays.  If they are scalars, then the
-        respective values are constant, else the heights of the lines are
-        determined by ymin and ymax
+          vlines(x, ymin, ymax, color='k')
 
+        Plot vertical lines at each *x* from *ymin* to *ymax*.  *ymin*
+        or *ymax* can be scalars or len(*x*) numpy arrays.  If they are
+        scalars, then the respective values are constant, else the
+        heights of the lines are determined by *ymin* and *ymax*.
 
-        colors is a line collections color args, either a single color
-        or a len(x) list of colors
+        *colors* is a line collections color args, either a single color
+        or a len(*x*) list of colors
 
-        linestyle is one of solid|dashed|dashdot|dotted
+        *linestyle* is one of [ 'solid' | 'dashed' | 'dashdot' | 'dotted' ]
 
-        Returns the collections.LineCollection that was added
+        Returns the :class:`matplotlib.collections.LineCollection`
+        that was added.
 
-        kwargs are collections.LineCollection properties:
+        kwargs are :class:`~matplotlib.collections.LineCollection` properties:
+
         %(LineCollection)s
         """
 
@@ -2539,28 +2863,26 @@ class Axes(martist.Artist):
         if not iterable(x): x = [x]
         if not iterable(ymin): ymin = [ymin]
         if not iterable(ymax): ymax = [ymax]
-        x = npy.asarray(x)
-        ymin = npy.asarray(ymin)
-        ymax = npy.asarray(ymax)
-
+        x = np.asarray(x)
+        ymin = np.asarray(ymin)
+        ymax = np.asarray(ymax)
         if len(ymin)==1:
-            ymin = npy.resize( ymin, x.shape )
+            ymin = np.resize( ymin, x.shape )
         if len(ymax)==1:
-            ymax = npy.resize( ymax, x.shape )
-
+            ymax = np.resize( ymax, x.shape )
 
         if len(ymin)!=len(x):
             raise ValueError, 'ymin and x are unequal sized sequences'
         if len(ymax)!=len(x):
             raise ValueError, 'ymax and x are unequal sized sequences'
 
-        Y = npy.array([ymin, ymax]).T
+        Y = np.array([ymin, ymax]).T
 
         verts = [ ((thisx, thisymin), (thisx, thisymax))
                                     for thisx, (thisymin, thisymax) in zip(x,Y)]
         #print 'creating line collection'
         coll = mcoll.LineCollection(verts, colors=colors,
-                              linestyle=linestyle, label=label)
+                                    linestyles=linestyles, label=label)
         self.add_collection(coll)
         coll.update(kwargs)
 
@@ -2585,100 +2907,102 @@ class Axes(martist.Artist):
     #### Basic plotting
     def plot(self, *args, **kwargs):
         """
-        PLOT(*args, **kwargs)
+        Plot lines and/or markers to the
+        :class:`~matplotlib.axes.Axes`.  *args* is a variable length
+        argument, allowing for multiple *x*, *y* pairs with an
+        optional format string.  For example, each of the following is
+        legal::
 
-        Plot lines and/or markers to the Axes.  *args is a variable length
-        argument, allowing for multiple x,y pairs with an optional format
-        string.  For example, each of the following is legal
-
-            plot(x,y)            # plot x and y using the default line style and color
-            plot(x,y, 'bo')      # plot x and y using blue circle markers
+            plot(x, y)           # plot x and y using the default line style and color
+            plot(x, y, 'bo')     # plot x and y using blue circle markers
             plot(y)              # plot y using x as index array 0..N-1
             plot(y, 'r+')        # ditto, but with red plusses
 
-        If x and/or y is 2-Dimensional, then the corresponding columns
+        If *x* and/or *y* is 2-dimensional, then the corresponding columns
         will be plotted.
 
-        An arbitrary number of x, y, fmt groups can be specified, as in
+        An arbitrary number of *x*, *y*, *fmt* groups can be
+        specified, as in::
 
-        a.plot(x1, y1, 'g^', x2, y2, 'g-')
+            a.plot(x1, y1, 'g^', x2, y2, 'g-')
 
         Return value is a list of lines that were added.
 
-        The following line styles are supported:
+        The following line styles are supported::
 
-            -     : solid line
-            --    : dashed line
-            -.    : dash-dot line
-            :     : dotted line
-            .     : points
-            ,     : pixels
-            o     : circle symbols
-            ^     : triangle up symbols
-            v     : triangle down symbols
-            <     : triangle left symbols
-            >     : triangle right symbols
-            s     : square symbols
-            +     : plus symbols
-            x     : cross symbols
-            D     : diamond symbols
-            d     : thin diamond symbols
-            1     : tripod down symbols
-            2     : tripod up symbols
-            3     : tripod left symbols
-            4     : tripod right symbols
-            h     : hexagon symbols
-            H     : rotated hexagon symbols
-            p     : pentagon symbols
-            |     : vertical line symbols
-            _     : horizontal line symbols
-            steps : use gnuplot style 'steps' # kwarg only
+            -     # solid line
+            --    # dashed line
+            -.    # dash-dot line
+            :     # dotted line
+            .     # points
+            ,     # pixels
+            o     # circle symbols
+            ^     # triangle up symbols
+            v     # triangle down symbols
+            <     # triangle left symbols
+            >     # triangle right symbols
+            s     # square symbols
+            +     # plus symbols
+            x     # cross symbols
+            D     # diamond symbols
+            d     # thin diamond symbols
+            1     # tripod down symbols
+            2     # tripod up symbols
+            3     # tripod left symbols
+            4     # tripod right symbols
+            h     # hexagon symbols
+            H     # rotated hexagon symbols
+            p     # pentagon symbols
+            |     # vertical line symbols
+            _     # horizontal line symbols
+            steps # use gnuplot style 'steps' # kwarg only
 
-        The following color abbreviations are supported
+        The following color abbreviations are supported::
 
-            b  : blue
-            g  : green
-            r  : red
-            c  : cyan
-            m  : magenta
-            y  : yellow
-            k  : black
-            w  : white
+            b  # blue
+            g  # green
+            r  # red
+            c  # cyan
+            m  # magenta
+            y  # yellow
+            k  # black
+            w  # white
 
         In addition, you can specify colors in many weird and
-        wonderful ways, including full names 'green', hex strings
-        '#008000', RGB or RGBA tuples (0,1,0,1) or grayscale
-        intensities as a string '0.8'.  Of these, the string
-        specifications can be used in place of a fmt group, but the
-        tuple forms can be used only as kwargs.
+        wonderful ways, including full names (``'green'``), hex
+        strings (``'#008000'``), RGB or RGBA tuples (``(0,1,0,1)``) or
+        grayscale intensities as a string (``'0.8'``).  Of these, the
+        string specifications can be used in place of a ``fmt`` group,
+        but the tuple forms can be used only as ``kwargs``.
 
         Line styles and colors are combined in a single format string, as in
-        'bo' for blue circles.
+        ``'bo'`` for blue circles.
 
-        The **kwargs can be used to set line properties (any property that has
-        a set_* method).  You can use this to set a line label (for auto
+        The *kwargs* can be used to set line properties (any property that has
+        a ``set_*`` method).  You can use this to set a line label (for auto
         legends), linewidth, anitialising, marker face color, etc.  Here is an
-        example:
+        example::
 
             plot([1,2,3], [1,2,3], 'go-', label='line 1', linewidth=2)
             plot([1,2,3], [1,4,9], 'rs',  label='line 2')
             axis([0, 4, 0, 10])
             legend()
 
-        If you make multiple lines with one plot command, the kwargs apply
-        to all those lines, eg
+        If you make multiple lines with one plot command, the kwargs
+        apply to all those lines, e.g.::
 
             plot(x1, y1, x2, y2, antialised=False)
 
         Neither line will be antialiased.
 
-        The kwargs are Line2D properties:
+        The kwargs are :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
 
-        kwargs scalex and scaley, if defined, are passed on
-        to autoscale_view to determine whether the x and y axes are
-        autoscaled; default True.  See Axes.autoscale_view for more
-        information
+        kwargs *scalex* and *scaley*, if defined, are passed on to
+        :meth:`~matplotlib.axes.Axes.autoscale_view` to determine
+        whether the *x* and *y* axes are autoscaled; the default is
+        *True*.
         """
         scalex = kwargs.pop( 'scalex', True)
         scaley = kwargs.pop( 'scaley', True)
@@ -2699,36 +3023,54 @@ class Axes(martist.Artist):
     def plot_date(self, x, y, fmt='bo', tz=None, xdate=True, ydate=False,
                   **kwargs):
         """
-        PLOT_DATE(x, y, fmt='bo', tz=None, xdate=True, ydate=False, **kwargs)
+        call signature::
 
-        Similar to the plot() command, except the x or y (or both) data
-        is considered to be dates, and the axis is labeled accordingly.
+          plot_date(x, y, fmt='bo', tz=None, xdate=True, ydate=False, **kwargs)
 
-        x or y (or both) can be a sequence of dates represented as
-        float days since 0001-01-01 UTC.
+        Similar to the :func:`~matplotlib.pyplot.plot` command, except
+        the *x* or *y* (or both) data is considered to be dates, and the
+        axis is labeled accordingly.
 
-        fmt is a plot format string.
+        *x* and/or *y* can be a sequence of dates represented as float days since
+        0001-01-01 UTC.
 
-        tz is the time zone to use in labelling dates.  Defaults to rc value.
+        See :mod:`~matplotlib.dates` for helper functions
+        :func:`~matplotlib.dates.date2num`,
+        :func:`~matplotlib.dates.num2date` and
+        :func:`~matplotlib.dates.drange` for help on creating the
+        required floating point dates.
 
-        If xdate is True, the x-axis will be labeled with dates.
+        Keyword arguments:
 
-        If ydate is True, the y-axis will be labeled with dates.
+          *fmt*: string
+            The plot format string.
+
+          *tz*: [ None | timezone string ]
+            The time zone to use in labeling dates. If *None*, defaults to rc
+            value.
+
+          *xdate*: [ True | False ]
+            If *True*, the *x*-axis will be labeled with dates.
+
+          *ydate*: [ False | True ]
+            If *True*, the *y*-axis will be labeled with dates.
 
         Note if you are using custom date tickers and formatters, it
         may be necessary to set the formatters/locators after the call
-        to plot_date since plot_date will set the default tick locator
-        to ticker.AutoDateLocator (if the tick locator is not already set to
-        a ticker.DateLocator instance) and the default tick formatter to
-        AutoDateFormatter (if the tick formatter is not already set to
-        a DateFormatter instance).
+        to :meth:`plot_date` since :meth:`plot_date` will set the
+        default tick locator to
+        :class:`matplotlib.ticker.AutoDateLocator` (if the tick
+        locator is not already set to a
+        :class:`matplotlib.ticker.DateLocator` instance) and the
+        default tick formatter to
+        :class:`matplotlib.ticker.AutoDateFormatter` (if the tick
+        formatter is not already set to a
+        :class:`matplotlib.ticker.DateFormatter` instance).
 
-        Valid kwargs are Line2D properties:
+        Valid kwargs are :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
 
-
-        See dates for helper functions date2num, num2date
-        and drange for help on creating the required floating point dates
         """
 
         if not self._hold: self.cla()
@@ -2748,29 +3090,31 @@ class Axes(martist.Artist):
 
     def loglog(self, *args, **kwargs):
         """
-        LOGLOG(*args, **kwargs)
+        call signature::
 
-        Make a loglog plot with log scaling on the a and y axis.  The args
-        to semilog x are the same as the args to plot.  See help plot for
-        more info.
+          loglog(*args, **kwargs)
 
-        Optional keyword args supported are any of the kwargs
-        supported by plot or set_xscale or set_yscale.  Notable, for
-        log scaling:
+        Make a plot with log scaling on the *x* and *y* axis.
 
-          * basex: base of the x logarithm
+        :func:`~matplotlib.pyplot.loglog` supports all the keyword
+        arguments of :func:`~matplotlib.pyplot.plot` and
+        :meth:`matplotlib.axes.Axes.set_xscale`/:meth:`matplotlib.axes.Axes.set_yscale`.
 
-          * subsx: the location of the minor ticks; None defaults to
-            autosubs, which depend on the number of decades in the
-            plot; see set_xscale for details
+        Notable keyword arguments:
 
-          * basey: base of the y logarithm
+          *basex*/*basey*: scalar > 1
+            base of the *x*/*y* logarithm
 
-          * subsy: the location of the minor yticks; None defaults to
-            autosubs, which depend on the number of decades in the
-            plot; see set_yscale for details
+          *subsx*/*subsy*: [ None | sequence ]
+            the location of the minor *x*/*y* ticks; *None* defaults
+            to autosubs, which depend on the number of decades in the
+            plot; see
+            :meth:`matplotlib.axes.Axes.set_xscale`/:meth:`matplotlib.axes.Axes.set_yscale`
+            for details
 
-        The remaining valid kwargs are Line2D properties:
+        The remaining valid kwargs are
+        :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
         """
         if not self._hold: self.cla()
@@ -2795,22 +3139,30 @@ class Axes(martist.Artist):
 
     def semilogx(self, *args, **kwargs):
         """
-        SEMILOGX(*args, **kwargs)
+        call signature::
 
-        Make a semilog plot with log scaling on the x axis.  The args to
-        semilog x are the same as the args to plot.  See help plot for more
-        info.
+          semilogx(*args, **kwargs)
 
-        Optional keyword args supported are any of the kwargs supported by
-        plot or set_xscale.  Notable, for log scaling:
+        Make a plot with log scaling on the *x* axis.
 
-            * basex: base of the logarithm
+        :func:`semilogx` supports all the keyword arguments of
+        :func:`~matplotlib.pyplot.plot` and
+        :meth:`matplotlib.axes.Axes.set_xscale`.
 
-            * subsx: the location of the minor ticks; None defaults to
-              autosubs, which depend on the number of decades in the
-              plot; see set_xscale for details
+        Notable keyword arguments:
 
-        The remaining valid kwargs are Line2D properties:
+          *basex*: scalar > 1
+            base of the *x* logarithm
+
+          *subsx*: [ None | sequence ]
+            The location of the minor xticks; *None* defaults to
+            autosubs, which depend on the number of decades in the
+            plot; see :meth:`~matplotlib.axes.Axes.set_xscale` for
+            details.
+
+        The remaining valid kwargs are
+        :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
         """
         if not self._hold: self.cla()
@@ -2828,24 +3180,31 @@ class Axes(martist.Artist):
 
     def semilogy(self, *args, **kwargs):
         """
-        SEMILOGY(*args, **kwargs):
+        call signature::
 
-        Make a semilog plot with log scaling on the y axis.  The args to
-        semilogy are the same as the args to plot.  See help plot for more
-        info.
+          semilogy(*args, **kwargs)
 
-        Optional keyword args supported are any of the kwargs supported by
-        plot or set_yscale.  Notable, for log scaling:
+        Make a plot with log scaling on the *y* axis.
 
-            * basey: base of the logarithm
+        :func:`semilogy` supports all the keyword arguments of
+        :func:`~matplotlib.pylab.plot` and
+        :meth:`matplotlib.axes.Axes.set_yscale`.
 
-            * subsy: a sequence of the location of the minor ticks;
-              None defaults to autosubs, which depend on the number of
-              decades in the plot; see set_yscale for details
+        Notable keyword arguments:
 
-        The remaining valid kwargs are Line2D properties:
+          *basey*: scalar > 1
+            Base of the *y* logarithm
+
+          *subsy*: [ None | sequence ]
+            The location of the minor yticks; *None* defaults to
+            autosubs, which depend on the number of decades in the
+            plot; see :meth:`~matplotlib.axes.Axes.set_yscale` for
+            details.
+
+        The remaining valid kwargs are
+        :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
-
         """
         if not self._hold: self.cla()
         d = {'basey': kwargs.pop('basey', 10),
@@ -2862,35 +3221,52 @@ class Axes(martist.Artist):
 
     def acorr(self, x, **kwargs):
         """
-        ACORR(x, normed=False, detrend=mlab.detrend_none, usevlines=False,
-              maxlags=None, **kwargs)
-        Plot the autocorrelation of x.  If normed=True, normalize the
-        data but the autocorrelation at 0-th lag.  x is detrended by
-        the detrend callable (default no normalization.
+        call signature::
 
-        data are plotted as plot(lags, c, **kwargs)
+          acorr(x, normed=False, detrend=mlab.detrend_none, usevlines=False,
+                maxlags=None, **kwargs)
 
-        return value is lags, c, line where lags are a length
-        2*maxlags+1 lag vector, c is the 2*maxlags+1 auto correlation
-        vector, and line is a Line2D instance returned by plot.  The
-        default linestyle is None and the default marker is 'o',
-        though these can be overridden with keyword args.  The cross
-        correlation is performed with numpy correlate with
-        mode=2.
+        Plot the autocorrelation of *x*.  If *normed* = *True*,
+        normalize the data but the autocorrelation at 0-th lag.  *x* is
+        detrended by the *detrend* callable (default no normalization).
 
-        If usevlines is True, Axes.vlines rather than Axes.plot is used
-        to draw vertical lines from the origin to the acorr.
-        Otherwise the plotstyle is determined by the kwargs, which are
-        Line2D properties.  If usevlines, the return value is lags, c,
-        linecol, b where linecol is the collections.LineCollection and b is the x-axis
+        Data are plotted as ``plot(lags, c, **kwargs)``
 
-        if usevlines=True, kwargs are passed onto Axes.vlines
-        if usevlines=False, kwargs are passed onto Axes.plot
+        Return value is a tuple (*lags*, *c*, *line*) where:
 
-        maxlags is a positive integer detailing the number of lags to show.
-        The default value of None will return all (2*len(x)-1) lags.
+          - *lags* are a length 2*maxlags+1 lag vector
 
-        See the respective function for documentation on valid kwargs
+          - *c* is the 2*maxlags+1 auto correlation vector
+
+          - *line* is a :class:`~matplotlib.lines.Line2D` instance
+             returned by :meth:`plot`
+
+        The default *linestyle* is None and the default *marker* is
+        ``'o'``, though these can be overridden with keyword args.
+        The cross correlation is performed with :func:`numpy.correlate` with
+        *mode* = 2.
+
+        If *usevlines* is *True*:
+
+            :meth:`~matplotlib.axes.Axes.vlines` rather than
+            :meth:`~matplotlib.axes.Axes.plot` is used to draw
+            vertical lines from the origin to the acorr.  Otherwise,
+            the plot style is determined by the kwargs, which are
+            :class:`~matplotlib.lines.Line2D` properties.  The return
+            value is a tuple (*lags*, *c*, *linecol*, *b*) where
+
+              - *linecol* is the
+                :class:`~matplotlib.collections.LineCollection`
+
+              - *b* is the *x*-axis.
+
+        *maxlags* is a positive integer detailing the number of lags
+        to show.  The default value of *None* will return all
+        ``(2*len(x)-1)`` lags.
+
+        See the respective :meth:`~matplotlib.axes.Axes.plot` or
+        :meth:`~matplotlib.axes.Axes.vlines` functions for
+        documentation on valid kwargs.
         """
         return self.xcorr(x, x, **kwargs)
     acorr.__doc__ = cbook.dedent(acorr.__doc__) % martist.kwdocd
@@ -2898,55 +3274,66 @@ class Axes(martist.Artist):
     def xcorr(self, x, y, normed=False, detrend=mlab.detrend_none, usevlines=False,
               maxlags=None, **kwargs):
         """
-        XCORR(x, y, normed=False, detrend=mlab.detrend_none, usevlines=False, **kwargs):
+        call signature::
 
-        Plot the cross correlation between x and y.  If normed=True,
-        normalize the data but the cross correlation at 0-th lag.  x
-        and y are detrended by the detrend callable (default no
-        normalization.  x and y must be equal length
+          xcorr(x, y, normed=False, detrend=mlab.detrend_none,
+                usevlines=False, **kwargs):
 
-        data are plotted as plot(lags, c, **kwargs)
+        Plot the cross correlation between *x* and *y*.  If *normed* =
+        *True*, normalize the data but the cross correlation at 0-th
+        lag.  *x* and y are detrended by the *detrend* callable
+        (default no normalization).  *x* and *y* must be equal length.
 
-        return value is lags, c, line where lags are a length
-        2*maxlags+1 lag vector, c is the 2*maxlags+1 auto correlation
-        vector, and line is a Line2D instance returned by plot.  The
-        default linestyle is None and the default marker is 'o',
-        though these can be overridden with keyword args.  The cross
-        correlation is performed with numpy correlate with
-        mode=2.
+        Data are plotted as ``plot(lags, c, **kwargs)``
 
-        If usevlines is True, Axes.vlines rather than Axes.plot is used
-        to draw vertical lines from the origin to the acorr.
-        Otherwise the plotstyle is determined by the kwargs, which are
-        Line2D properties.  If usevlines, the return value is lags, c,
-        linecol, b where linecol is the collections.LineCollection and b is the x-axis
+        Return value is a tuple (*lags*, *c*, *line*) where:
 
-        if usevlines=True, kwargs are passed onto Axes.vlines
-        if usevlines=False, kwargs are passed onto Axes.plot
+          - *lags* are a length ``2*maxlags+1`` lag vector
 
-        maxlags is a positive integer detailing the number of lags to show.
-        The default value of None will return all (2*len(x)-1) lags.
+          - *c* is the ``2*maxlags+1`` auto correlation vector
 
-        See the respective function for documentation on valid kwargs
+          - *line* is a :class:`~matplotlib.lines.Line2D` instance
+             returned by :func:`~matplotlib.pyplot.plot`.
+
+        The default *linestyle* is *None* and the default *marker* is
+        'o', though these can be overridden with keyword args.  The
+        cross correlation is performed with :func:`numpy.correlate`
+        with *mode* = 2.
+
+        If *usevlines* is *True*:
+
+           :func:`~matplotlib.pyplot.vlines`
+           rather than :func:`~matplotlib.pyplot.plot` is used to draw
+           vertical lines from the origin to the xcorr.  Otherwise the
+           plotstyle is determined by the kwargs, which are
+           :class:`~matplotlib.lines.Line2D` properties.
+
+           The return value is a tuple (*lags*, *c*, *linecol*, *b*)
+           where *linecol* is the
+           :class:`matplotlib.collections.LineCollection` instance and
+           *b* is the *x*-axis.
+
+        *maxlags* is a positive integer detailing the number of lags to show.
+        The default value of *None* will return all ``(2*len(x)-1)`` lags.
         """
 
         Nx = len(x)
         if Nx!=len(y):
             raise ValueError('x and y must be equal length')
 
-        x = detrend(npy.asarray(x))
-        y = detrend(npy.asarray(y))
+        x = detrend(np.asarray(x))
+        y = detrend(np.asarray(y))
 
-        c = npy.correlate(x, y, mode=2)
+        c = np.correlate(x, y, mode=2)
 
-        if normed: c/= npy.sqrt(npy.dot(x,x) * npy.dot(y,y))
+        if normed: c/= np.sqrt(np.dot(x,x) * np.dot(y,y))
 
         if maxlags is None: maxlags = Nx - 1
 
         if maxlags >= Nx or maxlags < 1:
             raise ValueError('maglags must be None or strictly positive < %d'%Nx)
 
-        lags = npy.arange(-maxlags,maxlags+1)
+        lags = np.arange(-maxlags,maxlags+1)
         c = c[Nx-1-maxlags:Nx+maxlags]
 
 
@@ -2964,68 +3351,108 @@ class Axes(martist.Artist):
 
     def legend(self, *args, **kwargs):
         """
-        LEGEND(*args, **kwargs)
+        call signature::
 
-        Place a legend on the current axes at location loc.  Labels are a
-        sequence of strings and loc can be a string or an integer specifying
-        the legend location
+          legend(*args, **kwargs)
 
-        USAGE:
+        Place a legend on the current axes at location *loc*.  Labels are a
+        sequence of strings and *loc* can be a string or an integer specifying
+        the legend location.
 
-          Make a legend with existing lines
+        To make a legend with existing lines::
 
-          >>> legend()
+          legend()
 
-          legend by itself will try and build a legend using the label
-          property of the lines/patches/collections.  You can set the label of
-          a line by doing plot(x, y, label='my data') or line.set_label('my
-          data'). If label is set to '_nolegend_', the item will not be shown
-          in legend.
+        :meth:`legend` by itself will try and build a legend using the label
+        property of the lines/patches/collections.  You can set the label of
+        a line by doing::
 
-            # automatically generate the legend from labels
-            legend( ('label1', 'label2', 'label3') )
+          plot(x, y, label='my data')
 
-            # Make a legend for a list of lines and labels
-            legend( (line1, line2, line3), ('label1', 'label2', 'label3') )
+        or::
 
-            # Make a legend at a given location, using a location argument
-            # legend( LABELS, LOC )  or
-            # legend( LINES, LABELS, LOC )
-            legend( ('label1', 'label2', 'label3'), loc='upper left')
-            legend( (line1, line2, line3),  ('label1', 'label2', 'label3'), loc=2)
+          line.set_label('my data').
+
+        If label is set to '_nolegend_', the item will not be shown in
+        legend.
+
+        To automatically generate the legend from labels::
+
+          legend( ('label1', 'label2', 'label3') )
+
+        To make a legend for a list of lines and labels::
+
+          legend( (line1, line2, line3), ('label1', 'label2', 'label3') )
+
+        To make a legend at a given location, using a location argument::
+
+          legend( ('label1', 'label2', 'label3'), loc='upper left')
+
+        or::
+
+          legend( (line1, line2, line3),  ('label1', 'label2', 'label3'), loc=2)
 
         The location codes are
 
-          'best'         : 0,
-          'upper right'  : 1,
-          'upper left'   : 2,
-          'lower left'   : 3,
-          'lower right'  : 4,
-          'right'        : 5,
-          'center left'  : 6,
-          'center right' : 7,
-          'lower center' : 8,
-          'upper center' : 9,
-          'center'       : 10,
+          ===============   =============
+          Location String   Location Code
+          ===============   =============
+          'best'            0
+          'upper right'     1
+          'upper left'      2
+          'lower left'      3
+          'lower right'     4
+          'right'           5
+          'center left'     6
+          'center right'    7
+          'lower center'    8
+          'upper center'    9
+          'center'          10
+          ===============   =============
 
-        If none of these are suitable, loc can be a 2-tuple giving x,y
-        in axes coords, ie,
+        If none of these are locations are suitable, loc can be a 2-tuple
+        giving x,y in axes coords, ie::
 
-          loc = 0, 1 is left top
-          loc = 0.5, 0.5 is center, center
+          loc = 0, 1 # left top
+          loc = 0.5, 0.5 # center
 
-        and so on.  The following kwargs are supported:
+        Keyword arguments:
 
-        isaxes=True           # whether this is an axes legend
-        numpoints = 4         # the number of points in the legend line
-        prop = FontProperties(size='smaller')  # the font property
-        pad = 0.2             # the fractional whitespace inside the legend border
-        markerscale = 0.6     # the relative size of legend markers vs. original
-        shadow                # if True, draw a shadow behind legend
-        labelsep = 0.005     # the vertical space between the legend entries
-        handlelen = 0.05     # the length of the legend lines
-        handletextsep = 0.02 # the space between the legend line and legend text
-        axespad = 0.02       # the border between the axes and legend edge
+          *isaxes*: [ True | False ]
+            Indicates that this is an axes legend
+
+          *numpoints*: integer
+            The number of points in the legend line, default is 4
+
+          *prop*: [ None | FontProperties ]
+            A :class:`matplotlib.font_manager.FontProperties`
+            instance, or *None* to use rc settings.
+
+          *pad*: [ None | scalar ]
+            The fractional whitespace inside the legend border, between 0 and 1.
+            If *None*, use rc settings.
+
+          *markerscale*: [ None | scalar ]
+            The relative size of legend markers vs. original. If *None*, use rc
+            settings.
+
+          *shadow*: [ None | False | True ]
+            If *True*, draw a shadow behind legend. If *None*, use rc settings.
+
+          *labelsep*: [ None | scalar ]
+            The vertical space between the legend entries. If *None*, use rc
+            settings.
+
+          *handlelen*: [ None | scalar ]
+            The length of the legend lines. If *None*, use rc settings.
+
+          *handletextsep*: [ None | scalar ]
+            The space between the legend line and legend text. If *None*, use rc
+            settings.
+
+          *axespad*: [ None | scalar ]
+            The border between the axes and legend edge. If *None*, use rc
+            settings.
         """
 
         def get_handles():
@@ -3076,60 +3503,37 @@ class Axes(martist.Artist):
         self.legend_ = mlegend.Legend(self, handles, labels, **kwargs)
         return self.legend_
 
-
     #### Specialized plotting
 
     def step(self, x, y, *args, **kwargs):
         '''
-        step(x, y, *args, **kwargs)
+        call signature::
 
-        x and y must be 1-D sequences, and it is assumed, but not checked,
-        that x is uniformly increasing.
+          step(x, y, *args, **kwargs)
 
-        Make a step plot. The args and keyword args to step are the same
-        as the args to plot. See help plot for more info.
+        Make a step plot. Additional keyword args to :func:`step` are the same
+        as those for :func:`~matplotlib.pyplot.plot`.
 
-        Additional keyword args for step:
+        *x* and *y* must be 1-D sequences, and it is assumed, but not checked,
+        that *x* is uniformly increasing.
 
-        * where: can be 'pre', 'post' or 'mid'; if 'pre', the
-                    interval from x[i] to x[i+1] has level y[i];
-                    if 'post', that interval has level y[i+1];
-                    and if 'mid', the jumps in y occur half-way
-                    between the x-values.  Default is 'pre'.
+        Keyword arguments:
+
+        *where*: [ 'pre' | 'post' | 'mid'  ]
+          If 'pre', the interval from x[i] to x[i+1] has level y[i]
+
+          If 'post', that interval has level y[i+1]
+
+          If 'mid', the jumps in *y* occur half-way between the
+          *x*-values.
         '''
 
         where = kwargs.pop('where', 'pre')
+        if where not in ('pre', 'post', 'mid'):
+            raise ValueError("'where' argument to step must be 'pre', 'post' or 'mid'")
+        kwargs['linestyle'] = 'steps-' + where
 
-        if not cbook.iterable(x):
-            x = ma.array([x], dtype=npy.float_)
-        if not cbook.iterable(y):
-            y = ma.array([y], dtype=npy.float_)
-
-        if where=='pre':
-            x2 = ma.zeros((2*len(x)-1,), npy.float_)
-            y2 = ma.zeros((2*len(y)-1,), npy.float_)
-
-            x2[0::2], x2[1::2] = x, x[:-1]
-            y2[0::2], y2[1:-1:2] = y, y[1:]
-
-        elif where=='post':
-            x2 = ma.zeros((2*len(x)-1,), npy.float_)
-            y2 = ma.zeros((2*len(y)-1,), npy.float_)
-
-            x2[::2], x2[1:-1:2] = x, x[1:]
-            y2[0::2], y2[1::2] = y, y[:-1]
-
-        elif where=='mid':
-            x2 = ma.zeros((2*len(x),), npy.float_)
-            y2 = ma.zeros((2*len(y),), npy.float_)
-
-            x2[1:-1:2] = 0.5*(x[:-1]+x[1:])
-            x2[2::2] = 0.5*(x[:-1]+x[1:])
-            x2[0], x2[-1] = x[0], x[-1]
-
-            y2[0::2], y2[1::2] = y, y
-
-        return self.plot(x2, y2, *args, **kwargs)
+        return self.plot(x, y, *args, **kwargs)
 
 
     def bar(self, left, height, width=0.8, bottom=None,
@@ -3139,68 +3543,74 @@ class Axes(martist.Artist):
             **kwargs
             ):
         """
-        BAR(left, height, width=0.8, bottom=0,
-            color=None, edgecolor=None, linewidth=None,
-            yerr=None, xerr=None, ecolor=None, capsize=3,
-            align='edge', orientation='vertical', log=False)
+        call signature::
 
-        Make a bar plot with rectangles bounded by
+          bar(left, height, width=0.8, bottom=0,
+              color=None, edgecolor=None, linewidth=None,
+              yerr=None, xerr=None, ecolor=None, capsize=3,
+              align='edge', orientation='vertical', log=False)
 
-          left, left+width, bottom, bottom+height
+        Make a bar plot with rectangles bounded by:
+
+          *left*, *left* + *width*, *bottom*, *bottom* + *height*
                 (left, right, bottom and top edges)
 
-        left, height, width, and bottom can be either scalars or sequences
+        *left*, *height*, *width*, and *bottom* can be either scalars
+        or sequences
 
-        Return value is a list of Rectangle patch instances
+        Return value is a list of
+        :class:`matplotlib.patches.Rectangle` instances.
 
-            left - the x coordinates of the left sides of the bars
+        Required arguments:
 
-            height - the heights of the bars
+          ========   ===============================================
+          Argument   Description
+          ========   ===============================================
+          left       the x coordinates of the left sides of the bars
+          height     the heights of the bars
+          ========   ===============================================
 
-        Optional arguments:
+        Optional keyword arguments:
 
-            width - the widths of the bars
+          =============   ===================================================
+          Keyword         Description
+          =============   ===================================================
+          width           the widths of the bars
+          bottom          the y coordinates of the bottom edges of the bars
+          color           the colors of the bars
+          edgecolor       the colors of the bar edges
+          linewidth       width of bar edges; None means use default
+                          linewidth; 0 means don't draw edges.
+          xerr and yerr   if not None, will be used to generate errorbars
+                          on the bar chart
+          ecolor          specifies the color of any errorbar
+          capsize         (default 3) determines the length in points of the
+                          error bar caps
+          align           'edge' (default) | 'center'
+          orientation     'vertical' | 'horizontal'
+          log             [False|True] False (default) leaves the orientation
+                          axis as-is; True sets it to log scale
+          =============   ===================================================
 
-            bottom - the y coordinates of the bottom edges of the bars
+        For vertical bars, *align* = 'edge' aligns bars by their left
+        edges in left, while *align* = 'center' interprets these
+        values as the *x* coordinates of the bar centers. For
+        horizontal bars, *align* = 'edge' aligns bars by their bottom
+        edges in bottom, while *align* = 'center' interprets these
+        values as the *y* coordinates of the bar centers.
 
-            color - the colors of the bars
+        The optional arguments *color*, *edgecolor*, *linewidth*,
+        *xerr*, and *yerr* can be either scalars or sequences of
+        length equal to the number of bars.  This enables you to use
+        bar as the basis for stacked bar charts, or candlestick plots.
 
-            edgecolor - the colors of the bar edges
+        Other optional kwargs:
 
-            linewidth - width of bar edges; None means use default
-                linewidth; 0 means don't draw edges.
-
-            xerr and yerr, if not None, will be used to generate errorbars
-            on the bar chart
-
-            ecolor specifies the color of any errorbar
-
-            capsize (default 3) determines the length in points of the error
-            bar caps
-
-            align = 'edge' (default) | 'center'
-
-            orientation = 'vertical' | 'horizontal'
-
-            log = False | True - False (default) leaves the orientation
-                    axis as-is; True sets it to log scale
-
-        For vertical bars, align='edge' aligns bars by their left edges in
-        left, while 'center' interprets these values as the x coordinates of
-        the bar centers. For horizontal bars, 'edge' aligns bars by their
-        bottom edges in bottom, while 'center' interprets these values as the
-        y coordinates of the bar centers.
-
-        The optional arguments color, edgecolor, linewidth, xerr, and yerr can
-        be either scalars or sequences of length equal to the number of bars.
-        This enables you to use bar as the basis for stacked bar charts, or
-        candlestick plots.
-
-        Optional kwargs:
         %(Rectangle)s
         """
         if not self._hold: self.cla()
 
+        label = kwargs.pop('label', '')
         def make_iterable(x):
             if not iterable(x):
                 return [x]
@@ -3255,10 +3665,10 @@ class Axes(martist.Artist):
 
 
         # do not convert to array here as unit info is lost
-        #left = npy.asarray(left)
-        #height = npy.asarray(height)
-        #width = npy.asarray(width)
-        #bottom = npy.asarray(bottom)
+        #left = np.asarray(left)
+        #height = np.asarray(height)
+        #width = np.asarray(width)
+        #bottom = np.asarray(bottom)
 
         if len(linewidth) == 1: linewidth = linewidth * nbars
 
@@ -3338,8 +3748,11 @@ class Axes(martist.Artist):
                 facecolor=c,
                 edgecolor=e,
                 linewidth=lw,
+                label=label
                 )
+            label = '_nolegend_'
             r.update(kwargs)
+            #print r.get_label(), label, 'label' in kwargs
             self.add_patch(r)
             patches.append(r)
 
@@ -3365,76 +3778,83 @@ class Axes(martist.Artist):
         self.hold(holdstate) # restore previous hold state
 
         if adjust_xlim:
-            xmin, xmax = self.dataLim.intervalx().get_bounds()
-            xmin = npy.amin(width)
+            xmin, xmax = self.dataLim.intervalx
+            xmin = np.amin(width[width!=0]) # filter out the 0 width rects
             if xerr is not None:
-                xmin = xmin - npy.amax(xerr)
+                xmin = xmin - np.amax(xerr)
             xmin = max(xmin*0.9, 1e-100)
-            self.dataLim.intervalx().set_bounds(xmin, xmax)
+            self.dataLim.intervalx = (xmin, xmax)
+
         if adjust_ylim:
-            ymin, ymax = self.dataLim.intervaly().get_bounds()
-            ymin = npy.amin(height)
+            ymin, ymax = self.dataLim.intervaly
+            ymin = np.amin(height[height!=0]) # filter out the 0 height rects
             if yerr is not None:
-                ymin = ymin - npy.amax(yerr)
+                ymin = ymin - np.amax(yerr)
             ymin = max(ymin*0.9, 1e-100)
-            self.dataLim.intervaly().set_bounds(ymin, ymax)
+            self.dataLim.intervaly = (ymin, ymax)
         self.autoscale_view()
         return patches
     bar.__doc__ = cbook.dedent(bar.__doc__) % martist.kwdocd
 
     def barh(self, bottom, width, height=0.8, left=None, **kwargs):
         """
-        BARH(bottom, width, height=0.8, left=0, **kwargs)
+        call signature::
 
-        Make a horizontal bar plot with rectangles bounded by
+          barh(bottom, width, height=0.8, left=0, **kwargs)
 
-          left, left+width, bottom, bottom+height
+        Make a horizontal bar plot with rectangles bounded by:
+
+          *left*, *left* + *width*, *bottom*, *bottom* + *height*
                 (left, right, bottom and top edges)
 
-        bottom, width, height, and left can be either scalars or sequences
+        *bottom*, *width*, *height*, and *left* can be either scalars
+        or sequences
 
-        Return value is a list of Rectangle patch instances
+        Return value is a list of
+        :class:`matplotlib.patches.Rectangle` instances.
 
-            bottom - the vertical positions of the bottom edges of the bars
+        Required arguments:
 
-            width - the lengths of the bars
+          ========   ======================================================
+          Argument   Description
+          ========   ======================================================
+          bottom     the vertical positions of the bottom edges of the bars
+          width      the lengths of the bars
+          ========   ======================================================
 
-        Optional arguments:
+        Optional keyword arguments:
 
-            height - the heights (thicknesses) of the bars
+          =============   ===================================================
+          Keyword         Description
+          =============   ===================================================
+          height          the heights (thicknesses) of the bars
+          left            the x coordinates of the left edges of the bars
+          color           the colors of the bars
+          edgecolor       the colors of the bar edges
+          linewidth       width of bar edges; None means use default
+                          linewidth; 0 means don't draw edges.
+          xerr and yerr   if not None, will be used to generate errorbars
+                          on the bar chart
+          ecolor          specifies the color of any errorbar
+          capsize         (default 3) determines the length in points of the
+                          error bar caps
+          align           'edge' (default) | 'center'
+          log             [False|True] False (default) leaves the horizontal
+                          axis as-is; True sets it to log scale
+          =============   ===================================================
 
-            left - the x coordinates of the left edges of the bars
+        Setting *align* = 'edge' aligns bars by their bottom edges in
+        bottom, while *align* = 'center' interprets these values as
+        the *y* coordinates of the bar centers.
 
-            color - the colors of the bars
+        The optional arguments *color*, *edgecolor*, *linewidth*,
+        *xerr*, and *yerr* can be either scalars or sequences of
+        length equal to the number of bars.  This enables you to use
+        barh as the basis for stacked bar charts, or candlestick
+        plots.
 
-            edgecolor - the colors of the bar edges
+        other optional kwargs:
 
-            linewidth - width of bar edges; None means use default
-                linewidth; 0 means don't draw edges.
-
-            xerr and yerr, if not None, will be used to generate errorbars
-            on the bar chart
-
-            ecolor specifies the color of any errorbar
-
-            capsize (default 3) determines the length in points of the error
-            bar caps
-
-            align = 'edge' (default) | 'center'
-
-            log = False | True - False (default) leaves the horizontal
-                    axis as-is; True sets it to log scale
-
-        Setting align='edge' aligns bars by their bottom edges in bottom,
-        while 'center' interprets these values as the y coordinates of the bar
-        centers.
-
-        The optional arguments color, edgecolor, linewidth, xerr, and yerr can
-        be either scalars or sequences of length equal to the number of bars.
-        This enables you to use barh as the basis for stacked bar charts, or
-        candlestick plots.
-
-        Optional kwargs:
         %(Rectangle)s
         """
 
@@ -3446,19 +3866,35 @@ class Axes(martist.Artist):
 
     def broken_barh(self, xranges, yrange, **kwargs):
         """
-        A collection of horizontal bars spanning yrange with a sequence of
-        xranges
+        call signature::
 
-        xranges : sequence of (xmin, xwidth)
-        yrange  : (ymin, ywidth)
+          broken_barh(self, xranges, yrange, **kwargs)
 
-        kwargs are collections.BrokenBarHCollection properties
+        A collection of horizontal bars spanning *yrange* with a sequence of
+        *xranges*.
+
+        Required arguments:
+
+          ========   ==========================
+          Argument   Description
+          ========   ==========================
+          xranges    sequence of (xmin, xwidth)
+          yrange     sequence of (ymin, ywidth)
+          ========   ==========================
+
+        kwargs are
+        :class:`matplotlib.collections.BrokenBarHCollection`
+        properties:
+
         %(BrokenBarHCollection)s
 
-        these can either be a single argument, ie facecolors='black'
-        or a sequence of arguments for the various bars, ie
-        facecolors='black', 'red', 'green'
+        these can either be a single argument, ie::
 
+          facecolors = 'black'
+
+        or a sequence of arguments for the various bars, ie::
+
+          facecolors = ('black', 'red', 'green')
         """
         col = mcoll.BrokenBarHCollection(xranges, yrange, **kwargs)
         self.add_collection(col, autolim=True)
@@ -3470,17 +3906,21 @@ class Axes(martist.Artist):
 
     def stem(self, x, y, linefmt='b-', markerfmt='bo', basefmt='r-'):
         """
-        STEM(x, y, linefmt='b-', markerfmt='bo', basefmt='r-')
+        call signature::
 
-        A stem plot plots vertical lines (using linefmt) at each x location
-        from the baseline to y, and places a marker there using markerfmt.  A
-        horizontal line at 0 is is plotted using basefmt
+          stem(x, y, linefmt='b-', markerfmt='bo', basefmt='r-')
 
-        Return value is (markerline, stemlines, baseline) .
+        A stem plot plots vertical lines (using *linefmt*) at each *x*
+        location from the baseline to *y*, and places a marker there
+        using *markerfmt*.  A horizontal line at 0 is is plotted using
+        *basefmt*.
 
-        See
-        http://www.mathworks.com/access/helpdesk/help/techdoc/ref/stem.html
-        for details and examples/stem_plot.py for a demo.
+        Return value is a tuple (*markerline*, *stemlines*,
+        *baseline*).
+
+        See `this document
+        <http://www.mathworks.com/access/helpdesk/help/techdoc/ref/stem.html>`_
+        for details and :file:`examples/pylab_examples/stem_plot.py` for a demo.
         """
         remember_hold=self._hold
         if not self._hold: self.cla()
@@ -3493,72 +3933,85 @@ class Axes(martist.Artist):
             l, = self.plot([thisx,thisx], [0, thisy], linefmt)
             stemlines.append(l)
 
-        baseline, = self.plot([npy.amin(x), npy.amax(x)], [0,0], basefmt)
+        baseline, = self.plot([np.amin(x), np.amax(x)], [0,0], basefmt)
 
         self.hold(remember_hold)
 
         return markerline, stemlines, baseline
 
 
-    def pie(self, x, explode=None, labels=None,
-            colors=None,
-            autopct=None,
-            pctdistance=0.6,
-            shadow=False,
-            labeldistance=1.1,
-            ):
-        """
-        PIE(x, explode=None, labels=None,
-            colors=('b', 'g', 'r', 'c', 'm', 'y', 'k', 'w'),
-            autopct=None, pctdistance=0.6, labeldistance=1.1, shadow=False)
+    def pie(self, x, explode=None, labels=None, colors=None,
+            autopct=None, pctdistance=0.6, shadow=False,
+            labeldistance=1.1):
+        r"""
+        call signature::
 
-        Make a pie chart of array x.  The fractional area of each wedge is
-        given by x/sum(x).  If sum(x)<=1, then the values of x give the
-        fractional area directly and the array will not be normalized.
+          pie(x, explode=None, labels=None,
+              colors=('b', 'g', 'r', 'c', 'm', 'y', 'k', 'w'),
+              autopct=None, pctdistance=0.6, labeldistance=1.1, shadow=False)
 
-          - explode, if not None, is a len(x) array which specifies the
-            fraction of the radius to offset that wedge.
+        Make a pie chart of array *x*.  The fractional area of each
+        wedge is given by x/sum(x).  If sum(x) <= 1, then the values
+        of x give the fractional area directly and the array will not
+        be normalized.
 
-          - colors is a sequence of matplotlib color args that the pie chart
+        Keyword arguments:
+
+          *explode*: [ None | len(x) sequence ]
+            If not *None*, is a len(*x*) array which specifies the
+            fraction of the radius with which to offset each wedge.
+
+          *colors*: [ None | color sequence ]
+            A sequence of matplotlib color args through which the pie chart
             will cycle.
 
-          - labels, if not None, is a len(x) list of labels.
+          *labels*: [ None | len(x) sequence of strings ]
+            A sequence of strings providing the labels for each wedge
 
-          - autopct, if not None, is a string or function used to label the
+          *autopct*: [ None | format string | format function ]
+            If not *None*, is a string or function used to label the
             wedges with their numeric value.  The label will be placed inside
-            the wedge.  If it is a format string, the label will be fmt%pct.
-            If it is a function, it will be called
+            the wedge.  If it is a format string, the label will be ``fmt%pct``.
+            If it is a function, it will be called.
 
-          - pctdistance is the ratio between the center of each pie slice
-            and the start of the text generated by autopct.  Ignored if autopct
-            is None; default is 0.6.
+          *pctdistance*: scalar
+            The ratio between the center of each pie slice and the
+            start of the text generated by *autopct*.  Ignored if
+            *autopct* is *None*; default is 0.6.
 
-          - labeldistance is the radial distance at which the pie labels are drawn
+          *labeldistance*: scalar
+            The radial distance at which the pie labels are drawn
 
-          - shadow, if True, will draw a shadow beneath the pie.
+          *shadow*: [ False | True ]
+            Draw a shadow beneath the pie.
 
         The pie chart will probably look best if the figure and axes are
-        square.  Eg,
+        square.  Eg.::
 
           figure(figsize=(8,8))
           ax = axes([0.1, 0.1, 0.8, 0.8])
 
         Return value:
+          If *autopct* is None, return the tuple (*patches*, *texts*):
 
-          If autopct is None, return a list of (patches, texts), where patches
-          is a sequence of mpatches.Wedge instances and texts is a
-          list of the label Text instnaces
+            - *patches* is a sequence of
+              :class:`matplotlib.patches.Wedge` instances
 
-          If autopct is not None, return (patches, texts, autotexts), where
-          patches and texts are as above, and autotexts is a list of text
-          instances for the numeric labels
+            - *texts* is a list of the label
+              :class:`matplotlib.text.Text` instances.
+
+          If *autopct* is not *None*, return the tuple (*patches*,
+          *texts*, *autotexts*), where *patches* and *texts* are as
+          above, and *autotexts* is a list of
+          :class:`~matplotlib.text.Text` instances for the numeric
+          labels.
         """
         self.set_frame_on(False)
 
-        x = npy.asarray(x).astype(npy.float32)
+        x = np.asarray(x).astype(np.float32)
 
         sx = float(x.sum())
-        if sx>1: x = npy.divide(x,sx)
+        if sx>1: x = np.divide(x,sx)
 
         if labels is None: labels = ['']*len(x)
         if explode is None: explode = [0]*len(x)
@@ -3600,10 +4053,11 @@ class Axes(martist.Artist):
 
             xt = x + labeldistance*radius*math.cos(thetam)
             yt = y + labeldistance*radius*math.sin(thetam)
+            label_alignment = xt > 0 and 'left' or 'right'
 
             t = self.text(xt, yt, label,
                           size=rcParams['xtick.labelsize'],
-                          horizontalalignment='center',
+                          horizontalalignment=label_alignment,
                           verticalalignment='center')
 
             texts.append(t)
@@ -3635,71 +4089,82 @@ class Axes(martist.Artist):
         if autopct is None: return slices, texts
         else: return slices, texts, autotexts
 
-
-
-
     def errorbar(self, x, y, yerr=None, xerr=None,
-                 fmt='-', ecolor=None, capsize=3,
+                 fmt='-', ecolor=None, elinewidth=None, capsize=3,
                  barsabove=False, lolims=False, uplims=False,
                  xlolims=False, xuplims=False, **kwargs):
         """
-        ERRORBAR(x, y, yerr=None, xerr=None,
-                 fmt='b-', ecolor=None, capsize=3, barsabove=False,
-                 lolims=False, uplims=False,
-                 xlolims=False, xuplims=False)
+        call signature::
 
-        Plot x versus y with error deltas in yerr and xerr.
-        Vertical errorbars are plotted if yerr is not None
-        Horizontal errorbars are plotted if xerr is not None
+          errorbar(x, y, yerr=None, xerr=None,
+                   fmt='-', ecolor=None, elinewidth=None, capsize=3,
+                   barsabove=False, lolims=False, uplims=False,
+                   xlolims=False, xuplims=False)
 
-        xerr and yerr may be any of:
+        Plot *x* versus *y* with error deltas in *yerr* and *xerr*.
+        Vertical errorbars are plotted if *yerr* is not *None*.
+        Horizontal errorbars are plotted if *xerr* is not *None*.
 
-            a rank-0, Nx1 Numpy array  - symmetric errorbars +/- value
+        *x*, *y*, *xerr*, and *yerr* can all be scalars, which plots a
+        single error bar at *x*, *y*.
 
-            an N-element list or tuple - symmetric errorbars +/- value
+        Optional keyword arguments:
 
-            a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
+          *xerr*/*yerr*: [ scalar | N, Nx1, Nx2 array-like ]
+            If a scalar number, len(N) array-like object, or an Nx1 array-like
+            object, errorbars are drawn +/- value.
 
-        Alternatively, x, y, xerr, and yerr can all be scalars, which
-        plots a single error bar at x, y.
+            If a rank-1, Nx2 Numpy array, errorbars are drawn at -column1 and
+            +column2
 
-            fmt is the plot format symbol for y.  if fmt is None, just
-            plot the errorbars with no line symbols.  This can be useful
-            for creating a bar plot with errorbars
+          *fmt*: '-'
+            The plot format symbol for *y*. If *fmt* is *None*, just plot the
+            errorbars with no line symbols.  This can be useful for creating a
+            bar plot with errorbars.
 
-            ecolor is a matplotlib color arg which gives the color the
-            errorbar lines; if None, use the marker color.
+          *ecolor*: [ None | mpl color ]
+            a matplotlib color arg which gives the color the errorbar lines; if
+            *None*, use the marker color.
 
-            capsize is the size of the error bar caps in points
+          *elinewidth*: scalar
+            the linewidth of the errorbar lines. If *None*, use the linewidth.
 
-            barsabove, if True, will plot the errorbars above the plot symbols
-            - default is below
+          *capsize*: scalar
+            the size of the error bar caps in points
 
-            lolims, uplims, xlolims, xuplims: These arguments can be used
-             to indicate that a value gives only upper/lower limits. In
-             that case a caret symbol is used to indicate this. lims-arguments
-             may be of the same type as xerr and yerr.
+          *barsabove*: [ True | False ]
+            if *True*, will plot the errorbars above the plot
+            symbols. Default is below.
 
-            kwargs are passed on to the plot command for the markers.
-              So you can add additional key=value pairs to control the
-              errorbar markers.  For example, this code makes big red
-              squares with thick green edges
+          *lolims*/*uplims*/*xlolims*/*xuplims*: [ False | True ]
+            These arguments can be used to indicate that a value gives
+            only upper/lower limits. In that case a caret symbol is
+            used to indicate this. lims-arguments may be of the same
+            type as *xerr* and *yerr*.
 
-              >>> x,y,yerr = rand(3,10)
-              >>> errorbar(x, y, yerr, marker='s',
-                           mfc='red', mec='green', ms=20, mew=4)
+        All other keyword arguments are passed on to the plot command for the
+        markers, so you can add additional key=value pairs to control the
+        errorbar markers.  For example, this code makes big red squares with
+        thick green edges::
 
-             mfc, mec, ms and mew are aliases for the longer property
-             names, markerfacecolor, markeredgecolor, markersize and
-             markeredgewith.
+          x,y,yerr = rand(3,10)
+          errorbar(x, y, yerr, marker='s',
+                   mfc='red', mec='green', ms=20, mew=4)
+
+        where *mfc*, *mec*, *ms* and *mew* are aliases for the longer
+        property names, *markerfacecolor*, *markeredgecolor*, *markersize*
+        and *markeredgewith*.
 
         valid kwargs for the marker properties are
+
         %(Line2D)s
 
         Return value is a length 3 tuple.  The first element is the
-        Line2D instance for the y symbol lines.  The second element is
-        a list of error bar cap lines, the third element is a list of
-        line collections for the horizontal and vertical error ranges
+        :class:`~matplotlib.lines.Line2D` instance for the *y* symbol
+        lines.  The second element is a list of error bar cap lines,
+        the third element is a list of
+        :class:`~matplotlib.collections.LineCollection` instances for
+        the horizontal and vertical error ranges.
         """
 
         self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
@@ -3729,26 +4194,29 @@ class Axes(martist.Artist):
         caplines = []
 
         lines_kw = {'label':'_nolegend_'}
-        if 'linewidth' in kwargs:
-            lines_kw['linewidth']=kwargs['linewidth']
-        if 'lw' in kwargs:
-            lines_kw['lw']=kwargs['lw']
+        if elinewidth:
+            lines_kw['linewidth'] = elinewidth
+        else:
+            if 'linewidth' in kwargs:
+                lines_kw['linewidth']=kwargs['linewidth']
+            if 'lw' in kwargs:
+                lines_kw['lw']=kwargs['lw']
         if 'transform' in kwargs:
             lines_kw['transform'] = kwargs['transform']
 
         # arrays fine here, they are booleans and hence not units
         if not iterable(lolims):
-            lolims = npy.asarray([lolims]*len(x), bool)
-        else: lolims = npy.asarray(lolims, bool)
+            lolims = np.asarray([lolims]*len(x), bool)
+        else: lolims = np.asarray(lolims, bool)
 
-        if not iterable(uplims): uplims = npy.array([uplims]*len(x), bool)
-        else: uplims = npy.asarray(uplims, bool)
+        if not iterable(uplims): uplims = np.array([uplims]*len(x), bool)
+        else: uplims = np.asarray(uplims, bool)
 
-        if not iterable(xlolims): xlolims = npy.array([xlolims]*len(x), bool)
-        else: xlolims = npy.asarray(xlolims, bool)
+        if not iterable(xlolims): xlolims = np.array([xlolims]*len(x), bool)
+        else: xlolims = np.asarray(xlolims, bool)
 
-        if not iterable(xuplims): xuplims = npy.array([xuplims]*len(x), bool)
-        else: xuplims = npy.asarray(xuplims, bool)
+        if not iterable(xuplims): xuplims = np.array([xuplims]*len(x), bool)
+        else: xuplims = np.asarray(xuplims, bool)
 
         def xywhere(xs, ys, mask):
             """
@@ -3860,41 +4328,43 @@ class Axes(martist.Artist):
     def boxplot(self, x, notch=0, sym='b+', vert=1, whis=1.5,
                 positions=None, widths=None):
         """
-        boxplot(x, notch=0, sym='+', vert=1, whis=1.5,
-                positions=None, widths=None)
+        call signature::
 
-        Make a box and whisker plot for each column of x or
-        each vector in sequence x.
-        The box extends from the lower to upper quartile values
-        of the data, with a line at the median.  The whiskers
-        extend from the box to show the range of the data.  Flier
-        points are those past the end of the whiskers.
+          boxplot(x, notch=0, sym='+', vert=1, whis=1.5,
+                  positions=None, widths=None)
 
-        notch = 0 (default) produces a rectangular box plot.
-        notch = 1 will produce a notched box plot
+        Make a box and whisker plot for each column of *x* or each
+        vector in sequence *x*.  The box extends from the lower to
+        upper quartile values of the data, with a line at the median.
+        The whiskers extend from the box to show the range of the
+        data.  Flier points are those past the end of the whiskers.
 
-        sym (default 'b+') is the default symbol for flier points.
+        - *notch* = 0 (default) produces a rectangular box plot.
+        - *notch* = 1 will produce a notched box plot
+
+        *sym* (default 'b+') is the default symbol for flier points.
         Enter an empty string ('') if you don't want to show fliers.
 
-        vert = 1 (default) makes the boxes vertical.
-        vert = 0 makes horizontal boxes.  This seems goofy, but
-        that's how Matlab did it.
+        - *vert* = 1 (default) makes the boxes vertical.
+        - *vert* = 0 makes horizontal boxes.  This seems goofy, but
+          that's how Matlab did it.
 
-        whis (default 1.5) defines the length of the whiskers as
+        *whis* (default 1.5) defines the length of the whiskers as
         a function of the inner quartile range.  They extend to the
-        most extreme data point within ( whis*(75%-25%) ) data range.
+        most extreme data point within ( ``whis*(75%-25%)`` ) data range.
 
-        positions (default 1,2,...,n) sets the horizontal positions of
+        *positions* (default 1,2,...,n) sets the horizontal positions of
         the boxes. The ticks and limits are automatically set to match
         the positions.
 
-        widths is either a scalar or a vector and sets the width of
-        each box. The default is 0.5, or 0.15*(distance between extreme
-        positions) if that is smaller.
+        *widths* is either a scalar or a vector and sets the width of
+        each box. The default is 0.5, or ``0.15*(distance between extreme
+        positions)`` if that is smaller.
 
-        x is an array or a sequence of vectors.
+        *x* is an array or a sequence of vectors.
 
-        Returns a list of the lines added.
+        Returns a list of the :class:`matplotlib.lines.Line2D`
+        instances added.
 
         """
         if not self._hold: self.cla()
@@ -3929,26 +4399,26 @@ class Axes(martist.Artist):
             distance = max(positions) - min(positions)
             widths = min(0.15*max(distance,1.0), 0.5)
         if isinstance(widths, float) or isinstance(widths, int):
-            widths = npy.ones((col,), float) * widths
+            widths = np.ones((col,), float) * widths
 
         # loop through columns, adding each to plot
         self.hold(True)
         for i,pos in enumerate(positions):
-            d = npy.ravel(x[i])
+            d = np.ravel(x[i])
             row = len(d)
             # get median and quartiles
             q1, med, q3 = mlab.prctile(d,[25,50,75])
             # get high extreme
             iq = q3 - q1
             hi_val = q3 + whis*iq
-            wisk_hi = npy.compress( d <= hi_val , d )
+            wisk_hi = np.compress( d <= hi_val , d )
             if len(wisk_hi) == 0:
                 wisk_hi = q3
             else:
                 wisk_hi = max(wisk_hi)
             # get low extreme
             lo_val = q1 - whis*iq
-            wisk_lo = npy.compress( d >= lo_val, d )
+            wisk_lo = np.compress( d >= lo_val, d )
             if len(wisk_lo) == 0:
                 wisk_lo = q1
             else:
@@ -3959,16 +4429,16 @@ class Axes(martist.Artist):
             flier_hi_x = []
             flier_lo_x = []
             if len(sym) != 0:
-                flier_hi = npy.compress( d > wisk_hi, d )
-                flier_lo = npy.compress( d < wisk_lo, d )
-                flier_hi_x = npy.ones(flier_hi.shape[0]) * pos
-                flier_lo_x = npy.ones(flier_lo.shape[0]) * pos
+                flier_hi = np.compress( d > wisk_hi, d )
+                flier_lo = np.compress( d < wisk_lo, d )
+                flier_hi_x = np.ones(flier_hi.shape[0]) * pos
+                flier_lo_x = np.ones(flier_lo.shape[0]) * pos
 
             # get x locations for fliers, whisker, whisker cap and box sides
             box_x_min = pos - widths[i] * 0.5
             box_x_max = pos + widths[i] * 0.5
 
-            wisk_x = npy.ones(2) * pos
+            wisk_x = np.ones(2) * pos
 
             cap_x_min = pos - widths[i] * 0.25
             cap_x_max = pos + widths[i] * 0.25
@@ -3986,8 +4456,8 @@ class Axes(martist.Artist):
                 med_x = [box_x_min, box_x_max]
             # calculate 'notch' plot
             else:
-                notch_max = med + 1.57*iq/npy.sqrt(row)
-                notch_min = med - 1.57*iq/npy.sqrt(row)
+                notch_max = med + 1.57*iq/np.sqrt(row)
+                notch_min = med - 1.57*iq/np.sqrt(row)
                 if notch_max > q3:
                     notch_max = q3
                 if notch_min < q1:
@@ -4043,102 +4513,127 @@ class Axes(martist.Artist):
                     faceted=True, verts=None,
                     **kwargs):
         """
-        SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
-            vmin=None, vmax=None, alpha=1.0, linewidths=None,
-            faceted=True, **kwargs)
-        Supported function signatures:
+        call signatures::
 
-            SCATTER(x, y, **kwargs)
-            SCATTER(x, y, s, **kwargs)
-            SCATTER(x, y, s, c, **kwargs)
+          scatter(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
+                  vmin=None, vmax=None, alpha=1.0, linewidths=None,
+                  verts=None, **kwargs)
 
-        Make a scatter plot of x versus y, where x, y are 1-D sequences
-        of the same length, N.
+        Make a scatter plot of *x* versus *y*, where *x*, *y* are 1-D
+        sequences of the same length, *N*.
 
-        Arguments s and c can also be given as kwargs; this is encouraged
-        for readability.
+        Keyword arguments:
 
-            s is a size in points^2.  It is a scalar
-              or an array of the same length as x and y.
+          *s*:
+            size in points^2.  It is a scalar or an array of the same
+            length as *x* and *y*.
 
-            c is a color and can be a single color format string,
-              or a sequence of color specifications of length N,
-              or a sequence of N numbers to be mapped to colors
-              using the cmap and norm specified via kwargs (see below).
-              Note that c should not be a single numeric RGB or RGBA
-              sequence because that is indistinguishable from an array
-              of values to be colormapped. c can be a 2-D array in which
-              the rows are RGB or RGBA, however.
+          *c*:
+            a color. *c* can be a single color format string, or a
+            sequence of color specifications of length *N*, or a
+            sequence of *N* numbers to be mapped to colors using the
+            *cmap* and *norm* specified via kwargs (see below). Note
+            that *c* should not be a single numeric RGB or RGBA
+            sequence because that is indistinguishable from an array
+            of values to be colormapped.  *c* can be a 2-D array in
+            which the rows are RGB or RGBA, however.
 
-        The marker can be one of
+          *marker*:
+            can be one of:
 
-            's' : square
-            'o' : circle
-            '^' : triangle up
-            '>' : triangle right
-            'v' : triangle down
-            '<' : triangle left
-            'd' : diamond
-            'p' : pentagram
-            'h' : hexagon
-            '8' : octagon
+            =====   ==============
+            Value   Description
+            =====   ==============
+            's'     square
+            'o'     circle
+            '^'     triangle up
+            '>'     triangle right
+            'v'     triangle down
+            '<'     triangle left
+            'd'     diamond
+            'p'     pentagram
+            'h'     hexagon
+            '8'     octagon
+            '+'     plus
+            'x'     cross
+            =====   ==============
 
-        The marker can also be a tuple (numsides, style, angle), which will
-        create a custom, regular symbol.
+            The marker can also be a tuple (*numsides*, *style*,
+            *angle*), which will create a custom, regular symbol.
 
-            numsides is the number of sides
+            *numsides*:
+              the number of sides
 
-            style is the style of the regular symbol:
-              0 : a regular polygon
-              1 : a star-like symbol
-              2 : an asterisk
+            *style*:
+              the style of the regular symbol:
 
-            angle is the angle of rotation of the symbol
+              =====   ==================
+              Value   Description
+              =====   ==================
+              0       a regular polygon
+              1       a star-like symbol
+              2       an asterisk
+              =====   ==================
 
-        Finally, marker can be (verts, 0), verts is a sequence of (x,y)
-        vertices for a custom scatter symbol.
+            *angle*:
+              the angle of rotation of the symbol
 
-        s is a size argument in points squared.
+            Finally, *marker* can be (*verts*, 0): *verts* is a
+            sequence of (*x*, *y*) vertices for a custom scatter
+            symbol.  Alternatively, use the kwarg combination
+            *marker* = *None*, *verts* = *verts*.
 
-        Any or all of x, y, s, and c may be masked arrays, in which
-        case all masks will be combined and only unmasked points
+        Any or all of *x*, *y*, *s*, and *c* may be masked arrays, in
+        which case all masks will be combined and only unmasked points
         will be plotted.
 
-        Other keyword args; the color mapping and normalization arguments will
-        be used only if c is an array of floats
+        Other keyword arguments: the color mapping and normalization
+        arguments will be used only if *c* is an array of floats.
 
-          * cmap = cm.jet : a colors.Colormap instance from cm.
-            defaults to rc image.cmap
+          *cmap*: [ None | Colormap ]
+            A :class:`matplotlib.cm.Colormap` instance. If *None*,
+            defaults to rc ``image.cmap``. *cmap* is only used if *c*
+            is an array of floats.
 
-          * norm = colors.Normalize() : colors.Normalize instance
-            is used to scale luminance data to 0,1.
+          *norm*: [ None | Normalize ]
+            A :class:`matplotlib.colors.Normalize` instance is used to
+            scale luminance data to 0, 1. If *None*, use the default
+            :func:`normalize`. *norm* is only used if *c* is an array
+            of floats.
 
-          * vmin=None and vmax=None : vmin and vmax are used in conjunction
-            with norm to normalize luminance data.  If either are None, the
-            min and max of the color array C is used.  Note if you pass a norm
-            instance, your settings for vmin and vmax will be ignored
+          *vmin*/*vmax*:
+            *vmin* and *vmax* are used in conjunction with norm to
+            normalize luminance data.  If either are None, the min and
+            max of the color array *C* is used.  Note if you pass a
+            *norm* instance, your settings for *vmin* and *vmax* will
+            be ignored.
 
-          * alpha =1.0 : the alpha value for the patches
+          *alpha*: 0 <= scalar <= 1
+            The alpha value for the patches
 
-          * linewidths, if None, defaults to (lines.linewidth,).  Note
-            that this is a tuple, and if you set the linewidths
-            argument you must set it as a sequence of floats, as
-            required by RegularPolyCollection -- see
-            collections.RegularPolyCollection for details
+          *linewidths*: [ None | scalar | sequence ]
+            If *None*, defaults to (lines.linewidth,).  Note that this
+            is a tuple, and if you set the linewidths argument you
+            must set it as a sequence of floats, as required by
+            :class:`~matplotlib.collections.RegularPolyCollection`.
 
-         * faceted: if True, will use the default edgecolor for the
-           markers.  If False, will set the edgecolors to be the same
-           as the facecolors.
-           This kwarg is deprecated;
-           please use the edgecolors kwarg instead:
-               shading='flat'    --> edgecolors='None'
-               shading='faceted  --> edgecolors=None
-           edgecolors also can be any mpl color or sequence of colors.
+        Optional kwargs control the
+        :class:`~matplotlib.collections.Collection` properties; in
+        particular:
 
-           Optional kwargs control the PatchCollection properties:
-        %(PatchCollection)s
+          *edgecolors*:
+            'none' to plot faces with no outlines
 
-        A Collection instance is returned
+          *facecolors*:
+            'none' to plot unfilled outlines
+
+        Here are the standard descriptions of all the
+        :class:`~matplotlib.collections.Collection` kwargs:
+
+        %(Collection)s
+
+        A :class:`~matplotlib.collections.Collection` instance is
+        returned.
         """
 
         if not self._hold: self.cla()
@@ -4166,21 +4661,25 @@ class Axes(martist.Artist):
         # mapping, not interpretation as rgb or rgba.
 
         if not is_string_like(c):
-            sh = npy.shape(c)
+            sh = np.shape(c)
             if len(sh) == 1 and sh[0] == len(x):
                 colors = None  # use cmap, norm after collection is created
             else:
-                colors = mcolors.colorConverter.to_rgba_list(c, alpha)
+                colors = mcolors.colorConverter.to_rgba_array(c, alpha)
         else:
-            colors = mcolors.colorConverter.to_rgba_list(c, alpha)
+            colors = mcolors.colorConverter.to_rgba_array(c, alpha)
 
         if not iterable(s):
             scales = (s,)
         else:
             scales = s
 
-        if faceted: edgecolors = None
-        else: edgecolors = 'None'
+        if faceted:
+            edgecolors = None
+        else:
+            edgecolors = 'none'
+            warnings.warn('''replace "faceted=False" with "edgecolors='none'"''',
+                           DeprecationWarning)   #2008/04/18
 
         sym = None
         symstyle = 0
@@ -4219,13 +4718,11 @@ class Axes(martist.Artist):
                     symstyle = marker[1]
 
             else:
-                verts = npy.asarray(marker[0])
+                verts = np.asarray(marker[0])
 
         if sym is not None:
             if symstyle==0:
-
                 collection = mcoll.RegularPolyCollection(
-                    self.figure.dpi,
                     numsides, rotation, scales,
                     facecolors = colors,
                     edgecolors = edgecolors,
@@ -4235,7 +4732,6 @@ class Axes(martist.Artist):
                     )
             elif symstyle==1:
                 collection = mcoll.StarPolygonCollection(
-                    self.figure.dpi,
                     numsides, rotation, scales,
                     facecolors = colors,
                     edgecolors = edgecolors,
@@ -4245,7 +4741,6 @@ class Axes(martist.Artist):
                     )
             elif symstyle==2:
                 collection = mcoll.AsteriskPolygonCollection(
-                    self.figure.dpi,
                     numsides, rotation, scales,
                     facecolors = colors,
                     edgecolors = edgecolors,
@@ -4254,33 +4749,27 @@ class Axes(martist.Artist):
                     transOffset = self.transData,
                     )
         else:
+            # MGDTODO: This has dpi problems
             # rescale verts
-            rescale = npy.sqrt(max(verts[:,0]**2+verts[:,1]**2))
+            rescale = np.sqrt(max(verts[:,0]**2+verts[:,1]**2))
             verts /= rescale
 
-            scales = npy.asarray(scales)
-            scales = npy.sqrt(scales * self.figure.dpi.get() / 72.)
-            if len(scales)==1:
-                verts = [scales[0]*verts]
-            else:
-                # todo -- make this nx friendly
-                verts = [verts*s for s in scales]
             collection = mcoll.PolyCollection(
-                verts,
+                (verts,), scales,
                 facecolors = colors,
                 edgecolors = edgecolors,
                 linewidths = linewidths,
                 offsets = zip(x,y),
                 transOffset = self.transData,
                 )
-            collection.set_transform(mtrans.identity_transform())
+            collection.set_transform(mtransforms.IdentityTransform())
         collection.set_alpha(alpha)
         collection.update(kwargs)
 
         if colors is None:
             if norm is not None: assert(isinstance(norm, mcolors.Normalize))
             if cmap is not None: assert(isinstance(cmap, mcolors.Colormap))
-            collection.set_array(npy.asarray(c))
+            collection.set_array(np.asarray(c))
             collection.set_cmap(cmap)
             collection.set_norm(norm)
 
@@ -4292,10 +4781,10 @@ class Axes(martist.Artist):
         temp_x = x
         temp_y = y
 
-        minx = npy.amin(temp_x)
-        maxx = npy.amax(temp_x)
-        miny = npy.amin(temp_y)
-        maxy = npy.amax(temp_y)
+        minx = np.amin(temp_x)
+        maxx = np.amax(temp_x)
+        miny = np.amin(temp_y)
+        maxy = np.amax(temp_y)
 
         w = maxx-minx
         h = maxy-miny
@@ -4315,9 +4804,254 @@ class Axes(martist.Artist):
 
     scatter.__doc__ = cbook.dedent(scatter.__doc__) % martist.kwdocd
 
+    def hexbin(self, x, y, gridsize = 100, bins = None,
+                    xscale = 'linear', yscale = 'linear',
+                    cmap=None, norm=None, vmin=None, vmax=None,
+                    alpha=1.0, linewidths=None, edgecolors='none',
+                    **kwargs):
+        """
+        call signature::
+
+          hexbin(x, y, gridsize = 100, bins = None,
+                 xscale = 'linear', yscale = 'linear',
+                 cmap=None, norm=None, vmin=None, vmax=None,
+                 alpha=1.0, linewidths=None, edgecolors='none'
+                 **kwargs)
+
+        Make a hexagonal binning plot of *x* versus *y*, where *x*,
+        *y* are 1-D sequences of the same length, *N*.
+
+        *x* and/or *y* may be masked arrays, in which case only
+        unmasked points will be plotted.
+
+        Optional keyword arguments:
+
+          *gridsize*: [ 100 | integer ]
+            The number of hexagons in the *x*-direction, default is
+            100. The corresponding number of hexagons in the
+            *y*-direction is chosen such that the hexagons are
+            approximately regular. Alternatively, gridsize can be a
+            tuple with two elements specifying the number of hexagons
+            in the *x*-direction and the *y*-direction.
+
+          *bins*: [ None | 'log' | integer | sequence ]
+            If *None*, no binning is applied; the color of each hexagon
+            directly corresponds to its count value.
+
+            If 'log', use a logarithmic scale for the color
+            map. Internally, :math:`log_{10}(i+1)` is used to
+            determine the hexagon color.
+
+            If an integer, divide the counts in the specified number
+            of bins, and color the hexagons accordingly.
+
+            If a sequence of values, the values of the lower bound of
+            the bins to be used.
+
+          *xscale*: [ 'linear' | 'log' ]
+            Use a linear or log10 scale on the horizontal axis.
+
+          *scale*: [ 'linear' | 'log' ]
+            Use a linear or log10 scale on the vertical axis.
+
+        Other keyword arguments controlling color mapping and normalization
+        arguments:
+
+          *cmap*: [ None | Colormap ]
+            a :class:`matplotlib.cm.Colormap` instance. If *None*,
+            defaults to rc ``image.cmap``.
+
+          *norm*: [ None | Normalize ]
+            :class:`matplotlib.colors.Normalize` instance is used to
+            scale luminance data to 0,1.
+
+          *vmin*/*vmax*: scalar
+            *vmin* and *vmax* are used in conjunction with *norm* to normalize
+            luminance data.  If either are *None*, the min and max of the color
+            array *C* is used.  Note if you pass a norm instance, your settings
+            for *vmin* and *vmax* will be ignored.
+
+          *alpha*: scalar
+            the alpha value for the patches
+
+          *linewidths*: [ None | scalar ]
+            If *None*, defaults to rc lines.linewidth. Note that this
+            is a tuple, and if you set the linewidths argument you
+            must set it as a sequence of floats, as required by
+            :class:`~matplotlib.collections.RegularPolyCollection`.
+
+        Other keyword arguments controlling the Collection properties:
+
+          *edgecolors*: [ None | mpl color | color sequence ]
+            If 'none', draws the edges in the same color as the fill color.
+            This is the default, as it avoids unsightly unpainted pixels
+            between the hexagons.
+
+            If *None*, draws the outlines in the default color.
+
+            If a matplotlib color arg or sequence of rgba tuples, draws the
+            outlines in the specified color.
+
+        Here are the standard descriptions of all the
+        :class:`~matplotlib.collections.Collection` kwargs:
+
+        %(Collection)s
+
+        The return value is a
+        :class:`~matplotlib.collections.PolyCollection` instance; use
+        :meth:`~matplotlib.collection.PolyCollection.get_array` on
+        this :class:`~matplotlib.collections.PolyCollection` to get
+        the counts in each hexagon.
+        """
+
+        if not self._hold: self.cla()
+
+        self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
+
+        x, y = delete_masked_points(x, y)
+
+        # Set the size of the hexagon grid
+        if iterable(gridsize):
+            nx, ny = gridsize
+        else:
+            nx = gridsize
+            ny = int(nx/math.sqrt(3))
+        # Count the number of data in each hexagon
+        x = np.array(x, float)
+        y = np.array(y, float)
+        if xscale=='log':
+            x = np.log10(x)
+        if yscale=='log':
+            y = np.log10(y)
+        xmin = np.amin(x)
+        xmax = np.amax(x)
+        ymin = np.amin(y)
+        ymax = np.amax(y)
+        # In the x-direction, the hexagons exactly cover the region from
+        # xmin to xmax. Need some padding to avoid roundoff errors.
+        padding = 1.e-9 * (xmax - xmin)
+        xmin -= padding
+        xmax += padding
+        sx = (xmax-xmin) / nx
+        sy = (ymax-ymin) / ny
+        x = (x-xmin)/sx
+        y = (y-ymin)/sy
+        ix1 = np.round(x).astype(int)
+        iy1 = np.round(y).astype(int)
+        ix2 = np.floor(x).astype(int)
+        iy2 = np.floor(y).astype(int)
+
+        nx1 = nx + 1
+        ny1 = ny + 1
+        nx2 = nx
+        ny2 = ny
+        n = nx1*ny1+nx2*ny2
+        counts = np.zeros(n)
+        lattice1 = counts[:nx1*ny1]
+        lattice2 = counts[nx1*ny1:]
+        lattice1.shape = (nx1,ny1)
+        lattice2.shape = (nx2,ny2)
+
+        d1 = (x-ix1)**2 + 3.0 * (y-iy1)**2
+        d2 = (x-ix2-0.5)**2 + 3.0 * (y-iy2-0.5)**2
+        bdist = (d1<d2)
+
+        for i in range(len(x)):
+            if bdist[i]:
+                lattice1[ix1[i], iy1[i]]+=1
+            else:
+                lattice2[ix2[i], iy2[i]]+=1
+
+        px = xmin + sx * np.array([ 0.5, 0.5, 0.0, -0.5, -0.5,  0.0])
+        py = ymin + sy * np.array([-0.5, 0.5, 1.0,  0.5, -0.5, -1.0]) / 3.0
+
+        polygons = np.zeros((6, n, 2), float)
+        polygons[:,:nx1*ny1,0] = np.repeat(np.arange(nx1), ny1)
+        polygons[:,:nx1*ny1,1] = np.tile(np.arange(ny1), nx1)
+        polygons[:,nx1*ny1:,0] = np.repeat(np.arange(nx2) + 0.5, ny2)
+        polygons[:,nx1*ny1:,1] = np.tile(np.arange(ny2), nx2) + 0.5
+
+        polygons = np.transpose(polygons, axes=[1,0,2])
+        polygons[:,:,0] *= sx
+        polygons[:,:,1] *= sy
+        polygons[:,:,0] += px
+        polygons[:,:,1] += py
+
+        if xscale=='log':
+            polygons[:,:,0] = 10**(polygons[:,:,0])
+            xmin = 10**xmin
+            xmax = 10**xmax
+            self.set_xscale('log')
+        if yscale=='log':
+            polygons[:,:,1] = 10**(polygons[:,:,1])
+            ymin = 10**ymin
+            ymax = 10**ymax
+            self.set_yscale('log')
+
+        class HexagonBinCollection(mcoll.PolyCollection):
+            """A HexagonBinCollection is a PolyCollection where the edge
+               colors are always kept equal to the fill colors"""
+            def update_scalarmappable(self):
+                mcoll.PolyCollection.update_scalarmappable(self)
+                self._edgecolors = self._facecolors
+
+        if edgecolors=='none':
+            collection = HexagonBinCollection(
+                        polygons,
+                        linewidths = linewidths,
+                        transOffset = self.transData,
+                        )
+        else:
+            collection = mcoll.PolyCollection(
+                        polygons,
+                        edgecolors = edgecolors,
+                        linewidths = linewidths,
+                        transOffset = self.transData,
+                        )
+
+        # Transform the counts if needed
+        if bins=='log':
+            counts = np.log10(counts+1)
+        elif bins!=None:
+            if not iterable(bins):
+                minimum, maximum = min(counts), max(counts)
+                bins-=1 # one less edge than bins
+                bins = minimum + (maximum-minimum)*np.arange(bins)/bins
+            bins = np.sort(bins)
+            counts = bins.searchsorted(counts)
+
+        if norm is not None: assert(isinstance(norm, mcolors.Normalize))
+        if cmap is not None: assert(isinstance(cmap, mcolors.Colormap))
+        collection.set_array(counts)
+        collection.set_cmap(cmap)
+        collection.set_norm(norm)
+        collection.set_alpha(alpha)
+        collection.update(kwargs)
+
+        if vmin is not None or vmax is not None:
+            collection.set_clim(vmin, vmax)
+        else:
+            collection.autoscale_None()
+
+        corners = ((xmin, ymin), (xmax, ymax))
+        self.update_datalim( corners)
+        self.autoscale_view()
+
+        # add the collection last
+        self.add_collection(collection)
+        return collection
+
+    hexbin.__doc__ = cbook.dedent(hexbin.__doc__) % martist.kwdocd
+
+
     def arrow(self, x, y, dx, dy, **kwargs):
         """
-        Draws arrow on specified axis from (x,y) to (x+dx,y+dy).
+        call signature::
+
+           arrow(x, y, dx, dy, **kwargs)
+
+        Draws arrow on specified axis from (*x*, *y*) to (*x* + *dx*,
+        *y* + *dy*).
 
         Optional kwargs control the arrow properties:
         %(FancyArrow)s
@@ -4336,41 +5070,49 @@ class Axes(martist.Artist):
     def quiver(self, *args, **kw):
         if not self._hold: self.cla()
         q = mquiver.Quiver(self, *args, **kw)
-        self.add_collection(q)
-        self.update_datalim_numerix(q.X, q.Y)
+        self.add_collection(q, False)
+        self.update_datalim(q.XY)
         self.autoscale_view()
         return q
     quiver.__doc__ = mquiver.Quiver.quiver_doc
 
     def fill(self, *args, **kwargs):
         """
-        FILL(*args, **kwargs)
+        call signature::
 
-        plot filled polygons.  *args is a variable length argument, allowing
-        for multiple x,y pairs with an optional color format string; see plot
-        for details on the argument parsing.  For example, all of the
-        following are legal, assuming ax is an Axes instance:
+          fill(*args, **kwargs)
 
-          ax.fill(x,y)            # plot polygon with vertices at x,y
-          ax.fill(x,y, 'b' )      # plot polygon with vertices at x,y in blue
+        Plot filled polygons.  *args* is a variable length argument,
+        allowing for multiple *x*, *y* pairs with an optional color
+        format string; see :func:`~matplotlib.pyplot.plot` for details
+        on the argument parsing.  For example, to plot a polygon with
+        vertices at *x*, *y* in blue.::
 
-        An arbitrary number of x, y, color groups can be specified, as in
+          ax.fill(x,y, 'b' )
+
+        An arbitrary number of *x*, *y*, *color* groups can be specified::
+
           ax.fill(x1, y1, 'g', x2, y2, 'r')
 
-        Return value is a list of patches that were added
+        Return value is a list of :class:`~matplotlib.patches.Patch`
+        instances that were added.
 
-        The same color strings that plot supports are supported by the fill
-        format string.
+        The same color strings that :func:`~matplotlib.pyplot.plot`
+        supports are supported by the fill format string.
 
-        If you would like to fill below a curve, eg shade a region
-        between 0 and y along x, use mlab.poly_between, eg
+        If you would like to fill below a curve, eg. shade a region
+        between 0 and *y* along *x*, use
+        :func:`~matplotlib.pylab.poly_between`, eg.::
 
           xs, ys = poly_between(x, 0, y)
           axes.fill(xs, ys, facecolor='red', alpha=0.5)
 
-        See examples/fill_between.py for more examples.
+        See :file:`examples/pylab_examples/fill_between.py` for more examples.
+
+        The *closed* kwarg will close the polygon when *True* (default).
 
         kwargs control the Polygon properties:
+
         %(Polygon)s
         """
         if not self._hold: self.cla()
@@ -4382,105 +5124,105 @@ class Axes(martist.Artist):
         self.autoscale_view()
         return patches
     fill.__doc__ = cbook.dedent(fill.__doc__) % martist.kwdocd
+
     #### plotting z(x,y): imshow, pcolor and relatives, contour
 
-
-    def imshow(self, X,
-               cmap = None,
-               norm = None,
-               aspect=None,
-               interpolation=None,
-               alpha=1.0,
-               vmin = None,
-               vmax = None,
-               origin=None,
-               extent=None,
-               shape=None,
-               filternorm=1,
-               filterrad=4.0,
-               imlim=None,
-               **kwargs):
+    def imshow(self, X, cmap=None, norm=None, aspect=None,
+               interpolation=None, alpha=1.0, vmin=None, vmax=None,
+               origin=None, extent=None, shape=None, filternorm=1,
+               filterrad=4.0, imlim=None, resample=None, **kwargs):
         """
+        call signature::
 
-        IMSHOW(X, cmap=None, norm=None, aspect=None, interpolation=None,
-               alpha=1.0, vmin=None, vmax=None, origin=None, extent=None)
+          imshow(X, cmap=None, norm=None, aspect=None, interpolation=None,
+                 alpha=1.0, vmin=None, vmax=None, origin=None, extent=None,
+                 **kwargs)
 
-        IMSHOW(X) - plot image X to current axes, resampling to scale to axes
-                    size (X may be numpy array or PIL image)
+        Display the image in *X* to current axes.  *X* may be a float
+        array, a uint8 array or a PIL image. If *X* is an array, *X*
+        can have the following shapes:
 
-        IMSHOW(X, **kwargs) - Use keyword args to control image scaling,
-        colormapping etc. See below for details
-
-
-        Display the image in X to current axes.  X may be a float array, a
-        uint8 array or a PIL image. If X is an array, X can have the following
-        shapes:
-
-            MxN    : luminance (grayscale, float array only)
-
-            MxNx3  : RGB (float or uint8 array)
-
-            MxNx4  : RGBA (float or uint8 array)
+        * MxN -- luminance (grayscale, float array only)
+        * MxNx3 -- RGB (float or uint8 array)
+        * MxNx4 -- RGBA (float or uint8 array)
 
         The value for each component of MxNx3 and MxNx4 float arrays should be
         in the range 0.0 to 1.0; MxN float arrays may be normalised.
 
-        A image.AxesImage instance is returned
+        An :class:`matplotlib.image.AxesImage` instance is returned.
 
-        The following kwargs are allowed:
+        Keyword arguments:
 
-          * cmap is a cm colormap instance, eg cm.jet.  If None, default to rc
-            image.cmap value (Ignored when X has RGB(A) information)
+          *cmap*: [ None | Colormap ]
+            A :class:`matplotlib.cm.Colormap` instance, eg. cm.jet.
+            If *None*, default to rc ``image.cmap`` value.
 
-          * aspect is one of: auto, equal, or a number.  If None, default to rc
-            image.aspect value
+            *cmap* is ignored when *X* has RGB(A) information
 
-          * interpolation is one of:
+          *aspect*: [ None | 'auto' | 'equal' | scalar ]
+            If 'auto', changes the image aspect ratio to match that of the axes
 
-            'nearest', 'bilinear', 'bicubic', 'spline16', 'spline36',
-            'hanning', 'hamming', 'hermite', 'kaiser', 'quadric',
-            'catrom', 'gaussian', 'bessel', 'mitchell', 'sinc',
+            If 'equal', and *extent* is *None*, changes the axes
+            aspect ratio to match that of the image. If *extent* is
+            not *None*, the axes aspect ratio is changed to match that
+            of the extent.
+
+            If *None*, default to rc ``image.aspect`` value.
+
+          *interpolation*:
+            Acceptable values are *None*, 'nearest', 'bilinear', 'bicubic',
+            'spline16', 'spline36', 'hanning', 'hamming', 'hermite', 'kaiser',
+            'quadric', 'catrom', 'gaussian', 'bessel', 'mitchell', 'sinc',
             'lanczos', 'blackman'
 
-            if interpolation is None, default to rc
-            image.interpolation.  See also th the filternorm and
-            filterrad parameters
+            If *interpolation* is *None*, default to rc
+            ``image.interpolation``. See also the *filternorm* and
+            *filterrad* parameters
 
-          * norm is a mcolors.Normalize instance; default is
-            normalization().  This scales luminance -> 0-1 (only used for an
-            MxN float array).
+          *norm*: [ None | Normalize ]
+            An :class:`matplotlib.colors.Normalize` instance; if
+            *None*, default is ``normalization()``.  This scales
+            luminance -> 0-1
 
-          * vmin and vmax are used to scale a luminance image to 0-1.  If
-            either is None, the min and max of the luminance values will be
-            used.  Note if you pass a norm instance, the settings for vmin and
-            vmax will be ignored.
+            *norm* is only used for an MxN float array.
 
-          * alpha = 1.0 : the alpha blending value
+          *vmin*/*vmax*: [ None | scalar ]
+            Used to scale a luminance image to 0-1.  If either is
+            *None*, the min and max of the luminance values will be
+            used.  Note if *norm* is not *None*, the settings for
+            *vmin* and *vmax* will be ignored.
 
-          * origin is 'upper' or 'lower', to place the [0,0]
-            index of the array in the upper left or lower left corner of
-            the axes.  If None, default to rc image.origin
+          *alpha*: scalar
+            The alpha blending value, between 0 (transparent) and 1 (opaque)
 
-          * extent is (left, right, bottom, top) data values of the
-            axes.  The default assigns zero-based row, column indices
-            to the x, y centers of the pixels.
+          *origin*: [ None | 'upper' | 'lower' ]
+            Place the [0,0] index of the array in the upper left or lower left
+            corner of the axes. If *None*, default to rc ``image.origin``.
 
-          * shape is for raw buffer images
+          *extent*: [ None | scalars (left, right, bottom, top) ]
+            Eata values of the axes.  The default assigns zero-based row,
+            column indices to the *x*, *y* centers of the pixels.
 
-          * filternorm is a parameter for the antigrain image resize
-            filter.  From the antigrain documentation, if normalize=1,
-            the filter normalizes integer values and corrects the
-            rounding errors. It doesn't do anything with the source
-            floating point values, it corrects only integers according
-            to the rule of 1.0 which means that any sum of pixel
-            weights must be equal to 1.0.  So, the filter function
-            must produce a graph of the proper shape.
+          *shape*: [ None | scalars (columns, rows) ]
+            For raw buffer images
 
-         * filterrad: the filter radius for filters that have a radius
-           parameter, ie when interpolation is one of: 'sinc',
-           'lanczos' or 'blackman'
+          *filternorm*:
+            A parameter for the antigrain image resize filter.  From the
+            antigrain documentation, if *filternorm* = 1, the filter normalizes
+            integer values and corrects the rounding errors. It doesn't do
+            anything with the source floating point values, it corrects only
+            integers according to the rule of 1.0 which means that any sum of
+            pixel weights must be equal to 1.0.  So, the filter function must
+            produce a graph of the proper shape.
 
-        Additional kwargs are martist properties
+          *filterrad*:
+            The filter radius for filters that have a radius
+            parameter, i.e. when interpolation is one of: 'sinc',
+            'lanczos' or 'blackman'
+
+        Additional kwargs are :class:`~matplotlib.artist.Artist` properties:
+
+        %(Artist)s
         """
 
         if not self._hold: self.cla()
@@ -4491,11 +5233,12 @@ class Axes(martist.Artist):
         self.set_aspect(aspect)
         im = mimage.AxesImage(self, cmap, norm, interpolation, origin, extent,
                        filternorm=filternorm,
-                       filterrad=filterrad, **kwargs)
+                       filterrad=filterrad, resample=resample, **kwargs)
 
         im.set_data(X)
         im.set_alpha(alpha)
         self._set_artist_props(im)
+        im.set_clip_path(self.axesPatch)
         #if norm is None and shape is None:
         #    im.set_clim(vmin, vmax)
         if vmin is not None or vmax is not None:
@@ -4513,13 +5256,14 @@ class Axes(martist.Artist):
         self.images.append(im)
 
         return im
+    imshow.__doc__ = cbook.dedent(imshow.__doc__) % martist.kwdocd
 
 
     def _pcolorargs(self, funcname, *args):
         if len(args)==1:
             C = args[0]
             numRows, numCols = C.shape
-            X, Y = npy.meshgrid(npy.arange(numCols+1), npy.arange(numRows+1) )
+            X, Y = np.meshgrid(np.arange(numCols+1), np.arange(numRows+1) )
         elif len(args)==3:
             X, Y, C = args
         else:
@@ -4541,103 +5285,125 @@ class Axes(martist.Artist):
 
     def pcolor(self, *args, **kwargs):
         """
-        pcolor(*args, **kwargs): pseudocolor plot of a 2-D array
-
-        Function signatures
+        call signatures::
 
           pcolor(C, **kwargs)
           pcolor(X, Y, C, **kwargs)
 
-        C is the array of color values
+        Create a pseudocolor plot of a 2-D array.
 
-        X and Y, if given, specify the (x,y) coordinates of the colored
-        quadrilaterals; the quadrilateral for C[i,j] has corners at
-        (X[i,j],Y[i,j]), (X[i,j+1],Y[i,j+1]), (X[i+1,j],Y[i+1,j]),
-        (X[i+1,j+1],Y[i+1,j+1]).  Ideally the dimensions of X and Y
-        should be one greater than those of C; if the dimensions are the
-        same, then the last row and column of C will be ignored.
+        *C* is the array of color values.
 
-        Note that the the column index corresponds to the x-coordinate,
-        and the row index corresponds to y; for details, see
-        the "Grid Orientation" section below.
+        *X* and *Y*, if given, specify the (*x*, *y*) coordinates of
+        the colored quadrilaterals; the quadrilateral for C[i,j] has
+        corners at::
 
-        If either or both of X and Y are 1-D arrays or column vectors,
+          (X[i,   j],   Y[i,   j]),
+          (X[i,   j+1], Y[i,   j+1]),
+          (X[i+1, j],   Y[i+1, j]),
+          (X[i+1, j+1], Y[i+1, j+1]).
+
+        Ideally the dimensions of *X* and *Y* should be one greater
+        than those of *C*; if the dimensions are the same, then the
+        last row and column of *C* will be ignored.
+
+        Note that the the column index corresponds to the
+        *x*-coordinate, and the row index corresponds to *y*; for
+        details, see the :ref:`Grid Orientation
+        <axes-pcolor-grid-orientation>` section below.
+
+        If either or both of *X* and *Y* are 1-D arrays or column vectors,
         they will be expanded as needed into the appropriate 2-D arrays,
         making a rectangular grid.
 
-        X,Y and C may be masked arrays.  If either C[i,j], or one
-        of the vertices surrounding C[i,j] (X or Y at [i,j],[i+1,j],
-        [i,j+1],[i=1,j+1]) is masked, nothing is plotted.
+        *X*, *Y* and *C* may be masked arrays.  If either C[i, j], or one
+        of the vertices surrounding C[i,j] (*X* or *Y* at [i, j], [i+1, j],
+        [i, j+1],[i+1, j+1]) is masked, nothing is plotted.
 
-        Optional keyword args are shown with their defaults below (you must
-        use kwargs for these):
+        Keyword arguments:
 
-          * cmap = cm.jet : a cm Colormap instance from cm
+          *cmap*: [ None | Colormap ]
+            A :class:`matplotlib.cm.Colormap` instance. If *None*, use
+            rc settings.
 
-          * norm = Normalize() : mcolors.Normalize instance
-            is used to scale luminance data to 0,1.
+          norm: [ None | Normalize ]
+            An :class:`matplotlib.colors.Normalize` instance is used
+            to scale luminance data to 0,1. If *None*, defaults to
+            :func:`normalize`.
 
-          * vmin=None and vmax=None : vmin and vmax are used in conjunction
-            with norm to normalize luminance data.  If either are None, the
-            min and max of the color array C is used.  If you pass a norm
-            instance, vmin and vmax will be None
+          *vmin*/*vmax*: [ None | scalar ]
+            *vmin* and *vmax* are used in conjunction with *norm* to
+            normalize luminance data.  If either are *None*, the min
+            and max of the color array *C* is used.  If you pass a
+            *norm* instance, *vmin* and *vmax* will be ignored.
 
-          * shading = 'flat' : or 'faceted'.  If 'faceted', a black grid is
-            drawn around each rectangle; if 'flat', edges are not drawn.
-            Default is 'flat', contrary to Matlab(TM).
-            This kwarg is deprecated;
-            please use the edgecolors kwarg instead:
-                shading='flat'    --> edgecolors='None'
-                shading='faceted  --> edgecolors='k'
-            edgecolors can also be None to specify the rcParams
-            default, or any mpl color or sequence of colors.
+          *shading*: [ 'flat' | 'faceted' ]
+            If 'faceted', a black grid is drawn around each rectangle; if
+            'flat', edges are not drawn. Default is 'flat', contrary to
+            Matlab(TM).
 
-          * alpha=1.0 : the alpha blending value
+            This kwarg is deprecated; please use 'edgecolors' instead:
+              * shading='flat' -- edgecolors='None'
+              * shading='faceted  -- edgecolors='k'
 
-        Return value is a mcoll.PatchCollection
-        object
+          *edgecolors*: [ None | 'None' | color | color sequence]
+            If *None*, the rc setting is used by default.
 
-        Grid Orientation
+            If 'None', edges will not be visible.
 
-            The orientation follows the Matlab(TM) convention: an
-            array C with shape (nrows, ncolumns) is plotted with
-            the column number as X and the row number as Y, increasing
-            up; hence it is plotted the way the array would be printed,
-            except that the Y axis is reversed.  That is, C is taken
-            as C(y,x).
+            An mpl color or sequence of colors will set the edge color
 
-            Similarly for meshgrid:
+          *alpha*: 0 <= scalar <= 1
+            the alpha blending value
 
-                x = npy.arange(5)
-                y = npy.arange(3)
-                X, Y = meshgrid(x,y)
+        Return value is a :class:`matplotlib.collection.Collection`
+        instance.
 
-            is equivalent to
+        .. _axes-pcolor-grid-orientation:
 
-                X = array([[0, 1, 2, 3, 4],
-                          [0, 1, 2, 3, 4],
-                          [0, 1, 2, 3, 4]])
+        The grid orientation follows the Matlab(TM) convention: an
+        array *C* with shape (*nrows*, *ncolumns*) is plotted with
+        the column number as *X* and the row number as *Y*, increasing
+        up; hence it is plotted the way the array would be printed,
+        except that the *Y* axis is reversed.  That is, *C* is taken
+        as *C*(*y*, *x*).
 
-                Y = array([[0, 0, 0, 0, 0],
-                          [1, 1, 1, 1, 1],
-                          [2, 2, 2, 2, 2]])
+        Similarly for :func:`~matplotlib.pyplot.meshgrid`::
 
-            so if you have
-                C = rand( len(x), len(y))
-            then you need
-                pcolor(X, Y, C.T)
-            or
-                pcolor(C.T)
+          x = np.arange(5)
+          y = np.arange(3)
+          X, Y = meshgrid(x,y)
 
-        Dimensions
+        is equivalent to:
 
-            Matlab pcolor always discards
-            the last row and column of C, but matplotlib displays
-            the last row and column if X and Y are not specified, or
-            if X and Y have one more row and column than C.
+          X = array([[0, 1, 2, 3, 4],
+                     [0, 1, 2, 3, 4],
+                     [0, 1, 2, 3, 4]])
 
+          Y = array([[0, 0, 0, 0, 0],
+                     [1, 1, 1, 1, 1],
+                     [2, 2, 2, 2, 2]])
 
-        kwargs can be used to control the PolyCollection properties:
+        so if you have::
+
+          C = rand( len(x), len(y))
+
+        then you need::
+
+          pcolor(X, Y, C.T)
+
+        or::
+
+          pcolor(C.T)
+
+        Matlab :func:`pcolor` always discards the last row and column
+        of *C*, but matplotlib displays the last row and column if *X* and
+        *Y* are not specified, or if *X* and *Y* have one more row and
+        column than *C*.
+
+        kwargs can be used to control the
+        :class:`~matplotlib.collection.PolyCollection` properties:
+
         %(PolyCollection)s
         """
 
@@ -4662,8 +5428,8 @@ class Axes(martist.Artist):
         # don't plot if C or any of the surrounding vertices are masked.
         mask = ma.getmaskarray(C)[0:Ny-1,0:Nx-1]+xymask
 
-        newaxis = npy.newaxis
-        compress = npy.compress
+        newaxis = np.newaxis
+        compress = np.compress
 
         ravelmask = (mask==0).ravel()
         X1 = compress(ravelmask, ma.filled(X[0:-1,0:-1]).ravel())
@@ -4676,12 +5442,13 @@ class Axes(martist.Artist):
         Y4 = compress(ravelmask, ma.filled(Y[0:-1,1:]).ravel())
         npoly = len(X1)
 
-        xy = npy.concatenate((X1[:,newaxis], Y1[:,newaxis],
+        xy = np.concatenate((X1[:,newaxis], Y1[:,newaxis],
                              X2[:,newaxis], Y2[:,newaxis],
                              X3[:,newaxis], Y3[:,newaxis],
-                             X4[:,newaxis], Y4[:,newaxis]),
+                             X4[:,newaxis], Y4[:,newaxis],
+                             X1[:,newaxis], Y1[:,newaxis]),
                              axis=1)
-        verts = xy.reshape((npoly, 4, 2))
+        verts = xy.reshape((npoly, 5, 2))
 
         #verts = zip(zip(X1,Y1),zip(X2,Y2),zip(X3,Y3),zip(X4,Y4))
 
@@ -4689,12 +5456,14 @@ class Axes(martist.Artist):
 
 
         if shading == 'faceted':
-            edgecolors =  (0,0,0,1),
+            edgecolors = (0,0,0,1),
+            linewidths = (0.25,)
         else:
             edgecolors = 'None'
+            linewidths = (0.0,)
         kwargs.setdefault('edgecolors', edgecolors)
         kwargs.setdefault('antialiaseds', (0,))
-        kwargs.setdefault('linewidths', (0.25,))
+        kwargs.setdefault('linewidths', linewidths)
 
         collection = mcoll.PolyCollection(verts, **kwargs)
 
@@ -4712,10 +5481,10 @@ class Axes(martist.Artist):
 
         x = X.compressed()
         y = Y.compressed()
-        minx = npy.amin(x)
-        maxx = npy.amax(x)
-        miny = npy.amin(y)
-        maxy = npy.amax(y)
+        minx = np.amin(x)
+        maxx = np.amax(x)
+        miny = np.amin(y)
+        maxy = np.amax(y)
 
         corners = (minx, miny), (maxx, maxy)
         self.update_datalim( corners)
@@ -4726,54 +5495,63 @@ class Axes(martist.Artist):
 
     def pcolormesh(self, *args, **kwargs):
         """
-        PCOLORMESH(*args, **kwargs)
+        call signatures::
 
-        Function signatures
+          pcolormesh(C)
+          pcolormesh(X, Y, C)
+          pcolormesh(C, **kwargs)
 
-          PCOLORMESH(C) - make a pseudocolor plot of matrix C
+        *C* may be a masked array, but *X* and *Y* may not.  Masked
+        array support is implemented via *cmap* and *norm*; in
+        contrast, *pcolor* simply does not draw quadrilaterals with
+        masked colors or vertices.
 
-          PCOLORMESH(X, Y, C) - a pseudo color plot of C on the matrices X and Y
+        Keyword arguments:
 
-          PCOLORMESH(C, **kwargs) - Use keyword args to control colormapping and
-                                scaling; see below
+          *cmap*: [ None | Colormap ]
+            A :class:`matplotlib.cm.Colormap` instance. If None, use
+            rc settings.
 
-        C may be a masked array, but X and Y may not.  Masked array support
-        is implemented via cmap and norm; in contrast, pcolor simply does
-        not draw quadrilaterals with masked colors or vertices.
+          *norm*: [ None | Normalize ]
+            A :class:`matplotlib.colors.Normalize` instance is used to
+            scale luminance data to 0,1. If None, defaults to
+            :func:`normalize`.
 
-        Optional keyword args are shown with their defaults below (you must
-        use kwargs for these):
+          *vmin*/*vmax*: [ None | scalar ]
+            *vmin* and *vmax* are used in conjunction with *norm* to
+            normalize luminance data.  If either are *None*, the min
+            and max of the color array *C* is used.  If you pass a
+            *norm* instance, *vmin* and *vmax* will be ignored.
 
-          * cmap = cm.jet : a cm Colormap instance from cm.
+          *shading*: [ 'flat' | 'faceted' ]
+            If 'faceted', a black grid is drawn around each rectangle; if
+            'flat', edges are not drawn. Default is 'flat', contrary to
+            Matlab(TM).
 
-          * norm = Normalize() : colors.Normalize instance
-            is used to scale luminance data to 0,1.  Instantiate it
-            with clip=False if C is a masked array.
+            This kwarg is deprecated; please use 'edgecolors' instead:
+              * shading='flat' -- edgecolors='None'
+              * shading='faceted  -- edgecolors='k'
 
-          * vmin=None and vmax=None : vmin and vmax are used in conjunction
-            with norm to normalize luminance data.  If either are None, the
-            min and max of the color array C is used.
+          *edgecolors*: [ None | 'None' | color | color sequence]
+            If None, the rc setting is used by default.
 
-          * shading = 'flat' : or 'faceted'.  If 'faceted', a black grid is
-            drawn around each rectangle; if 'flat', edges are not drawn.
-            Default is 'flat', contrary to Matlab(TM).
-            This kwarg is deprecated;
-            please use the edgecolors kwarg instead:
-                shading='flat'    --> edgecolors='None'
-                shading='faceted  --> edgecolors='k'
-            More flexible specification of edgecolors, as in pcolor,
-            is not presently supported.
+            If 'None', edges will not be visible.
 
-          * alpha=1.0 : the alpha blending value
+            An mpl color or sequence of colors will set the edge color
 
-        Return value is a collections.PatchCollection
-        object
+          *alpha*: 0 <= scalar <= 1
+            the alpha blending value
 
-        See pcolor for an explantion of the grid orientation and the
-        expansion of 1-D X and/or Y to 2-D arrays.
+        Return value is a :class:`matplotlib.collection.Collection`
+        object.
 
-        kwargs can be used to control the collections.QuadMesh polygon
-        collection properties:
+        See :func:`~matplotlib.pyplot.pcolor` for an explanation of
+        the grid orientation and the expansion of 1-D *X* and/or *Y*
+        to 2-D arrays.
+
+        kwargs can be used to control the
+        :class:`matplotlib.collections.QuadMesh`
+        properties:
 
         %(QuadMesh)s
         """
@@ -4786,6 +5564,7 @@ class Axes(martist.Artist):
         vmax = kwargs.pop('vmax', None)
         shading = kwargs.pop('shading', 'flat')
         edgecolors = kwargs.pop('edgecolors', 'None')
+        antialiased = kwargs.pop('antialiased', False)
 
         X, Y, C = self._pcolorargs('pcolormesh', *args)
         Ny, Nx = X.shape
@@ -4795,7 +5574,7 @@ class Axes(martist.Artist):
         X = X.ravel()
         Y = Y.ravel()
 
-        coords = npy.zeros(((Nx * Ny), 2), dtype=float)
+        coords = np.zeros(((Nx * Ny), 2), dtype=float)
         coords[:, 0] = X
         coords[:, 1] = Y
 
@@ -4805,7 +5584,7 @@ class Axes(martist.Artist):
             showedges = 0
 
         collection = mcoll.QuadMesh(
-            Nx - 1, Ny - 1, coords, showedges)  # kwargs are not used
+            Nx - 1, Ny - 1, coords, showedges, antialiased=antialiased)  # kwargs are not used
         collection.set_alpha(alpha)
         collection.set_array(C)
         if norm is not None: assert(isinstance(norm, mcolors.Normalize))
@@ -4819,10 +5598,10 @@ class Axes(martist.Artist):
 
         self.grid(False)
 
-        minx = npy.amin(X)
-        maxx = npy.amax(X)
-        miny = npy.amin(Y)
-        maxy = npy.amax(Y)
+        minx = np.amin(X)
+        maxx = np.amax(X)
+        miny = np.amin(Y)
+        maxy = np.amax(Y)
 
         corners = (minx, miny), (maxx, maxy)
         self.update_datalim( corners)
@@ -4833,14 +5612,14 @@ class Axes(martist.Artist):
 
     def pcolorfast(self, *args, **kwargs):
         """
+        pseudocolor plot of a 2-D array
+
         Experimental; this is a version of pcolor that
         does not draw lines, that provides the fastest
         possible rendering with the Agg backend, and that
         can handle any quadrilateral grid.
 
-        pcolor(*args, **kwargs): pseudocolor plot of a 2-D array
-
-        Function signatures
+        Call signatures::
 
           pcolor(C, **kwargs)
           pcolor(xr, yr, C, **kwargs)
@@ -4850,8 +5629,8 @@ class Axes(martist.Artist):
         C is the 2D array of color values corresponding to quadrilateral
         cells. Let (nr, nc) be its shape.  C may be a masked array.
 
-        pcolor(C, **kwargs) is equivalent to
-        pcolor([0,nc], [0,nr], C, **kwargs)
+        ``pcolor(C, **kwargs)`` is equivalent to
+        ``pcolor([0,nc], [0,nr], C, **kwargs)``
 
         xr, yr specify the ranges of x and y corresponding to the rectangular
         region bounding C.  If xr = [x0, x1] and yr = [y0,y1] then
@@ -4879,20 +5658,20 @@ class Axes(martist.Artist):
         and the row index corresponds to y; for details, see
         the "Grid Orientation" section below.
 
-        Optional keyword args are shown with their defaults below (you must
-        use kwargs for these):
+        Optional keyword arguments:
 
-          * cmap = cm.jet : a cm Colormap instance from cm
-
-          * norm = Normalize() : mcolors.Normalize instance
-            is used to scale luminance data to 0,1.
-
-          * vmin=None and vmax=None : vmin and vmax are used in conjunction
-            with norm to normalize luminance data.  If either are None, the
-            min and max of the color array C is used.  If you pass a norm
-            instance, vmin and vmax will be None
-
-          * alpha=1.0 : the alpha blending value
+          cmap: [ None | Colormap ]
+            A cm Colormap instance from cm. If None, use rc settings.
+          norm: [ None | Normalize ]
+            An mcolors.Normalize instance is used to scale luminance data to
+            0,1. If None, defaults to normalize()
+          vmin/vmax: [ None | scalar ]
+            vmin and vmax are used in conjunction with norm to normalize
+            luminance data.  If either are None, the min and max of the color
+            array C is used.  If you pass a norm instance, vmin and vmax will
+            be None.
+          alpha: 0 <= scalar <= 1
+            the alpha blending value
 
         Return value is an image if a regular or rectangular grid
         is specified, and a QuadMesh collection in the general
@@ -4914,22 +5693,23 @@ class Axes(martist.Artist):
         nr, nc = C.shape
         if len(args) == 1:
             style = "image"
-            x = [0, nc+1]
-            y = [0, nr+1]
+            x = [0, nc]
+            y = [0, nr]
         elif len(args) == 3:
             x, y = args[:2]
-            x = npy.asarray(x)
-            y = npy.asarray(y)
+            x = np.asarray(x)
+            y = np.asarray(y)
             if x.ndim == 1 and y.ndim == 1:
                 if x.size == 2 and y.size == 2:
                     style = "image"
                 else:
-                    dx = npy.diff(x)
-                    dy = npy.diff(y)
-                    if (npy.ptp(dx) < 0.01*npy.abs(dx.mean()) and
-                        npy.ptp(dy) < 0.01*npy.abs(dy.mean())):
+                    dx = np.diff(x)
+                    dy = np.diff(y)
+                    if (np.ptp(dx) < 0.01*np.abs(dx.mean()) and
+                        np.ptp(dy) < 0.01*np.abs(dy.mean())):
                         style = "image"
-                    style = "pcolorimage"
+                    else:
+                        style = "pcolorimage"
             elif x.ndim == 2 and y.ndim == 2:
                 style = "quadmesh"
             else:
@@ -4950,7 +5730,7 @@ class Axes(martist.Artist):
             # The following needs to be cleaned up; the renderer
             # requires separate contiguous arrays for X and Y,
             # but the QuadMesh class requires the 2D array.
-            coords = npy.empty(((Nx * Ny), 2), npy.float64)
+            coords = np.empty(((Nx * Ny), 2), np.float64)
             coords[:, 0] = X
             coords[:, 1] = Y
 
@@ -4995,12 +5775,9 @@ class Axes(martist.Artist):
             ret.set_clim(vmin, vmax)
         else:
             ret.autoscale_None()
-        self.update_datalim(npy.array([[xl, yb], [xr, yt]]))
+        self.update_datalim(np.array([[xl, yb], [xr, yt]]))
         self.autoscale_view(tight=True)
         return ret
-
-
-
 
     def contour(self, *args, **kwargs):
         if not self._hold: self.cla()
@@ -5018,22 +5795,27 @@ class Axes(martist.Artist):
         return CS.clabel(*args, **kwargs)
     clabel.__doc__ = mcontour.ContourSet.clabel.__doc__
 
-
     def table(self, **kwargs):
         """
-        TABLE(cellText=None, cellColours=None,
-              cellLoc='right', colWidths=None,
-              rowLabels=None, rowColours=None, rowLoc='left',
-              colLabels=None, colColours=None, colLoc='center',
-              loc='bottom', bbox=None):
+        call signature::
 
-        Add a table to the current axes.  Returns a table instance.  For
-        finer grained control over tables, use the Table class and add it
-        to the axes with add_table.
+          table(cellText=None, cellColours=None,
+                cellLoc='right', colWidths=None,
+                rowLabels=None, rowColours=None, rowLoc='left',
+                colLabels=None, colColours=None, colLoc='center',
+                loc='bottom', bbox=None):
+
+        Add a table to the current axes.  Returns a
+        :class:`matplotlib.table.Table` instance.  For finer grained
+        control over tables, use the :class:`~matplotlib.table.Table`
+        class and add it to the axes with
+        :meth:`~matplotlib.axes.Axes.add_table`.
 
         Thanks to John Gill for providing the class and table.
 
-        kwargs control the Table properties:
+        kwargs control the :class:`~matplotlib.table.Table`
+        properties:
+
         %(Table)s
         """
         return mtable.table(self, **kwargs)
@@ -5041,7 +5823,9 @@ class Axes(martist.Artist):
 
     def twinx(self):
         """
-        ax = twinx()
+        call signature::
+
+          ax = twinx()
 
         create a twin of Axes for generating a plot with a sharex
         x-axis but independent y axis.  The y-axis of self will have
@@ -5049,7 +5833,8 @@ class Axes(martist.Artist):
         right
         """
 
-        ax2 = self.figure.add_axes(self.get_position(), sharex=self, frameon=False)
+        ax2 = self.figure.add_axes(self.get_position(True), sharex=self,
+            frameon=False)
         ax2.yaxis.tick_right()
         ax2.yaxis.set_label_position('right')
         self.yaxis.tick_left()
@@ -5057,7 +5842,9 @@ class Axes(martist.Artist):
 
     def twiny(self):
         """
-        ax = twiny()
+        call signature::
+
+          ax = twiny()
 
         create a twin of Axes for generating a plot with a shared
         y-axis but independent x axis.  The x-axis of self will have
@@ -5065,117 +5852,396 @@ class Axes(martist.Artist):
         top
         """
 
-        ax2 = self.figure.add_axes(self.get_position(), sharey=self, frameon=False)
+        ax2 = self.figure.add_axes(self.get_position(True), sharey=self,
+            frameon=False)
         ax2.xaxis.tick_top()
         ax2.xaxis.set_label_position('top')
         self.xaxis.tick_bottom()
         return ax2
 
+    def get_shared_x_axes(self):
+        'Return a copy of the shared axes Grouper object for x axes'
+        return self._shared_x_axes
+
+    def get_shared_y_axes(self):
+        'Return a copy of the shared axes Grouper object for y axes'
+        return self._shared_y_axes
 
     #### Data analysis
 
-
-    def hist(self, x, bins=10, normed=0, bottom=None,
-             align='edge', orientation='vertical', width=None,
-             log=False, **kwargs):
+    def hist(self, x, bins=10, range=None, normed=False, cumulative=False,
+             bottom=None, histtype='bar', align='mid',
+             orientation='vertical', rwidth=None, log=False, **kwargs):
         """
-        HIST(x, bins=10, normed=0, bottom=None,
-             align='edge', orientation='vertical', width=None,
-             log=False, **kwargs)
+        call signature::
 
-        Compute the histogram of x.  bins is either an integer number of
-        bins or a sequence giving the bins.  x are the data to be binned.
+          hist(x, bins=10, range=None, normed=False, cumulative=False,
+               bottom=None, histtype='bar', align='mid',
+               orientation='vertical', rwidth=None, log=False, **kwargs)
 
-        The return values is (n, bins, patches)
+        Compute the histogram of *x*. The return value is a tuple
+        (*n*, *bins*, *patches*) or ([*n0*, *n1*, ...], *bins*,
+        [*patches0*, *patches1*,...]) if the input contains multiple
+        data.
 
-        If normed is true, the first element of the return tuple will
-        be the counts normalized to form a probability density, ie,
-        n/(len(x)*dbin).  In a probability density, the integral of
-        the histogram should be one (we assume equally spaced bins);
-        you can verify that with
+        Keyword arguments:
 
-          # trapezoidal integration of the probability density function
-          pdf, bins, patches = ax.hist(...)
-          print npy.trapz(pdf, bins)
+          *bins*:
+            either an integer number of bins or a sequence giving the
+            bins.  *x* are the data to be binned. *x* can be an array or a
+            2D array with multiple data in its columns.  Note, if *bins*
+            is an integer input argument=numbins, *bins* + 1 bin edges
+            will be returned, compatible with the semantics of
+            :func:`numpy.histogram` with the *new* = True argument.
 
-        align = 'edge' | 'center'.  Interprets bins either as edge
-        or center values
+          *range*:
+            The lower and upper range of the bins. Lower and upper outliers
+            are ignored. If not provided, *range* is (x.min(), x.max()).
 
-        orientation = 'horizontal' | 'vertical'.  If horizontal, barh
-        will be used and the "bottom" kwarg will be the left edges.
+          *normed*:
+            If *True*, the first element of the return tuple will
+            be the counts normalized to form a probability density, i.e.,
+            ``n/(len(x)*dbin)``.  In a probability density, the integral of
+            the histogram should be 1; you can verify that with a
+            trapezoidal integration of the probability density function::
 
-        width: the width of the bars.  If None, automatically compute
-        the width.
+              pdf, bins, patches = ax.hist(...)
+              print np.sum(pdf * np.diff(bins))
 
-        log: if True, the histogram axis will be set to a log scale
+          *cumulative*:
+            If *True*, then a histogram is computed where each bin
+            gives the counts in that bin plus all bins for smaller values.
+            The last bin gives the total number of datapoints.  If *normed*
+            is also *True* then the histogram is normalized such that the
+            last bin equals one. If *cumulative* evaluates to less that 1
+            (e.g. -1), the direction of accumulation is reversed.  In this
+            case, if *normed* is also *True*, then the histogram is normalized
+            such that the first bin equals 1.
 
-        kwargs are used to update the properties of the
-        hist Rectangles:
+          *histtype*: [ 'bar' | 'barstacked' | 'step' | 'stepfilled' ]
+            The type of histogram to draw.
+
+              - 'bar' is a traditional bar-type histogram
+
+              - 'barstacked' is a bar-type histogram where multiple
+                 data are stacked on top of each other.
+
+              - 'step' generates a lineplot that is by default
+                unfilled
+
+              - 'stepfilled' generates a lineplot that this by default
+                filled.
+
+          *align*: ['left' | 'mid' | 'right' ]
+            Controls how the histogram is
+            plotted.
+
+              - 'left': bars are centered on the left bin edges
+
+              - 'mid': bars are centered between the bin edges
+
+              - 'right': bars are centered on the right bin edges.
+
+          *orientation*: [ 'horizontal' | 'vertical' ]
+            If 'horizontal', :func:`~matplotlib.pyplot.barh` will be
+            used and the *bottom* kwarg will be the left edges.
+
+          *rwidth*:
+            the relative width of the bars as a fraction of the bin
+            width.  If *None*, automatically compute the width. Ignored
+            if *histtype* = 'step'.
+
+          *log*:
+            If *True*, the histogram axis will be set to a log scale.
+            If *log* is *True* and *x* is a 1D array, empty bins will
+            be filtered out and only the non-empty (*n*, *bins*,
+            *patches*) will be returned.
+
+        kwargs are used to update the properties of the hist
+        :class:`~matplotlib.patches.Rectangle` instances:
+
         %(Rectangle)s
+
+        Here is an example which generates a histogram of normally
+        distributed random numbers and plot the analytic PDF over it::
+
+            import numpy as np
+            import matplotlib.pyplot as plt
+            import matplotlib.mlab as mlab
+
+            mu, sigma = 100, 15
+            x = mu + sigma * np.random.randn(10000)
+
+            fig = plt.figure()
+            ax = fig.add_subplot(111)
+
+            # the histogram of the data
+            n, bins, patches = ax.hist(x, 50, normed=1, facecolor='green', alpha=0.75)
+
+            # hist uses np.histogram under the hood to create 'n' and 'bins'.
+            # np.histogram returns the bin edges, so there will be 50 probability
+            # density values in n, 51 bin edges in bins and 50 patches.  To get
+            # everything lined up, we'll compute the bin centers
+            bincenters = 0.5*(bins[1:]+bins[:-1])
+
+            # add a 'best fit' line for the normal PDF
+            y = mlab.normpdf( bincenters, mu, sigma)
+            l = ax.plot(bincenters, y, 'r--', linewidth=1)
+
+            ax.set_xlabel('Smarts')
+            ax.set_ylabel('Probability')
+            ax.set_title(r'$\mathrm{Histogram\ of\ IQ:}\ \mu=100,\ \sigma=15$')
+            ax.set_xlim(40, 160)
+            ax.set_ylim(0, 0.03)
+            ax.grid(True)
+
+            #fig.savefig('histogram_demo',dpi=72)
+            plt.show()
+
+        You can use labels for your histogram, and only the first
+        :class:`~matplotlib.patches.Rectangle` gets the label (the
+        others get the magic string '_nolegend_'.  This will make the
+        histograms work in the intuitive way for bar charts::
+
+            ax.hist(10+2*np.random.randn(1000), label='men')
+            ax.hist(12+3*np.random.randn(1000), label='women', alpha=0.5)
+            ax.legend()
+
         """
         if not self._hold: self.cla()
-        n, bins = npy.histogram(x, bins, range=None, normed=normed)
-        if width is None: width = 0.9*(bins[1]-bins[0])
-        if orientation == 'horizontal':
-            patches = self.barh(bins, n, height=width, left=bottom,
-                                align=align, log=log)
-        elif orientation == 'vertical':
-            patches = self.bar(bins, n, width=width, bottom=bottom,
-                                align=align, log=log)
+
+        if kwargs.get('width') is not None:
+            raise DeprecationWarning(
+                'hist now uses the rwidth to give relative width and not absolute width')
+
+        # todo: make hist() work with list of arrays with different lengths
+        x = np.asarray(x).copy()
+        if len(x.shape)==2 and min(x.shape)==1:
+            x.shape = max(x.shape),
+
+        if len(x.shape)==2 and x.shape[0]<x.shape[1]:
+            warnings.warn('2D hist should be nsamples x nvariables; this looks transposed')
+
+        if len(x.shape)==2:
+            n = []
+            for i in xrange(x.shape[1]):
+                # this will automatically overwrite bins,
+                # so that each histogram uses the same bins
+                m, bins = np.histogram(x[:,i], bins, range=range,
+                    normed=bool(normed), new=True)
+                n.append(m)
         else:
-            raise ValueError, 'invalid orientation: %s' % orientation
-        for p in patches:
-            p.update(kwargs)
-        return n, bins, cbook.silent_list('Patch', patches)
+            n, bins = np.histogram(x, bins, range=range,
+                normed=bool(normed), new=True)
+            n = [n,]
+
+        if cumulative:
+            slc = slice(None)
+            if cbook.is_numlike(cumulative):
+                if cumulative < 0:
+                    slc = slice(None,None,-1)
+
+            if normed:
+                n = [(m * np.diff(bins))[slc].cumsum()[slc] for m in n]
+            else:
+                n = [m[slc].cumsum()[slc] for m in n]
+
+        patches = []
+
+        if histtype.startswith('bar'):
+            totwidth = np.diff(bins)
+            stacked = False
+
+            if rwidth is not None: dr = min(1., max(0., rwidth))
+            elif len(n)>1: dr = 0.8
+            else: dr = 1.0
+
+            if histtype=='bar':
+                width = dr*totwidth/len(n)
+                dw = width
+
+                if len(n)>1:
+                    boffset = -0.5*dr*totwidth*(1.-1./len(n))
+                else:
+                    boffset = 0.0
+            elif histtype=='barstacked':
+                width = dr*totwidth
+                boffset, dw = 0.0, 0.0
+
+                stacked = True
+            else:
+                raise ValueError, 'invalid histtype: %s' % histtype
+
+            if align == 'mid' or align == 'edge':
+                boffset += 0.5*totwidth
+            elif align == 'right':
+                boffset += totwidth
+            elif align != 'left' and align != 'center':
+                raise ValueError, 'invalid align: %s' % align
+
+            if orientation == 'horizontal':
+                for m in n:
+                    color = self._get_lines._get_next_cycle_color()
+                    patch = self.barh(bins[:-1]+boffset, m, height=width,
+                                      left=bottom, align='center', log=log,
+                                      color=color)
+                    patches.append(patch)
+                    if stacked:
+                        if bottom is None: bottom = 0.0
+                        bottom += m
+                    boffset += dw
+            elif orientation == 'vertical':
+                for m in n:
+                    color = self._get_lines._get_next_cycle_color()
+                    patch = self.bar(bins[:-1]+boffset, m, width=width,
+                                     bottom=bottom, align='center', log=log,
+                                     color=color)
+                    patches.append(patch)
+                    if stacked:
+                        if bottom is None: bottom = 0.0
+                        bottom += m
+                    boffset += dw
+            else:
+                raise ValueError, 'invalid orientation: %s' % orientation
+
+        elif histtype.startswith('step'):
+            x = np.zeros( 2*len(bins), np.float )
+            y = np.zeros( 2*len(bins), np.float )
+
+            x[0::2], x[1::2] = bins, bins
+
+            if align == 'left' or align == 'center':
+                x -= 0.5*(bins[1]-bins[0])
+            elif align == 'right':
+                x += 0.5*(bins[1]-bins[0])
+            elif align != 'mid' and align != 'edge':
+                raise ValueError, 'invalid align: %s' % align
+
+            if log:
+                y[0],y[-1] = 1e-100, 1e-100
+                if orientation == 'horizontal':
+                    self.set_xscale('log')
+                elif orientation == 'vertical':
+                    self.set_yscale('log')
+
+            fill = False
+            if histtype == 'stepfilled':
+                fill = True
+            elif histtype != 'step':
+                raise ValueError, 'invalid histtype: %s' % histtype
+
+            for m in n:
+                y[1:-1:2], y[2::2] = m, m
+                if orientation == 'horizontal':
+                    x,y = y,x
+                elif orientation != 'vertical':
+                    raise ValueError, 'invalid orientation: %s' % orientation
+
+                color = self._get_lines._get_next_cycle_color()
+                if fill:
+                    patches.append( self.fill(x, y,
+                        closed=False, facecolor=color) )
+                else:
+                    patches.append( self.fill(x, y,
+                        closed=False, edgecolor=color, fill=False) )
+
+            # adopted from adjust_x/ylim part of the bar method
+            if orientation == 'horizontal':
+                xmin, xmax = 0, self.dataLim.intervalx[1]
+                for m in n:
+                    xmin = np.amin(m[m!=0]) # filter out the 0 height bins
+                xmin = max(xmin*0.9, 1e-100)
+                self.dataLim.intervalx = (xmin, xmax)
+            elif orientation == 'vertical':
+                ymin, ymax = 0, self.dataLim.intervaly[1]
+                for m in n:
+                    ymin = np.amin(m[m!=0]) # filter out the 0 height bins
+                ymin = max(ymin*0.9, 1e-100)
+                self.dataLim.intervaly = (ymin, ymax)
+            self.autoscale_view()
+
+        else:
+            raise ValueError, 'invalid histtype: %s' % histtype
+
+        label = kwargs.pop('label', '')
+
+        for patch in patches:
+            for p in patch:
+                p.update(kwargs)
+                p.set_label(label)
+                label = '_nolegend'
+
+
+        if len(n)==1:
+            return n[0], bins, cbook.silent_list('Patch', patches[0])
+        else:
+            return n, bins, cbook.silent_list('Lists of Patches', patches)
     hist.__doc__ = cbook.dedent(hist.__doc__) % martist.kwdocd
 
     def psd(self, x, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
             window=mlab.window_hanning, noverlap=0, **kwargs):
         """
-        PSD(x, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
-            window=mlab.window_hanning, noverlap=0, **kwargs)
+        call signature::
 
-        The power spectral density by Welches average periodogram method.  The
-        vector x is divided into NFFT length segments.  Each segment is
-        detrended by function detrend and windowed by function window.
-        noperlap gives the length of the overlap between segments.  The
-        absolute(fft(segment))**2 of each segment are averaged to compute Pxx,
-        with a scaling to correct for power loss due to windowing.  Fs is the
+          psd(x, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
+              window=mlab.window_hanning, noverlap=0, **kwargs)
+
+        The power spectral density by Welches average periodogram
+        method.  The vector *x* is divided into *NFFT* length
+        segments.  Each segment is detrended by function *detrend* and
+        windowed by function *window*.  *noperlap* gives the length of
+        the overlap between segments.  The :math:`|\mathrm{fft}(i)|^2`
+        of each segment :math:`i` are averaged to compute *Pxx*, with a
+        scaling to correct for power loss due to windowing.  *Fs* is the
         sampling frequency.
 
-            * NFFT is the length of the fft segment; must be a power of 2
+        Keyword arguments:
 
-            * Fs is the sampling frequency.
+          *NFFT*: integer
+            The length of the fft segment, must be a power of 2
 
-            * Fc is the center frequency of x (defaults to 0), which offsets
-              the yextents of the image to reflect the frequency range used
-              when a signal is acquired and then filtered and downsampled to
-              baseband.
+          *Fs*: integer
+            The sampling frequency.
 
-            * detrend - the function applied to each segment before fft-ing,
-              designed to remove the mean or linear trend.  Unlike in matlab,
-              where the detrend parameter is a vector, in matplotlib is it a
-              function.  The mlab module defines detrend_none, detrend_mean,
-              detrend_linear, but you can use a custom function as well.
+          *Fc*: integer
+            The center frequency of *x* (defaults to 0), which offsets
+            the yextents of the image to reflect the frequency range used
+            when a signal is acquired and then filtered and downsampled to
+            baseband.
 
-            * window - the function used to window the segments.  window is a
-              function, unlike in matlab(TM) where it is a vector.  mlab defines
-              window_none, window_hanning, but you can use a custom function
-              as well.
+          *detrend*:
+            The function applied to each segment before fft-ing,
+            designed to remove the mean or linear trend.  Unlike in
+            matlab, where the *detrend* parameter is a vector, in
+            matplotlib is it a function.  The :mod:`~matplotlib.pylab`
+            module defines :func:`~matplotlib.pylab.detrend_none`,
+            :func:`~matplotlib.pylab.detrend_mean`, and
+            :func:`~matplotlib.pylab.detrend_linear`, but you can use
+            a custom function as well.
 
-            * noverlap gives the length of the overlap between segments.
+          *window*:
+            The function used to window the segments.  *window* is a
+            function, unlike in matlab where it is a vector.
+            :mod:`~matplotlib.pylab` defines
+            :func:`~matplotlib.pylab.window_none`, and
+            :func:`~matplotlib.pylab.window_hanning`, but you can use
+            a custom function as well.
 
-        Returns the tuple Pxx, freqs
+          *noverlap*: integer
+            Gives the length of the overlap between segments.
 
-        For plotting, the power is plotted as 10*npy.log10(pxx) for decibels,
-        though pxx itself is returned
+        Returns the tuple (*Pxx*, *freqs*).
 
-        Refs:
+        For plotting, the power is plotted as
+        :math:`10\log_{10}(P_{xx})` for decibels, though *Pxx* itself
+        is returned.
 
+        References:
           Bendat & Piersol -- Random Data: Analysis and Measurement
           Procedures, John Wiley & Sons (1986)
 
-        kwargs control the Line2D properties:
+        kwargs control the :class:`~matplotlib.lines.Line2D` properties:
+
         %(Line2D)s
         """
         if not self._hold: self.cla()
@@ -5183,17 +6249,17 @@ class Axes(martist.Artist):
         pxx.shape = len(freqs),
         freqs += Fc
 
-        self.plot(freqs, 10*npy.log10(pxx), **kwargs)
+        self.plot(freqs, 10*np.log10(pxx), **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Power Spectrum (dB)')
         self.grid(True)
-        vmin, vmax = self.viewLim.intervaly().get_bounds()
+        vmin, vmax = self.viewLim.intervaly
         intv = vmax-vmin
-        logi = int(npy.log10(intv))
+        logi = int(np.log10(intv))
         if logi==0: logi=.1
         step = 10*logi
         #print vmin, vmax, step, intv, math.floor(vmin), math.ceil(vmax)+1
-        ticks = npy.arange(math.floor(vmin), math.ceil(vmax)+1, step)
+        ticks = np.arange(math.floor(vmin), math.ceil(vmax)+1, step)
         self.set_yticks(ticks)
 
         return pxx, freqs
@@ -5202,26 +6268,31 @@ class Axes(martist.Artist):
     def csd(self, x, y, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
             window=mlab.window_hanning, noverlap=0, **kwargs):
         """
-        CSD(x, y, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
-            window=window_hanning, noverlap=0, **kwargs)
+        call signature::
 
-        The cross spectral density Pxy by Welches average periodogram method.
-        The vectors x and y are divided into NFFT length segments.  Each
-        segment is detrended by function detrend and windowed by function
-        window.  The product of the direct FFTs of x and y are averaged over
-        each segment to compute Pxy, with a scaling to correct for power loss
-        due to windowing.
+          csd(x, y, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
+              window=window_hanning, noverlap=0, **kwargs)
 
-        See the PSD help for a description of the optional parameters.
+        The cross spectral density :math:`P_{xy}` by Welches average
+        periodogram method.  The vectors *x* and *y* are divided into
+        *NFFT* length segments.  Each segment is detrended by function
+        *detrend* and windowed by function *window*.  The product of
+        the direct FFTs of *x* and *y* are averaged over each segment
+        to compute :math:`P_{xy}`, with a scaling to correct for power
+        loss due to windowing.
 
-        Returns the tuple Pxy, freqs.  Pxy is the cross spectrum (complex
-        valued), and 10*npy.log10(|Pxy|) is plotted
+        See :meth:`psd` for a description of the optional parameters.
 
-        Refs:
+        Returns the tuple (*Pxy*, *freqs*).  *P* is the cross spectrum
+        (complex valued), and :math:`10\log_{10}|P_{xy}|` is
+        plotted.
+
+        References:
           Bendat & Piersol -- Random Data: Analysis and Measurement
-            Procedures, John Wiley & Sons (1986)
+          Procedures, John Wiley & Sons (1986)
 
         kwargs control the Line2D properties:
+
         %(Line2D)s
         """
         if not self._hold: self.cla()
@@ -5230,16 +6301,16 @@ class Axes(martist.Artist):
         # pxy is complex
         freqs += Fc
 
-        self.plot(freqs, 10*npy.log10(npy.absolute(pxy)), **kwargs)
+        self.plot(freqs, 10*np.log10(np.absolute(pxy)), **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Cross Spectrum Magnitude (dB)')
         self.grid(True)
-        vmin, vmax = self.viewLim.intervaly().get_bounds()
+        vmin, vmax = self.viewLim.intervaly
 
         intv = vmax-vmin
-        step = 10*int(npy.log10(intv))
+        step = 10*int(np.log10(intv))
 
-        ticks = npy.arange(math.floor(vmin), math.ceil(vmax)+1, step)
+        ticks = np.arange(math.floor(vmin), math.ceil(vmax)+1, step)
         self.set_yticks(ticks)
 
         return pxy, freqs
@@ -5248,27 +6319,33 @@ class Axes(martist.Artist):
     def cohere(self, x, y, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
                window=mlab.window_hanning, noverlap=0, **kwargs):
         """
-        COHERE(x, y, NFFT=256, Fs=2, Fc=0, detrend = mlab.detrend_none,
-              window = mlab.window_hanning, noverlap=0, **kwargs)
+        call signature::
 
-        cohere the coherence between x and y.  Coherence is the normalized
-        cross spectral density
+          cohere(x, y, NFFT=256, Fs=2, Fc=0, detrend = mlab.detrend_none,
+                 window = mlab.window_hanning, noverlap=0, **kwargs)
 
-          Cxy = |Pxy|^2/(Pxx*Pyy)
+        cohere the coherence between *x* and *y*.  Coherence is the normalized
+        cross spectral density:
 
-        The return value is (Cxy, f), where f are the frequencies of the
-        coherence vector.
+        .. math::
 
-        See the PSD help for a description of the optional parameters.
+          C_{xy} = \\frac{|P_{xy}|^2}{P_{xx}*P_{yy}}
 
-        kwargs are applied to the lines
+        The return value is a tuple (*Cxy*, *f*), where *f* are the
+        frequencies of the coherence vector.
 
-        Returns the tuple Cxy, freqs
+        See the :meth:`psd` for a description of the optional parameters.
 
-        Refs: Bendat & Piersol -- Random Data: Analysis and Measurement
-          Procedures, John Wiley & Sons (1986)
+        kwargs are applied to the lines.
 
-        kwargs control the Line2D properties of the coherence plot:
+        References:
+
+          * Bendat & Piersol -- Random Data: Analysis and Measurement
+            Procedures, John Wiley & Sons (1986)
+
+        kwargs control the :class:`~matplotlib.lines.Line2D`
+        properties of the coherence plot:
+
         %(Line2D)s
         """
         if not self._hold: self.cla()
@@ -5287,36 +6364,42 @@ class Axes(martist.Artist):
                  window=mlab.window_hanning, noverlap=128,
                  cmap = None, xextent=None):
         """
-        SPECGRAM(x, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
-                 window = mlab.window_hanning, noverlap=128,
-                 cmap=None, xextent=None)
+        call signature::
 
-        Compute a spectrogram of data in x.  Data are split into NFFT length
-        segements and the PSD of each section is computed.  The windowing
-        function window is applied to each segment, and the amount of overlap
-        of each segment is specified with noverlap.
+          specgram(x, NFFT=256, Fs=2, Fc=0, detrend=mlab.detrend_none,
+                   window = mlab.window_hanning, noverlap=128,
+                   cmap=None, xextent=None)
 
-            * cmap is a colormap; if None use default determined by rc
+        Compute a spectrogram of data in *x*.  Data are split into
+        *NFFT* length segments and the PSD of each section is
+        computed.  The windowing function *window* is applied to each
+        segment, and the amount of overlap of each segment is
+        specified with *noverlap*.
 
-            * xextent is the image extent in the xaxes xextent=xmin, xmax -
-              default 0, max(bins), 0, max(freqs) where bins is the return
-              value from mlab.specgram
+        Keyword arguments:
 
-            * See help(psd) for information on the other keyword arguments.
+          *cmap*:
+            A :class:`matplotlib.cm.Colormap` instance; if *None* use
+            default determined by rc
 
-        Return value is (Pxx, freqs, bins, im), where
+          *xextent*:
+            The image extent in the xaxes xextent=xmin, xmax
+            default 0, max(bins), 0, max(freqs) where bins is the return
+            value from mlab.specgram
 
-            bins are the time points the spectrogram is calculated over
+        See :meth:`~matplotlib.axes.Axes.psd` for information on the
+        other keyword arguments.
 
-            freqs is an array of frequencies
+        Return value is (*Pxx*, *freqs*, *bins*, *im*):
 
-            Pxx is a len(times) x len(freqs) array of power
+          - *bins* are the time points the spectrogram is calculated over
+          - *freqs* is an array of frequencies
+          - *Pxx* is a len(times) x len(freqs) array of power
+          - *im* is a :class:`matplotlib.image.AxesImage` instance
 
-            im is a image.AxesImage.
-
-        Note: If x is real (i.e. non-complex) only the positive spectrum is
-        shown.  If x is complex both positive and negative parts of the
-        spectrum are shown.
+        Note: If *x* is real (i.e. non-complex), only the positive
+        spectrum is shown.  If *x* is complex, both positive and
+        negative parts of the spectrum are shown.
         """
         if not self._hold: self.cla()
 
@@ -5324,10 +6407,10 @@ class Axes(martist.Artist):
              window, noverlap)
 
 
-        Z = 10*npy.log10(Pxx)
-        Z =  npy.flipud(Z)
+        Z = 10*np.log10(Pxx)
+        Z =  np.flipud(Z)
 
-        if xextent is None: xextent = 0, npy.amax(bins)
+        if xextent is None: xextent = 0, np.amax(bins)
         xmin, xmax = xextent
         freqs += Fc
         extent = xmin, xmax, freqs[0], freqs[-1]
@@ -5337,18 +6420,23 @@ class Axes(martist.Artist):
         return Pxx, freqs, bins, im
 
     def spy(self, Z, precision=None, marker=None, markersize=None,
-                                    aspect='equal', **kwargs):
+            aspect='equal', **kwargs):
         """
-        spy(Z) plots the sparsity pattern of the 2-D array Z
+        call signature::
 
-        If precision is None, any non-zero value will be plotted;
-        else, values of absolute(Z)>precision will be plotted.
+          spy(Z, precision=None, marker=None, markersize=None,
+              aspect='equal', **kwargs)
+
+        ``spy(Z)`` plots the sparsity pattern of the 2-D array *Z*.
+
+        If *precision* is *None*, any non-zero value will be plotted;
+        else, values of :math:`|Z| > precision` will be plotted.
 
         The array will be plotted as it would be printed, with
         the first index (row) increasing down and the second
         index (column) increasing to the right.
 
-        By default aspect is 'equal' so that each array element
+        By default aspect is 'equal', so that each array element
         occupies a square space; set the aspect kwarg to 'auto'
         to allow the plot to fill the plot box, or to any scalar
         number to specify the aspect ratio of an array element
@@ -5356,40 +6444,50 @@ class Axes(martist.Artist):
 
         Two plotting styles are available: image or marker. Both
         are available for full arrays, but only the marker style
-        works for scipy.sparse.spmatrix instances.
+        works for :class:`scipy.sparse.spmatrix` instances.
 
-        If marker and markersize are None, an image will be
-        returned and any remaining kwargs are passed to imshow;
-        else, a Line2D object will be returned with the value
-        of marker determining the marker type, and any remaining
-        kwargs passed to the axes plot method.
+        If *marker* and *markersize* are *None*, an image will be
+        returned and any remaining kwargs are passed to
+        :func:`~matplotlib.pyplot.imshow`; else, a
+        :class:`~matplotlib.lines.Line2D` object will be returned with
+        the value of marker determining the marker type, and any
+        remaining kwargs passed to the
+        :meth:`~matplotlib.axes.Axes.plot` method.
 
-        If marker and markersize are None, useful kwargs include:
-            cmap
-            alpha
-        See documentation for imshow() for details.
-        For controlling colors, e.g. cyan background and red marks, use:
-            cmap = mcolors.ListedColormap(['c','r'])
+        If *marker* and *markersize* are *None*, useful kwargs include:
 
-        If marker or markersize is not None, useful kwargs include:
-            marker
-            markersize
-            color
-        See documentation for plot() for details.
+        * *cmap*
+        * *alpha*
 
-        Useful values for marker include:
-            's'  square (default)
-            'o'  circle
-            '.'  point
-            ','  pixel
+        See documentation for :func:`~matplotlib.pyplot.imshow` for details.
+
+        For controlling colors, e.g. cyan background and red marks,
+        use::
+
+          cmap = mcolors.ListedColormap(['c','r'])
+
+        If *marker* or *markersize* is not *None*, useful kwargs include:
+
+        * *marker*
+        * *markersize*
+        * *color*
+
+        See documentation for :func:`~matplotlib.pyplot.plot` for details.
+
+        Useful values for *marker* include:
+
+        * 's'  square (default)
+        * 'o'  circle
+        * '.'  point
+        * ','  pixel
 
         """
         if marker is None and markersize is None:
             if hasattr(Z, 'tocoo'):
                 raise TypeError, "Image mode does not support scipy.sparse arrays"
-            Z = npy.asarray(Z)
+            Z = np.asarray(Z)
             if precision is None: mask = Z!=0.
-            else:                 mask = npy.absolute(Z)>precision
+            else:                 mask = np.absolute(Z)>precision
 
             if 'cmap' not in kwargs:
                 kwargs['cmap'] = mcolors.ListedColormap(['w', 'k'], name='binary')
@@ -5404,9 +6502,9 @@ class Axes(martist.Artist):
                 x = c.col
                 z = c.data
             else:
-                Z = npy.asarray(Z)
+                Z = np.asarray(Z)
                 if precision is None: mask = Z!=0.
-                else:                 mask = npy.absolute(Z)>precision
+                else:                 mask = np.absolute(Z)>precision
                 y,x,z = mlab.get_xyz_where(mask, mask)
             if marker is None: marker = 's'
             if markersize is None: markersize = 10
@@ -5430,26 +6528,25 @@ class Axes(martist.Artist):
 
     def matshow(self, Z, **kwargs):
         '''
-        Plot a matrix as an image.
+        Plot a matrix or array as an image.
 
         The matrix will be shown the way it would be printed,
         with the first row at the top.  Row and column numbering
         is zero-based.
 
         Argument:
-            Z   anything that can be interpreted as a 2-D array
+            *Z*   anything that can be interpreted as a 2-D array
 
-        kwargs: all are passed to imshow.  matshow sets defaults
-        for extent, origin, interpolation, and aspect; use care
-        in overriding the extent and origin kwargs, because they
-        interact.  (Also, if you want to change them, you probably
-        should be using imshow directly in your own version of
-        matshow.)
+        kwargs all are passed to :meth:`~matplotlib.axes.Axes.imshow`.
+        :meth:`matshow` sets defaults for *extent*, *origin*,
+        *interpolation*, and *aspect*; use care in overriding the
+        *extent* and *origin* kwargs, because they interact.  (Also,
+        if you want to change them, you probably should be using
+        imshow directly in your own version of matshow.)
 
-        Returns: an image.AxesImage instance
-
+        Returns: an :class:`matplotlib.image.AxesImage` instance.
         '''
-        Z = npy.asarray(Z)
+        Z = np.asarray(Z)
         nr, nc = Z.shape
         extent = [-0.5, nc-0.5, nr-0.5, -0.5]
         kw = {'extent': extent,
@@ -5476,18 +6573,18 @@ class SubplotBase:
     within a figure.
     """
 
-    def __init__(self, fig, *args):
+    def __init__(self, fig, *args, **kwargs):
         """
         fig is a figure instance
 
         args is numRows, numCols, plotNum
-            where the array of subplots in the figure has dimensions
-            numRows, numCols, and where plotNum is the number of the
-            subplot being created.  plotNum starts at 1 in the upper
-            right corner and increases to the right.
+        where the array of subplots in the figure has dimensions
+        numRows, numCols, and where plotNum is the number of the
+        subplot being created.  plotNum starts at 1 in the upper
+        right corner and increases to the right.
 
-            If numRows<=numCols<=plotNum<10, args can be the decimal
-            integer numRows*100 + numCols*10 + plotNum.
+        If numRows<=numCols<=plotNum<10, args can be the decimal
+        integer numRows*100 + numCols*10 + plotNum.
         """
 
         self.figure = fig
@@ -5513,17 +6610,21 @@ class SubplotBase:
 
         self.update_params()
 
+        # _axes_class is set in the subplot_class_factory
+        self._axes_class.__init__(self, fig, self.figbox, **kwargs)
+
     def get_geometry(self):
         'get the subplot geometry, eg 2,2,3'
         return self._rows, self._cols, self._num+1
 
+    # COVERAGE NOTE: Never used internally or from examples
     def change_geometry(self, numrows, numcols, num):
         'change subplot geometry, eg from 1,1,1 to 2,2,3'
         self._rows = numrows
         self._cols = numcols
         self._num = num-1
         self.update_params()
-        self.set_position([self.figLeft, self.figBottom,  self.figW, self.figH])
+        self.set_position(self.figbox)
 
     def update_params(self):
         'update the subplot position from fig.subplotpars'
@@ -5553,10 +6654,7 @@ class SubplotBase:
         figBottom = top - (rowNum+1)*figH - rowNum*sepH
         figLeft = left + colNum*(figW + sepW)
 
-        self.figBottom = figBottom
-        self.figLeft = figLeft
-        self.figW = figW
-        self.figH = figH
+        self.figbox = mtransforms.Bbox.from_bounds(figLeft, figBottom, figW, figH)
         self.rowNum = rowNum
         self.colNum = colNum
         self.numRows = rows
@@ -5588,6 +6686,7 @@ class SubplotBase:
     def is_last_col(self):
         return self.colNum==self.numCols-1
 
+    # COVERAGE NOTE: Never used internally or from examples
     def label_outer(self):
         """
         set the visible property on ticklabels so xticklabels are
@@ -5602,496 +6701,30 @@ class SubplotBase:
         for label in self.get_yticklabels():
             label.set_visible(firstcol)
 
-class Subplot(SubplotBase, Axes):
-    """
-    subplot class for Cartesian Axes
-
-    This is not normally instantiated by the user; instead,
-    use the Figure.add_subplot method.
-    """
-    def __str__(self):
-        return "Subplot(%g,%g)"%(self.bottom.get(),self.left.get())
-
-    def __init__(self, fig, *args, **kwargs):
-        """
-        See SubplotBase and Axes base class documentation for args and kwargs
-        """
-        SubplotBase.__init__(self, fig, *args)
-        Axes.__init__(self, fig, [self.figLeft, self.figBottom,
-                                  self.figW, self.figH], **kwargs)
-
-
-
-class PolarAxes(Axes):
-    """
-    Make a PolarAxes.  The rectangular bounding box of the axes is given by
-
-
-       PolarAxes(position=[left, bottom, width, height])
-
-    where all the arguments are fractions in [0,1] which specify the
-    fraction of the total figure window.
-
-    axisbg is the color of the axis background
-
-    Attributes:
-      thetagridlines  : a list of Line2D for the theta grids
-      rgridlines      : a list of Line2D for the radial grids
-      thetagridlabels : a list of Text for the theta grid labels
-      rgridlabels     : a list of Text for the theta grid labels
-
-    """
-
-    RESOLUTION = 100
-
-    def __init__(self, *args, **kwarg):
-        """
-        See Axes base class for args and kwargs documentation
-        """
-        Axes.__init__(self, *args, **kwarg)
-        self.set_aspect('equal', adjustable='box', anchor='C')
-        self.cla()
-    def _init_axis(self):
-        "nuthin to do"
-        self.xaxis = None
-        self.yaxis = None
-
-
-    def _set_lim_and_transforms(self):
-        """
-        set the dataLim and viewLim BBox attributes and the
-        transData and transAxes Transformation attributes
-        """
-
-        # the lim are theta, r
-
-        Bbox = mtrans.Bbox
-        Value = mtrans.Value
-        Point = mtrans.Point
-        self.dataLim = Bbox( Point( Value(5/4.*math.pi), Value(math.sqrt(2))),
-                             Point( Value(1/4.*math.pi), Value(math.sqrt(2))))
-        self.viewLim = Bbox( Point( Value(5/4.*math.pi), Value(math.sqrt(2))),
-                             Point( Value(1/4.*math.pi), Value(math.sqrt(2))))
-
-        self.transData = mtrans.NonseparableTransformation(
-            self.viewLim, self.bbox,
-            mtrans.FuncXY(mtrans.POLAR))
-        self.transAxes = mtrans.get_bbox_transform(
-            mtrans.unit_bbox(), self.bbox)
-
-
-    def contains(self,mouseevent):
-        """Test whether the mouse event occured in the axes.
-
-        Returns T/F, {}
-        """
-        if callable(self._contains): return self._contains(self,mouseevent)
-
-        x,y = self.axes.transAxes.inverse_xy_tup((mouseevent.x,mouseevent.y))
-        #print "Polar: x,y = ",x,y
-        inside = (x-0.5)**2 + (y-0.5)**2 <= 0.25
-        return inside,{}
-
-    def cla(self):
-        'Clear the current axes'
-
-        # init these w/ some arbitrary numbers - they'll be updated as
-        # data is added to the axes
-
-        self._get_lines = _process_plot_var_args(self)
-        self._get_patches_for_fill = _process_plot_var_args(self, 'fill')
-
-        self._gridOn = rcParams['polaraxes.grid']
-        self.thetagridlabels = []
-        self.thetagridlines = []
-        self.rgridlabels = []
-        self.rgridlines = []
-
-        self.lines = []
-        self.images = []
-        self.patches = []
-        self.artists = []
-        self.collections = []
-        self.texts = []     # text in axis coords
-        self.legend_ = None
-
-        self.grid(self._gridOn)
-        props = font_manager.FontProperties(size=rcParams['axes.titlesize'])
-        self.title =  mtext.Text(
-            x=0.5, y=1.05, text='',
-            fontproperties=props,
-            verticalalignment='bottom',
-            horizontalalignment='center',
-            )
-        self.title.set_transform(self.transAxes)
-
-        self._set_artist_props(self.title)
-
-
-        self.thetas = npy.linspace(0, 2*math.pi, self.RESOLUTION)
-
-        verts = zip(self.thetas, npy.ones(self.RESOLUTION))
-        self.axesPatch = mpatches.Polygon(
-            verts,
-            facecolor=self._axisbg,
-            edgecolor=rcParams['axes.edgecolor'],
-            )
-
-
-
-        self.axesPatch.set_figure(self.figure)
-        self.axesPatch.set_transform(self.transData)
-        self.axesPatch.set_linewidth(rcParams['axes.linewidth'])
-        self.axison = True
-
-        # we need to set a view and data interval from 0->rmax to make
-        # the formatter and locator work correctly
-        Value = mtrans.Value
-        Interval = mtrans.Interval
-        self.rintv = Interval(Value(0), Value(1))
-        self.rintd = Interval(Value(0), Value(1))
-
-        self.rformatter  = mticker.ScalarFormatter()
-        self.rformatter.set_view_interval(self.rintv)
-        self.rformatter.set_data_interval(self.rintd)
-
-        class RadialLocator(mticker.AutoLocator):
-            'enforce strictly positive radial ticks'
-
-            def __call__(self):
-                ticks = mticker.AutoLocator.__call__(self)
-                return [t for t in ticks if t>0]
-
-        self.rlocator = RadialLocator()
-        self.rlocator.set_view_interval(self.rintv)
-        self.rlocator.set_data_interval(self.rintd)
-
-
-        angles = npy.arange(0, 360, 45)
-        radii = npy.arange(0.2, 1.1, 0.2)
-        self.set_thetagrids(angles)
-        self.set_rgrids(radii)
-
-    def get_children(self):
-        'return a list of child artists'
-        children = []
-        children.extend(self.rgridlines)
-        children.extend(self.rgridlabels)
-        children.extend(self.thetagridlines)
-        children.extend(self.thetagridlabels)
-        children.extend(self.lines)
-        children.extend(self.patches)
-        children.extend(self.texts)
-        children.extend(self.artists)
-        children.extend(self.images)
-        if self.legend_ is not None:
-            children.append(self.legend_)
-        children.extend(self.collections)
-        children.append(self.title)
-        children.append(self.axesPatch)
-        return children
-
-
-    def set_rmax(self, rmax):
-        self.rintv.set_bounds(0, rmax)
-        self.regrid(rmax)
-
-    def grid(self, b):
-        'Set the axes grids on or off; b is a boolean'
-        self._gridOn = b
-
-    def regrid(self, rmax):
-        rmax = float(rmax)
-        self.axesPatch.xy = zip(self.thetas, rmax*npy.ones(self.RESOLUTION))
-
-        val = rmax*math.sqrt(2)
-        self.viewLim.intervaly().set_bounds(val, val)
-
-        ticks = self.rlocator()
-        self.set_rgrids(ticks)
-        self.rformatter.set_locs(ticks)
-
-        for t in self.thetagridlabels:
-            t.set_y(1.05*rmax)
-
-        r = npy.linspace(0, rmax, self.RESOLUTION)
-        for l in self.thetagridlines:
-            l.set_ydata(r)
-
-    def autoscale_view(self, scalex=True, scaley=True):
-        'set the view limits to include all the data in the axes'
-        self.rintd.set_bounds(0, self.get_rmax())
-        rmin, rmax = self.rlocator.autoscale()
-        self.rintv.set_bounds(rmin, rmax)
-        self.regrid(rmax)
-
-    def set_rgrids(self, radii, labels=None, angle=22.5, rpad=0.05, **kwargs):
-        """
-        set the radial locations and labels of the r grids
-
-        The labels will appear at radial distances radii at angle
-
-        labels, if not None, is a len(radii) list of strings of the
-        labels to use at each angle.
-
-        if labels is None, the self.rformatter will be used
-
-        rpad is a fraction of the max of radii which will pad each of
-        the radial labels in the radial direction.
-
-        Return value is a list of lines, labels where the lines are
-        lines.Line2D instances and the labels are text.Text
-        instances
-
-        kwargs control the rgrid Text label properties:
-        %(Text)s
-
-        ACCEPTS: sequence of floats
-        """
-
-
-        radii = npy.asarray(radii)
-        rmin = radii.min()
-        if rmin<=0:
-            raise ValueError('radial grids must be strictly positive')
-
-        rpad = rpad * max(radii)
-        cbook.popall(self.rgridlines)
-
-        theta = npy.linspace(0., 2*math.pi, self.RESOLUTION)
-        ls = rcParams['grid.linestyle']
-        color = rcParams['grid.color']
-        lw = rcParams['grid.linewidth']
-
-        rmax = self.get_rmax()
-        for r in radii:
-            r = npy.ones(self.RESOLUTION)*r
-            line = mlines.Line2D(theta, r, linestyle=ls, color=color, linewidth=lw,
-                          figure=self.figure)
-            line.set_transform(self.transData)
-            self.rgridlines.append(line)
-
-        cbook.popall(self.rgridlabels)
-
-
-        color = rcParams['xtick.color']
-
-
-        props = font_manager.FontProperties(size=rcParams['xtick.labelsize'])
-        if labels is None:
-            labels = [self.rformatter(r,0) for r in radii]
-        for r,l in zip(radii, labels):
-            t = mtext.Text(angle/180.*math.pi, r+rpad, l,
-                     fontproperties=props, color=color,
-                     horizontalalignment='center', verticalalignment='center')
-            t.set_transform(self.transData)
-            t.update(kwargs)
-            self._set_artist_props(t)
-            t.set_clip_on(False)
-            self.rgridlabels.append(t)
-
-        return self.rgridlines, self.rgridlabels
-    set_rgrids.__doc__ = cbook.dedent(set_rgrids.__doc__) % martist.kwdocd
-
-    def set_thetagrids(self, angles, labels=None, fmt='%d', frac = 1.1,
-                       **kwargs):
-        """
-        set the angles at which to place the theta grids (these
-        gridlines are equal along the theta dimension).  angles is in
-        degrees
-
-        labels, if not None, is a len(angles) list of strings of the
-        labels to use at each angle.
-
-        if labels is None, the labels with be fmt%%angle
-
-        frac is the fraction of the polar axes radius at which to
-        place the label (1 is the edge).Eg 1.05 isd outside the axes
-        and 0.95 is inside the axes
-
-        Return value is a list of lines, labels where the lines are
-        lines.Line2D instances and the labels are Text
-        instances:
-
-        kwargs are optional text properties for the labels
-        %(Text)s
-        ACCEPTS: sequence of floats
-        """
-        cbook.popall(self.thetagridlines)
-        ox, oy = 0,0
-        ls = rcParams['grid.linestyle']
-        color = rcParams['grid.color']
-        lw = rcParams['grid.linewidth']
-
-        rmax = self.get_rmax()
-        r = npy.linspace(0., rmax, self.RESOLUTION)
-        for a in angles:
-            theta = npy.ones(self.RESOLUTION)*a/180.*math.pi
-            line = mlines.Line2D(
-                theta, r, linestyle=ls, color=color, linewidth=lw,
-                figure=self.figure)
-            line.set_transform(self.transData)
-            self.thetagridlines.append(line)
-
-        cbook.popall(self.thetagridlabels)
-
-        color = rcParams['xtick.color']
-
-        props = font_manager.FontProperties(size=rcParams['xtick.labelsize'])
-        r = frac*rmax
-        if labels is None:
-            labels = [fmt%a for a in angles]
-        for a,l in zip(angles, labels):
-            t = mtext.Text(a/180.*math.pi, r, l, fontproperties=props, color=color,
-                     horizontalalignment='center', verticalalignment='center')
-            t.set_transform(self.transData)
-            t.update(kwargs)
-            self._set_artist_props(t)
-            t.set_clip_on(False)
-            self.thetagridlabels.append(t)
-        return self.thetagridlines, self.thetagridlabels
-    set_thetagrids.__doc__ = cbook.dedent(set_thetagrids.__doc__) % martist.kwdocd
-
-    def get_rmax(self):
-        'get the maximum radius in the view limits dimension'
-        vmin, vmax = self.dataLim.intervaly().get_bounds()
-        return max(vmin, vmax)
-
-    def draw(self, renderer):
-        if not self.get_visible(): return
-        renderer.open_group('polar_axes')
-        self.apply_aspect(1)
-        self.transData.freeze()  # eval the lazy objects
-        self.transAxes.freeze()  # eval the lazy objects
-
-        verts = self.axesPatch.get_verts()
-        tverts = self.transData.seq_xy_tups(verts)
-
-        #for i,v,t in zip(range(len(verts)), verts, tverts):
-        #    print i,v,t
-
-
-
-        l,b,w,h = self.figure.bbox.get_bounds()
-        clippath = agg.path_storage()
-        for i, xy in enumerate(tverts):
-            x,y = xy
-            y = h-y
-            if i==0: clippath.move_to(x, y)
-            else:    clippath.line_to(x, y)
-        clippath.close_polygon()
-
-        #self._update_axes()
-        if self.axison:
-            if self._frameon: self.axesPatch.draw(renderer)
-
-        if self._gridOn:
-            for l in self.rgridlines:
-                l.set_clip_path(clippath)
-                l.draw(renderer)
-
-            for l in self.thetagridlines:
-                l.set_clip_path(clippath)
-                l.draw(renderer)
-
-        for a in self.lines:# + self.patches:
-            a.set_clip_path(clippath)
-
-        artists = []
-        artists.extend(self.lines)
-        artists.extend(self.texts)
-        artists.extend(self.collections)
-        artists.extend(self.patches)
-        artists.extend(self.artists)
-
-        dsu = [ (a.zorder, a) for a in artists]
-        dsu.sort()
-
-        for zorder, a in dsu:
-            a.draw(renderer)
-
-
-        for t in self.thetagridlabels+self.rgridlabels:
-            t.draw(renderer)
-
-        if self.legend_ is not None:
-            self.legend_.draw(renderer)
-
-        self.title.draw(renderer)
-
-
-
-        self.transData.thaw()  # release the lazy objects
-        self.transAxes.thaw()  # release the lazy objects
-        renderer.close_group('polar_axes')
-
-
-    def format_coord(self, theta, r):
-        'return a format string formatting the coordinate'
-        theta /= math.pi
-        return 'theta=%1.2fpi, r=%1.3f'%(theta, r)
-
-
-    def has_data(self):
-        'return true if any artists have been added to axes'
-        return len(self.lines)+len(self.collections)
-
-    def set_xlabel(self, xlabel, fontdict=None, **kwargs):
-        'xlabel not implemented'
-        raise NotImplementedError('xlabel not defined for polar axes (yet)')
-
-    def set_ylabel(self, ylabel, fontdict=None, **kwargs):
-        'ylabel not implemented'
-        raise NotImplementedError('ylabel not defined for polar axes (yet)')
-
-    def set_xlim(self, xmin=None, xmax=None, emit=True, **kwargs):
-        'xlim not implemented'
-        raise NotImplementedError('xlim not meaningful for polar axes')
-
-    def set_ylim(self, ymin=None, ymax=None, emit=True, **kwargs):
-        'ylim not implemented'
-        raise NotImplementedError('ylim not meaningful for polar axes')
-
-    def get_xscale(self):
-        'return the xaxis scale string'
-        return 'polar'
-
-    def get_yscale(self):
-        'return the yaxis scale string'
-        return 'polar'
-
-    def toggle_log_lineary(self):
-        'toggle between log and linear axes ignored for polar'
-        pass
-
-
-    def table(self, *args, **kwargs):
-        """
-        TABLE(*args, **kwargs)
-        Not implemented for polar axes
-        """
-        raise NotImplementedError('table not implemented for polar axes')
-
-
-
-class PolarSubplot(SubplotBase, PolarAxes):
-    """
-    subplot class for Polar Axes
-
-    This is not normally instantiated by the user; instead,
-    use the Figure.add_subplot(..., polar=True) method.
-    """
-    def __str__(self):
-        return "PolarSubplot(%gx%g)"%(self.figW,self.figH)
-    def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, fig, *args)
-        PolarAxes.__init__(
-            self, fig,
-            [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
-
-
+_subplot_classes = {}
+def subplot_class_factory(axes_class=None):
+    # This makes a new class that inherits from SubclassBase and the
+    # given axes_class (which is assumed to be a subclass of Axes).
+    # This is perhaps a little bit roundabout to make a new class on
+    # the fly like this, but it means that a new Subplot class does
+    # not have to be created for every type of Axes.
+    if axes_class is None:
+        axes_class = Axes
+
+    new_class = _subplot_classes.get(axes_class)
+    if new_class is None:
+        new_class = new.classobj("%sSubplot" % (axes_class.__name__),
+                                 (SubplotBase, axes_class),
+                                 {'_axes_class': axes_class})
+        _subplot_classes[axes_class] = new_class
+
+    return new_class
+
+# This is provided for backward compatibility
+Subplot = subplot_class_factory()
 
 martist.kwdocd['Axes'] = martist.kwdocd['Subplot'] = martist.kwdoc(Axes)
+
 """
 # this is some discarded code I was using to find the minimum positive
 # data point for some log scaling fixes.  I realized there was a
@@ -6117,6 +6750,5 @@ martist.kwdocd['Axes'] = martist.kwdocd['Subplot'] = martist.kwdoc(Axes)
                     maxx = max(posx)
                     # warning, probably breaks inverted axis
                     self.set_xlim((0.1*minx, maxx))
+
 """
-
-

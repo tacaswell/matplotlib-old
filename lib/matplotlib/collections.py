@@ -1,14 +1,15 @@
 """
 Classes for the efficient drawing of large collections of objects that
-share most properties, eg a large number of line segments or polygons
+share most properties, e.g. a large number of line segments or
+polygons.
 
 The classes are not meant to be as flexible as their single element
-counterparts (eg you may not be able to select all line styles) but
-they are meant to be fast for common use cases (eg a bunch of solid
+counterparts (e.g. you may not be able to select all line styles) but
+they are meant to be fast for common use cases (e.g. a bunch of solid
 line segemnts)
 """
 import math, warnings
-import numpy as npy
+import numpy as np
 import matplotlib as mpl
 import matplotlib.cbook as cbook
 import matplotlib.colors as _colors # avoid conflict with kwarg
@@ -16,26 +17,90 @@ import matplotlib.cm as cm
 import matplotlib.transforms as transforms
 import matplotlib.artist as artist
 import matplotlib.backend_bases as backend_bases
-import matplotlib.nxutils as nxutils
+import matplotlib.path as mpath
 
-
-class Collection(artist.Artist):
+class Collection(artist.Artist, cm.ScalarMappable):
     """
+    Base class for Collections.  Must be subclassed to be usable.
+
     All properties in a collection must be sequences or scalars;
     if scalars, they will be converted to sequences.  The
-    property of the ith element of the collection is the
+    property of the ith element of the collection is::
 
-      prop[i % len(props)].
+      prop[i % len(props)]
 
+    Keyword arguments and default values:
+
+        * *edgecolors*: None
+        * *facecolors*: None
+        * *linewidths*: None
+        * *antialiaseds*: None
+        * *offsets*: None
+        * *transOffset*: transforms.IdentityTransform()
+        * *norm*: None (optional for
+          :class:`matplotlib.cm.ScalarMappable`)
+        * *cmap*: None (optional for
+          :class:`matplotlib.cm.ScalarMappable`)
+
+    *offsets* and *transOffset* are used to translate the patch after
+    rendering (default no offsets).
+
+    If any of *edgecolors*, *facecolors*, *linewidths*, *antialiaseds*
+    are None, they default to their :data:`matplotlib.rcParams` patch
+    setting, in sequence form.
+
+    The use of :class:`~matplotlib.cm.ScalarMappable` is optional.  If
+    the :class:`~matplotlib.cm.ScalarMappable` matrix _A is not None
+    (ie a call to set_array has been made), at draw time a call to
+    scalar mappable will be made to set the face colors.
     """
+    _offsets = np.array([], np.float_)
+    _transOffset = transforms.IdentityTransform()
+    _transforms = []
 
-    def __init__(self):
+    zorder = 1
+    def __init__(self,
+                 edgecolors=None,
+                 facecolors=None,
+                 linewidths=None,
+                 linestyles='solid',
+                 antialiaseds = None,
+                 offsets = None,
+                 transOffset = None,
+                 norm = None,  # optional for ScalarMappable
+                 cmap = None,  # ditto
+                 pickradius = 5.0,
+                 **kwargs
+                 ):
+        """
+        Create a Collection
+
+        %(Collection)s
+        """
         artist.Artist.__init__(self)
+        cm.ScalarMappable.__init__(self, norm, cmap)
 
+        self.set_edgecolor(edgecolors)
+        self.set_facecolor(facecolors)
+        self.set_linewidth(linewidths)
+        self.set_linestyle(linestyles)
+        self.set_antialiased(antialiaseds)
 
-    def get_verts(self):
-        'return seq of (x,y) in collection'
-        raise NotImplementedError('Derived must override')
+        self._uniform_offsets = None
+        self._offsets = np.array([], np.float_)
+        if offsets is not None:
+            offsets = np.asarray(offsets, np.float_)
+            if len(offsets.shape) == 1:
+                offsets = offsets[np.newaxis,:]  # Make it Nx2.
+            if transOffset is not None:
+                Affine2D = transforms.Affine2D
+                self._offsets = offsets
+                self._transOffset = transOffset
+            else:
+                self._uniform_offsets = offsets
+
+        self._pickradius = pickradius
+        self.update(kwargs)
 
     def _get_value(self, val):
         try: return (float(val), )
@@ -47,182 +112,179 @@ class Collection(artist.Artist):
 
         raise TypeError('val must be a float or nonzero sequence of floats')
 
+    def _get_bool(self, val):
+        try: return (bool(val), )
+        except TypeError:
+            if cbook.iterable(val) and len(val):
+                try: bool(val[0])
+                except TypeError: pass # raise below
+                else: return val
 
-# these are not available for the object inspector until after the
-# class is built so we define an initial set here for the init
-# function and they will be overridden after object defn
-artist.kwdocd['PatchCollection'] = """\
-    Valid PatchCollection kwargs are:
+        raise TypeError('val must be a bool or nonzero sequence of them')
 
-      edgecolors=None,
-      facecolors=None,
-      linewidths=None,
-      antialiaseds = None,
-      offsets = None,
-      transOffset = transforms.identity_transform(),
-      norm = None,  # optional for cm.ScalarMappable
-      cmap = None,  # ditto
 
-    offsets and transOffset are used to translate the patch after
-    rendering (default no offsets)
+    def get_paths(self):
+        raise NotImplementedError
 
-    If any of edgecolors, facecolors, linewidths, antialiaseds are
-    None, they default to their patch.* rc params setting, in sequence
-    form.
-"""
+    def get_transforms(self):
+        return self._transforms
 
-class PatchCollection(Collection, cm.ScalarMappable):
-    """
-    Base class for filled regions such as PolyCollection etc.
-    It must be subclassed to be usable.
+    def get_datalim(self, transData):
+        transform = self.get_transform()
+        transOffset = self._transOffset
+        offsets = self._offsets
+        paths = self.get_paths()
+        if not transform.is_affine:
+            paths = [transform.transform_path_non_affine(p) for p in paths]
+            transform = transform.get_affine()
+        if not transOffset.is_affine:
+            offsets = transOffset.transform_non_affine(offsets)
+            transOffset = transOffset.get_affine()
+        offsets = np.asarray(offsets, np.float_)
 
-    kwargs are:
+        result = mpath.get_path_collection_extents(
+            transform.frozen(), paths, self.get_transforms(),
+            offsets, transOffset.frozen())
+        result = result.inverse_transformed(transData)
+        return result
 
-          edgecolors=None,
-          facecolors=None,
-          linewidths=None,
-          antialiaseds = None,
-          offsets = None,
-          transOffset = transforms.identity_transform(),
-          norm = None,  # optional for cm.ScalarMappable
-          cmap = None,  # ditto
+    def draw(self, renderer):
+        if not self.get_visible(): return
+        renderer.open_group(self.__class__.__name__)
+        transform = self.get_transform()
+        transOffset = self._transOffset
+        offsets = self._offsets
+        paths = self.get_paths()
 
-    offsets and transOffset are used to translate the patch after
-    rendering (default no offsets)
+        if self.have_units():
+            paths = []
+            for path in self.get_paths():
+                vertices = path.vertices
+                xs, ys = vertices[:, 0], vertices[:, 1]
+                xs = self.convert_xunits(xs)
+                ys = self.convert_yunits(ys)
+                paths.append(mpath.Path(zip(xs, ys), path.codes))
+            if len(self._offsets):
+                xs = self.convert_xunits(self._offsets[:0])
+                ys = self.convert_yunits(self._offsets[:1])
+                offsets = zip(xs, ys)
 
-    If any of edgecolors, facecolors, linewidths, antialiaseds are
-    None, they default to their patch.* rc params setting, in sequence
-    form.
+        offsets = np.asarray(offsets, np.float_)
 
-    The use of ScalarMappable is optional.  If the ScalarMappable
-    matrix _A is not None (ie a call to set_array has been made), at
-    draw time a call to scalar mappable will be made to set the face
-    colors.
-    """
-    zorder = 1
-    def __init__(self,
-                 edgecolors=None,
-                 facecolors=None,
-                 linewidths=None,
-                 antialiaseds = None,
-                 offsets = None,
-                 transOffset = None,
-                 norm = None,  # optional for ScalarMappable
-                 cmap = None,  # ditto
-                 ):
-        """
-        Create a PatchCollection
+        self.update_scalarmappable()
 
-        %(PatchCollection)s
-        """
-        Collection.__init__(self)
-        cm.ScalarMappable.__init__(self, norm, cmap)
+        clippath, clippath_trans = self.get_transformed_clip_path_and_affine()
+        if clippath_trans is not None:
+            clippath_trans = clippath_trans.frozen()
 
-        if facecolors is None: facecolors = mpl.rcParams['patch.facecolor']
-        if edgecolors is None: edgecolors = mpl.rcParams['patch.edgecolor']
-        if linewidths is None: linewidths = (mpl.rcParams['patch.linewidth'],)
-        if antialiaseds is None: antialiaseds = (mpl.rcParams['patch.antialiased'],)
+        if not transform.is_affine:
+            paths = [transform.transform_path_non_affine(path) for path in paths]
+            transform = transform.get_affine()
+        if not transOffset.is_affine:
+            offsets = transOffset.transform_non_affine(offsets)
+            transOffset = transOffset.get_affine()
 
-        self._facecolors  = _colors.colorConverter.to_rgba_list(facecolors)
-        if edgecolors == 'None':
-            self._edgecolors = self._facecolors
-            linewidths = (0,)
-        else:
-            self._edgecolors = _colors.colorConverter.to_rgba_list(edgecolors)
-        self._linewidths  = self._get_value(linewidths)
-        self._antialiaseds = self._get_value(antialiaseds)
-        #self._offsets = offsets
-        self._offsets = offsets
-        self._transOffset = transOffset
-        self._verts = []
-
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
+        renderer.draw_path_collection(
+            transform.frozen(), self.clipbox, clippath, clippath_trans,
+            paths, self.get_transforms(),
+            offsets, transOffset,
+            self._facecolors, self._edgecolors, self._linewidths,
+            self._linestyles, self._antialiaseds)
+        renderer.close_group(self.__class__.__name__)
 
     def contains(self, mouseevent):
         """
         Test whether the mouse event occurred in the collection.
 
-        Returns T/F, dict(ind=itemlist), where every item in itemlist contains the event.
+        Returns True | False, ``dict(ind=itemlist)``, where every
+        item in itemlist contains the event.
         """
         if callable(self._contains): return self._contains(self,mouseevent)
-        # TODO: Consider doing the test in data coordinates
-        # Patch transforms the mouse into data coordinates and does the
-        # test for membership there.  This is more efficient though it
-        # may not match the visual appearance of the polygon on the
-        # screen.  Regardless, patch and patch collection should use
-        # the same algorithm.  Here's the code in patch:
-        #
-        #    x, y = self.get_transform().inverse_xy_tup((mouseevent.x, mouseevent.y))
-        #    xyverts = self.get_verts()
-        #    inside = nxutils.pnpoly(x, y, xyverts)
-        #
-        ind = []
-        x, y = mouseevent.x, mouseevent.y
-        for i, thispoly in enumerate(self.get_transformed_patches()):
-            inside = nxutils.pnpoly(x, y, thispoly)
-            if inside: ind.append(i)
+
+        transform = self.get_transform()
+        paths = self.get_paths()
+        if not transform.is_affine:
+            paths = [transform.transform_path_non_affine(path) for path in paths]
+            transform = transform.get_affine()
+
+        ind = mpath.point_in_path_collection(
+            mouseevent.x, mouseevent.y, self._pickradius,
+            transform.frozen(), paths, self.get_transforms(),
+            np.asarray(self._offsets, np.float_),
+            self._transOffset.frozen(), len(self._facecolors))
         return len(ind)>0,dict(ind=ind)
 
+    def set_pickradius(self,pickradius): self.pickradius = 5
+    def get_pickradius(self): return self.pickradius
 
-    def get_transformed_patches(self):
+    def set_linewidths(self, lw):
         """
-        get a sequence of the polygons in the collection in display (transformed) space
-
-        The ith element in the returned sequence is a list of x,y
-        vertices defining the ith polygon
-        """
-
-        verts = self._verts
-        offsets = self._offsets
-        usingOffsets = offsets is not None
-        transform = self.get_transform()
-        transOffset = self.get_transoffset()
-        Noffsets = 0
-        Nverts = len(verts)
-        if usingOffsets:
-            Noffsets = len(offsets)
-
-        N = max(Noffsets, Nverts)
-
-        data = []
-        #print 'verts N=%d, Nverts=%d'%(N, Nverts), verts
-        #print 'offsets; Noffsets=%d'%Noffsets
-        for i in xrange(N):
-            #print 'i%%Nverts=%d'%(i%Nverts)
-            polyverts = verts[i % Nverts]
-            if npy.any(npy.isnan(polyverts)):
-                continue
-            #print 'thisvert', i, polyverts
-            tverts = transform.seq_xy_tups(polyverts)
-            if usingOffsets:
-                #print 'using offsets'
-                xo,yo = transOffset.xy_tup(offsets[i % Noffsets])
-                tverts = [(x+xo,y+yo) for x,y in tverts]
-
-            data.append(tverts)
-        return data
-
-    def get_transoffset(self):
-        if self._transOffset is None:
-            self._transOffset = transforms.identity_transform()
-        return self._transOffset
-
-
-    def set_linewidth(self, lw):
-        """
-        Set the linewidth(s) for the collection.  lw can be a scalar or a
-        sequence; if it is a sequence the patches will cycle through the
-        sequence
+        Set the linewidth(s) for the collection.  *lw* can be a scalar
+        or a sequence; if it is a sequence the patches will cycle
+        through the sequence
 
         ACCEPTS: float or sequence of floats
         """
+        if lw is None: lw = mpl.rcParams['patch.linewidth']
         self._linewidths = self._get_value(lw)
-    set_linewidths = set_lw = set_linewidth
+    set_lw = set_linewidth = set_linewidths
+
+    def set_linestyles(self, ls):
+        """
+        Set the linestyles(s) for the collection.
+        ACCEPTS: ['solid' | 'dashed', 'dashdot', 'dotted' | (offset, on-off-dash-seq) ]
+        """
+        try:
+            dashd = backend_bases.GraphicsContextBase.dashd
+            if cbook.is_string_like(ls):
+                if dashd.has_key(ls):
+                    dashes = [dashd[ls]]
+                elif cbook.ls_mapper.has_key(ls):
+                    dashes = [dashd[cbook.ls_mapper[ls]]]
+                else:
+                    raise ValueError()
+            elif cbook.iterable(ls):
+                try:
+                    dashes = []
+                    for x in ls:
+                        if cbook.is_string_like(x):
+                            if dashd.has_key(x):
+                                dashes.append(dashd[x])
+                            elif cbook.ls_mapper.has_key(x):
+                                dashes.append(dashd[cbook.ls_mapper[x]])
+                            else:
+                                raise ValueError()
+                        elif cbook.iterator(x) and len(x) == 2:
+                            dashes.append(x)
+                        else:
+                            raise ValueError()
+                except ValueError:
+                    if len(ls)==2:
+                        dashes = ls
+                    else:
+                        raise ValueError()
+            else:
+                raise ValueError()
+        except ValueError:
+            raise ValueError('Do not know how to convert %s to dashes'%ls)
+        self._linestyles = dashes
+    set_dashes = set_linestyle = set_linestyles
+
+    def set_antialiased(self, aa):
+        """
+        Set the antialiasing state for rendering.
+
+        ACCEPTS: Boolean or sequence of booleans
+        """
+        if aa is None:
+            aa = mpl.rcParams['patch.antialiased']
+        self._antialiaseds = self._get_bool(aa)
+    set_antialiaseds = set_antialiased
 
     def set_color(self, c):
         """
         Set both the edgecolor and the facecolor.
-        See set_facecolor and set_edgecolor.
+        See :meth:`set_facecolor` and :meth:`set_edgecolor`.
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
@@ -231,37 +293,43 @@ class PatchCollection(Collection, cm.ScalarMappable):
 
     def set_facecolor(self, c):
         """
-        Set the facecolor(s) of the collection.  c can be a matplotlib
-        color arg (all patches have same color), or a a sequence or
-        rgba tuples; if it is a sequence the patches will cycle
-        through the sequence
+        Set the facecolor(s) of the collection.  *c* can be a
+        matplotlib color arg (all patches have same color), or a
+        sequence or rgba tuples; if it is a sequence the patches will
+        cycle through the sequence
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        self._facecolors = _colors.colorConverter.to_rgba_list(c, self._alpha)
+        if c is None: c = mpl.rcParams['patch.facecolor']
+        self._facecolors = _colors.colorConverter.to_rgba_array(c, self._alpha)
 
-    def set_facecolors(self, c):
-        self.set_facecolor(c)
+    set_facecolors = set_facecolor
+
+    def get_facecolor(self):
+        return self._facecolors
+    get_facecolors = get_facecolor
+
+    def get_edgecolor(self):
+        return self._edgecolors
+    get_edgecolors = get_edgecolor
 
     def set_edgecolor(self, c):
         """
-        Set the edgecolor(s) of the collection. c can be a matplotlib color
-        arg (all patches have same color), or a a sequence or rgba tuples; if
-        it is a sequence the patches will cycle through the sequence
+        Set the edgecolor(s) of the collection. *c* can be a
+        matplotlib color arg (all patches have same color), or a
+        sequence or rgba tuples; if it is a sequence the patches will
+        cycle through the sequence
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        if c == 'None':
-            self._linewidths = (0.0,)
-        else:
-            self._edgecolors = _colors.colorConverter.to_rgba_list(c)
+        if c is None: c = mpl.rcParams['patch.edgecolor']
+        self._edgecolors = _colors.colorConverter.to_rgba_array(c, self._alpha)
 
-    def set_edgecolors(self, c):
-        self.set_edgecolor(c)
+    set_edgecolors = set_edgecolor
 
     def set_alpha(self, alpha):
         """
-        Set the alpha tranpancies of the collection.  Alpha must be
+        Set the alpha tranparencies of the collection.  *alpha* must be
         a float.
 
         ACCEPTS: float
@@ -270,474 +338,434 @@ class PatchCollection(Collection, cm.ScalarMappable):
         except TypeError: raise TypeError('alpha must be a float')
         else:
             artist.Artist.set_alpha(self, alpha)
-            self._facecolors = [(r,g,b,alpha) for r,g,b,a in self._facecolors]
-            if cbook.is_string_like(self._edgecolors) and self._edgecolors != 'None':
-                self._edgecolors = [(r,g,b,alpha) for r,g,b,a in self._edgecolors]
+            try:
+                self._facecolors[:, 3] = alpha
+            except (AttributeError, TypeError, IndexError):
+                pass
+            try:
+                self._edgecolors[:, 3] = alpha
+            except (AttributeError, TypeError, IndexError):
+                pass
+
+    def get_linewidths(self):
+        return self._linewidths
+    get_linewidth = get_linewidths
+
+    def get_linestyles(self):
+        return self._linestyles
+    get_dashes = get_linestyle = get_linestyles
 
     def update_scalarmappable(self):
         """
-        If the scalar mappable array is not none, update facecolors
+        If the scalar mappable array is not none, update colors
         from scalar data
         """
-        #print 'update_scalarmappable: self._A', self._A
         if self._A is None: return
-        if len(self._A.shape)>1:
-            raise ValueError('PatchCollections can only map rank 1 arrays')
-        self._facecolors = self.to_rgba(self._A, self._alpha)
-        #print self._facecolors
+        if self._A.ndim > 1:
+            raise ValueError('Collections can only map rank 1 arrays')
+        if len(self._facecolors):
+            self._facecolors = self.to_rgba(self._A, self._alpha)
+        else:
+            self._edgecolors = self.to_rgba(self._A, self._alpha)
 
-class QuadMesh(PatchCollection):
+
+# these are not available for the object inspector until after the
+# class is built so we define an initial set here for the init
+# function and they will be overridden after object defn
+artist.kwdocd['Collection'] = """\
+    Valid Collection keyword arguments:
+
+        * *edgecolors*: None
+        * *facecolors*: None
+        * *linewidths*: None
+        * *antialiaseds*: None
+        * *offsets*: None
+        * *transOffset*: transforms.IdentityTransform()
+        * *norm*: None (optional for
+          :class:`matplotlib.cm.ScalarMappable`)
+        * *cmap*: None (optional for
+          :class:`matplotlib.cm.ScalarMappable`)
+
+    *offsets* and *transOffset* are used to translate the patch after
+    rendering (default no offsets)
+
+    If any of *edgecolors*, *facecolors*, *linewidths*, *antialiaseds*
+    are None, they default to their :data:`matplotlib.rcParams` patch
+    setting, in sequence form.
+"""
+
+class QuadMesh(Collection):
     """
     Class for the efficient drawing of a quadrilateral mesh.
-    A quadrilateral mesh consists of a grid of vertices. The dimensions
-    of this array are (meshWidth+1, meshHeight+1). Each vertex in
-    the mesh has a different set of "mesh coordinates" representing
-    its position in the topology of the mesh. For any values (m, n)
-    such that 0 <= m <= meshWidth and 0 <= n <= meshHeight, the
-    vertices at mesh coordinates (m, n), (m, n+1), (m+1, n+1), and
-    (m+1, n) form one of the quadrilaterals in the mesh. There are
-    thus (meshWidth * meshHeight) quadrilaterals in the mesh.
-    The mesh need not be regular and the polygons need not be convex.
-    A quadrilateral mesh is represented by a
-    (2 x ((meshWidth + 1) * (meshHeight + 1))) numpy array
-    'coordinates' where each row is the X and Y coordinates of one
-    of the vertices.
-    To define the function that maps from a data point to
-    its corresponding color, use the set_cmap() function.
-    Each of these arrays is indexed in row-major order by the
-    mesh coordinates of the vertex (or the mesh coordinates of
-    the lower left vertex, in the case of the colors). For example,
-    the first entry in coordinates is the coordinates of the vertex
-    at mesh coordinates (0, 0), then the one at (0, 1), then at
-    (0, 2) .. (0, meshWidth), (1, 0), (1, 1), and so on.
+
+    A quadrilateral mesh consists of a grid of vertices. The
+    dimensions of this array are (*meshWidth* + 1, *meshHeight* +
+    1). Each vertex in the mesh has a different set of "mesh
+    coordinates" representing its position in the topology of the
+    mesh. For any values (*m*, *n*) such that 0 <= *m* <= *meshWidth*
+    and 0 <= *n* <= *meshHeight*, the vertices at mesh coordinates
+    (*m*, *n*), (*m*, *n* + 1), (*m* + 1, *n* + 1), and (*m* + 1, *n*)
+    form one of the quadrilaterals in the mesh. There are thus
+    (*meshWidth* * *meshHeight*) quadrilaterals in the mesh.  The mesh
+    need not be regular and the polygons need not be convex.
+
+    A quadrilateral mesh is represented by a (2 x ((*meshWidth* + 1) *
+    (*meshHeight* + 1))) numpy array *coordinates*, where each row is
+    the *x* and *y* coordinates of one of the vertices.  To define the
+    function that maps from a data point to its corresponding color,
+    use the :meth:`set_cmap` method.  Each of these arrays is indexed in
+    row-major order by the mesh coordinates of the vertex (or the mesh
+    coordinates of the lower left vertex, in the case of the
+    colors).
+
+    For example, the first entry in *coordinates* is the
+    coordinates of the vertex at mesh coordinates (0, 0), then the one
+    at (0, 1), then at (0, 2) .. (0, meshWidth), (1, 0), (1, 1), and
+    so on.
     """
-    def __init__(self, meshWidth, meshHeight, coordinates, showedges):
-        PatchCollection.__init__(self)
+    def __init__(self, meshWidth, meshHeight, coordinates, showedges, antialiased=True):
+        Collection.__init__(self)
         self._meshWidth = meshWidth
         self._meshHeight = meshHeight
         self._coordinates = coordinates
         self._showedges = showedges
+        self._antialiased = antialiased
 
-    def get_verts(self, dataTrans=None):
-        return self._coordinates;
+        self._paths = None
+
+        self._bbox = transforms.Bbox.unit()
+        self._bbox.update_from_data_xy(coordinates.reshape(
+                ((meshWidth + 1) * (meshHeight + 1), 2)))
+
+        # By converting to floats now, we can avoid that on every draw.
+        self._coordinates = self._coordinates.reshape((meshHeight + 1, meshWidth + 1, 2))
+        self._coordinates = np.array(self._coordinates, np.float_)
+
+    def get_paths(self, dataTrans=None):
+        if self._paths is None:
+            self._paths = self.convert_mesh_to_paths(
+                self._meshWidth, self._meshHeight, self._coordinates)
+        return self._paths
+
+    #@staticmethod
+    def convert_mesh_to_paths(meshWidth, meshHeight, coordinates):
+        """
+        Converts a given mesh into a sequence of
+        :class:`matplotlib.path.Path` objects for easier rendering by
+        backends that do not directly support quadmeshes.
+
+        This function is primarily of use to backend implementers.
+        """
+        Path = mpath.Path
+
+        c = coordinates
+        # We could let the Path constructor generate the codes for us,
+        # but this is faster, since we know they'll always be the same
+        codes = np.array(
+            [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY],
+            Path.code_type)
+
+        points = np.concatenate((
+                    c[0:-1, 0:-1],
+                    c[0:-1, 1:  ],
+                    c[1:  , 1:  ],
+                    c[1:  , 0:-1],
+                    c[0:-1, 0:-1]
+                    ), axis=2)
+        points = points.reshape((meshWidth * meshHeight, 5, 2))
+        return [Path(x, codes) for x in points]
+    convert_mesh_to_paths = staticmethod(convert_mesh_to_paths)
+
+    def get_datalim(self, transData):
+        return self._bbox
 
     def draw(self, renderer):
         if not self.get_visible(): return
+        renderer.open_group(self.__class__.__name__)
         transform = self.get_transform()
-        transoffset = self.get_transoffset()
-        transform.freeze()
-        transoffset.freeze()
-        #print 'QuadMesh draw'
+        transOffset = self._transOffset
+        offsets = self._offsets
+
+        if self.have_units():
+            if len(self._offsets):
+                xs = self.convert_xunits(self._offsets[:0])
+                ys = self.convert_yunits(self._offsets[:1])
+                offsets = zip(xs, ys)
+
+        offsets = np.asarray(offsets, np.float_)
+
         if self.check_update('array'):
             self.update_scalarmappable()
 
-        renderer.draw_quad_mesh( self._meshWidth, self._meshHeight,
-            self._facecolors, self._coordinates[:,0],
-            self._coordinates[:, 1], self.clipbox, transform,
-            self._offsets, transoffset, self._showedges)
-        transform.thaw()
-        transoffset.thaw()
+        clippath, clippath_trans = self.get_transformed_clip_path_and_affine()
+        if clippath_trans is not None:
+            clippath_trans = clippath_trans.frozen()
 
-class PolyCollection(PatchCollection):
-    def __init__(self, verts, **kwargs):
-        """
-        verts is a sequence of ( verts0, verts1, ...) where verts_i is
-        a sequence of xy tuples of vertices, or an equivalent
-        numpy array of shape (nv,2).
+        assert transform.is_affine
+        if not transOffset.is_affine:
+            offsets = transOffset.transform_non_affine(offsets)
+            transOffset = transOffset.get_affine()
 
-        %(PatchCollection)s
+        renderer.draw_quad_mesh(
+            transform.frozen(), self.clipbox, clippath, clippath_trans,
+            self._meshWidth, self._meshHeight, self._coordinates,
+            offsets, transOffset, self._facecolors, self._antialiased,
+            self._showedges)
+        renderer.close_group(self.__class__.__name__)
+
+class PolyCollection(Collection):
+    def __init__(self, verts, sizes = None, closed = True, **kwargs):
         """
-        PatchCollection.__init__(self,**kwargs)
-        self._verts = verts
+        *verts* is a sequence of ( *verts0*, *verts1*, ...) where
+        *verts_i* is a sequence of *xy* tuples of vertices, or an
+        equivalent :mod:`numpy` array of shape (*nv*, 2).
+
+        *sizes* gives the area of the circle circumscribing the
+        polygon in points^2.
+
+        *closed*, when *True*, will explicitly close the polygon.
+
+        %(Collection)s
+        """
+        Collection.__init__(self,**kwargs)
+        self._sizes = sizes
+        self.set_verts(verts, closed)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
-    def set_verts(self, verts):
+    def set_verts(self, verts, closed=True):
         '''This allows one to delay initialization of the vertices.'''
-        self._verts = verts
+        if closed:
+            self._paths = []
+            for xy in verts:
+                xy = np.asarray(xy)
+                if len(xy) and (xy[0] != xy[-1]).any():
+                    xy = np.concatenate([xy, [xy[0]]])
+                self._paths.append(mpath.Path(xy))
+        else:
+            self._paths = [mpath.Path(xy) for xy in verts]
+
+    def get_paths(self):
+        return self._paths
 
     def draw(self, renderer):
-        if not self.get_visible(): return
-        renderer.open_group('polycollection')
-        transform = self.get_transform()
-        transoffset = self.get_transoffset()
-
-
-        transform.freeze()
-        transoffset.freeze()
-        self.update_scalarmappable()
-        if cbook.is_string_like(self._edgecolors) and self._edgecolors[:2] == 'No':
-            self._linewidths = (0,)
-            #self._edgecolors = self._facecolors
-        renderer.draw_poly_collection(
-            self._verts, transform, self.clipbox,
-            self._facecolors, self._edgecolors,
-            self._linewidths, self._antialiaseds,
-            self._offsets,  transoffset)
-        transform.thaw()
-        transoffset.thaw()
-        renderer.close_group('polycollection')
-
-
-    def get_verts(self, dataTrans=None):
-        '''Return vertices in data coordinates.
-        The calculation is incomplete in general; it is based
-        on the vertices or the offsets, whichever is using
-        dataTrans as its transformation, so it does not take
-        into account the combined effect of segments and offsets.
-        '''
-        verts = []
-        if self._offsets is None:
-            for seg in self._verts:
-                verts.extend(seg)
-            return [tuple(xy) for xy in verts]
-        if self.get_transoffset() == dataTrans:
-            return [tuple(xy) for xy in self._offsets]
-        raise NotImplementedError('Vertices in data coordinates are calculated\n'
-                + 'with offsets only if _transOffset == dataTrans.')
+        # sizes is the area of the circle circumscribing the polygon
+        # in points^2
+        if self._sizes is not None:
+            self._transforms = [
+                transforms.Affine2D().scale(
+                    (np.sqrt(x) * renderer.dpi / 72.0))
+                for x in self._sizes]
+        return Collection.draw(self, renderer)
 
 class BrokenBarHCollection(PolyCollection):
     """
-    A colleciton of horizontal bars spanning yrange with a sequence of
-    xranges
+    A collection of horizontal bars spanning *yrange* with a sequence of
+    *xranges*.
     """
     def __init__(self, xranges, yrange, **kwargs):
         """
-        xranges : sequence of (xmin, xwidth)
-        yrange  : ymin, ywidth
+        *xranges*
+            sequence of (*xmin*, *xwidth*)
 
-        %(PatchCollection)s
+        *yrange*
+            *ymin*, *ywidth*
+
+        %(Collection)s
         """
         ymin, ywidth = yrange
         ymax = ymin + ywidth
-        verts = [ [(xmin, ymin), (xmin, ymax), (xmin+xwidth, ymax), (xmin+xwidth, ymin)] for xmin, xwidth in xranges]
+        verts = [ [(xmin, ymin), (xmin, ymax), (xmin+xwidth, ymax), (xmin+xwidth, ymin), (xmin, ymin)] for xmin, xwidth in xranges]
         PolyCollection.__init__(self, verts, **kwargs)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
-class RegularPolyCollection(PatchCollection):
+class RegularPolyCollection(Collection):
+    """Draw a collection of regular polygons with *numsides*."""
+    _path_generator = mpath.Path.unit_regular_polygon
+
     def __init__(self,
-                 dpi,
                  numsides,
                  rotation = 0 ,
                  sizes = (1,),
                  **kwargs):
         """
-        Draw a regular polygon with numsides.
+        *numsides*
+            the number of sides of the polygon
 
-        * dpi is the figure dpi instance, and is required to do the
-          area scaling.
+        *rotation*
+            the rotation of the polygon in radians
 
-        * numsides: the number of sides of the polygon
+        *sizes*
+            gives the area of the circle circumscribing the
+            regular polygon in points^2
 
-        * sizes gives the area of the circle circumscribing the
-          regular polygon in points^2
+        %(Collection)s
 
-        * rotation is the rotation of the polygon in radians
+        Example: see :file:`examples/dynamic_collection.py` for
+        complete example::
 
-        %(PatchCollection)s
+            offsets = np.random.rand(20,2)
+            facecolors = [cm.jet(x) for x in np.random.rand(20)]
+            black = (0,0,0,1)
 
-        Example: see examples/dynamic_collection.py for complete example
-
-        offsets = npy.random.rand(20,2)
-        facecolors = [cm.jet(x) for x in npy.random.rand(20)]
-        black = (0,0,0,1)
-
-        collection = RegularPolyCollection(
-            fig.dpi,
-            numsides=5, # a pentagon
-            rotation=0,
-            sizes=(50,),
-            facecolors = facecolors,
-            edgecolors = (black,),
-            linewidths = (1,),
-            offsets = offsets,
-            transOffset = ax.transData,
-            )
-
-
+            collection = RegularPolyCollection(
+                numsides=5, # a pentagon
+                rotation=0, sizes=(50,),
+                facecolors = facecolors,
+                edgecolors = (black,),
+                linewidths = (1,),
+                offsets = offsets,
+                transOffset = ax.transData,
+                )
         """
-        PatchCollection.__init__(self,**kwargs)
+        Collection.__init__(self,**kwargs)
         self._sizes = sizes
-        self._dpi = dpi
-        self.numsides = numsides
-        self.rotation = rotation
-        self._update_verts()
+        self._paths = [self._path_generator(numsides)]
+        self._rotation = rotation
+        self.set_transform(transforms.IdentityTransform())
+
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
-
-    def get_transformed_patches(self):
-        # Shouldn't need all these calls to asarray;
-        # the variables should be converted when stored.
-        # Similar speedups with numpy should be attainable
-        # in many other places.
-        verts = npy.asarray(self._verts)
-        offsets = npy.asarray(self._offsets)
-        Npoly = len(offsets)
-        scales = npy.sqrt(npy.asarray(self._sizes)*self._dpi.get()/72.0)
-        Nscales = len(scales)
-        if Nscales >1:
-            scales = npy.resize(scales, (Npoly, 1, 1))
-        transOffset = self.get_transoffset()
-        xyo = transOffset.numerix_xy(offsets)
-        polys = scales * verts + xyo[:, npy.newaxis, :]
-        return polys
-
-
-    def _update_verts(self):
-        r = 1.0/math.sqrt(math.pi)  # unit area
-        theta = (2*math.pi/self.numsides)*npy.arange(self.numsides) + self.rotation
-        self._verts = zip( r*npy.sin(theta), r*npy.cos(theta) )
 
     def draw(self, renderer):
-        if not self.get_visible(): return
-        renderer.open_group('regpolycollection')
-        transform = self.get_transform()
-        transoffset = self.get_transoffset()
+        # sizes is the area of the circle circumscribing the polygon
+        # in points^2
+        self._transforms = [
+            transforms.Affine2D().rotate(-self._rotation).scale(
+                (np.sqrt(x) * renderer.dpi / 72.0) / np.sqrt(np.pi))
+            for x in self._sizes]
+        return Collection.draw(self, renderer)
 
-        transform.freeze()
-        transoffset.freeze()
-        self.update_scalarmappable()
-        self._update_verts()
-        scales = npy.sqrt(npy.asarray(self._sizes)*self._dpi.get()/72.0)
+    def get_paths(self):
+        return self._paths
 
-
-        offsets = self._offsets
-        if self._offsets is not None:
-            xs, ys = zip(*offsets)
-            #print 'converting: units=%s, converter=%s'%(self.axes.xaxis.units, self.axes.xaxis.converter)
-            xs = self.convert_xunits(xs)
-            ys = self.convert_yunits(ys)
-            offsets = zip(xs, ys)
-        else:
-            offsets = None
-
-        #print 'drawing offsets', offsets
-        #print 'drawing verts', self._verts
-        #print 'drawing scales', scales
-        if cbook.is_string_like(self._edgecolors) and self._edgecolors[:2] == 'No':
-            #self._edgecolors = self._facecolors
-            self._linewidths = (0,)
-        renderer.draw_regpoly_collection(
-            self.clipbox,
-            offsets, transoffset,
-            self._verts, scales,
-            self._facecolors, self._edgecolors,
-            self._linewidths, self._antialiaseds)
-
-        transform.thaw()
-        transoffset.thaw()
-        renderer.close_group('regpolycollection')
-
-
-    def get_verts(self, dataTrans=None):
-        '''Return vertices in data coordinates.
-        The calculation is incomplete; it uses only
-        the offsets, and only if _transOffset is dataTrans.
-        '''
-        if self.get_transoffset() == dataTrans:
-            return [tuple(xy) for xy in self._offsets]
-        raise NotImplementedError('Vertices in data coordinates are calculated\n'
-                + 'only with offsets and only if _transOffset == dataTrans.')
 
 class StarPolygonCollection(RegularPolyCollection):
-    def __init__(self,
-                 dpi,
-                 numsides,
-                 rotation = 0 ,
-                 sizes = (1,),
-                 **kwargs):
-        """
-        Draw a regular star like Polygone with numsides.
+    """
+    Draw a collection of regular stars with *numsides* points."""
 
-        * dpi is the figure dpi instance, and is required to do the
-          area scaling.
+    _path_generator = mpath.Path.unit_regular_star
 
-        * numsides: the number of sides of the polygon
-
-        * sizes gives the area of the circle circumscribing the
-          regular polygon in points^2
-
-        * rotation is the rotation of the polygon in radians
-
-        %(PatchCollection)s
-        """
-
-        RegularPolyCollection.__init__(self, dpi, numsides, rotation, sizes, **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
-
-    def _update_verts(self):
-        scale = 1.0/math.sqrt(math.pi)
-        ns2 = self.numsides*2
-        r = scale*npy.ones(ns2)
-        r[1::2] *= 0.5
-        theta  = (math.pi/self.numsides)*npy.arange(ns2) + self.rotation
-        self._verts = zip( r*npy.sin(theta), r*npy.cos(theta) )
 
 class AsteriskPolygonCollection(RegularPolyCollection):
-    def __init__(self,
-                 dpi,
-                 numsides,
-                 rotation = 0 ,
-                 sizes = (1,),
-                 **kwargs):
-        """
-        Draw a regular asterisk Polygone with numsides spikes.
+    """
+    Draw a collection of regular asterisks with *numsides* points."""
 
-        * dpi is the figure dpi instance, and is required to do the
-          area scaling.
+    _path_generator = mpath.Path.unit_regular_asterisk
 
-        * numsides: the number of spikes of the polygon
 
-        * sizes gives the area of the circle circumscribing the
-          regular polygon in points^2
-
-        * rotation is the rotation of the polygon in radians
-
-        %(PatchCollection)s
-        """
-
-        RegularPolyCollection.__init__(self, dpi, numsides, rotation, sizes, **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
-
-    def _update_verts(self):
-        scale = 1.0/math.sqrt(math.pi)
-        r = scale*npy.ones(self.numsides*2)
-        r[1::2] = 0
-        theta  = (math.pi/self.numsides)*npy.arange(2*self.numsides) + self.rotation
-        self._verts = zip( r*npy.sin(theta), r*npy.cos(theta) )
-
-class LineCollection(Collection, cm.ScalarMappable):
+class LineCollection(Collection):
     """
     All parameters must be sequences or scalars; if scalars, they will
     be converted to sequences.  The property of the ith line
-    segment is the prop[i % len(props)], ie the properties cycle if
-    the len of props is less than the number of sements
+    segment is::
+
+       prop[i % len(props)]
+
+    i.e., the properties cycle if the ``len`` of props is less than the
+    number of segments.
     """
     zorder = 2
     def __init__(self, segments,     # Can be None.
                  linewidths    = None,
                  colors       = None,
                  antialiaseds  = None,
-                 linestyle = 'solid',
+                 linestyles = 'solid',
                  offsets = None,
-                 transOffset = None,#transforms.identity_transform(),
+                 transOffset = None,
                  norm = None,
                  cmap = None,
                  pickradius = 5,
                  **kwargs
                  ):
         """
-        segments is a sequence of ( line0, line1, line2), where
-        linen = (x0, y0), (x1, y1), ... (xm, ym), or the
-        equivalent numpy array with two columns.
-        Each line can be a different length.
+        *segments*
+            a sequence of (*line0*, *line1*, *line2*), where::
 
-        colors must be a tuple of RGBA tuples (eg arbitrary color
-        strings, etc, not allowed).
+                linen = (x0, y0), (x1, y1), ... (xm, ym)
 
-        antialiaseds must be a sequence of ones or zeros
+            or the equivalent numpy array with two columns. Each line
+            can be a different length.
 
-        linestyles is a string or dash tuple. Legal string values are
-          solid|dashed|dashdot|dotted.  The dash tuple is (offset, onoffseq)
-          where onoffseq is an even length tuple of on and off ink in points.
+        *colors*
+            must be a sequence of RGBA tuples (eg arbitrary color
+            strings, etc, not allowed).
 
-        If linewidths, colors_, or antialiaseds is None, they default to
-        their rc params setting, in sequence form.
+        *antialiaseds*
+            must be a sequence of ones or zeros
 
-        If offsets and transOffset are not None, then
-        offsets are transformed by transOffset and applied after
+        *linestyles* [ 'solid' | 'dashed' | 'dashdot' | 'dotted' ]
+            a string or dash tuple. The dash tuple is::
+
+                (offset, onoffseq),
+
+            where *onoffseq* is an even length tuple of on and off ink
+            in points.
+
+        If *linewidths*, *colors*, or *antialiaseds* is None, they
+        default to their rcParams setting, in sequence form.
+
+        If *offsets* and *transOffset* are not None, then
+        *offsets* are transformed by *transOffset* and applied after
         the segments have been transformed to display coordinates.
 
-        If offsets is not None but transOffset is None, then the
-        offsets are added to the segments before any transformation.
-        In this case, a single offset can be specified as offsets=(xo,yo),
-        and this value will be
-        added cumulatively to each successive segment, so as
-        to produce a set of successively offset curves.
+        If *offsets* is not None but *transOffset* is None, then the
+        *offsets* are added to the segments before any transformation.
+        In this case, a single offset can be specified as::
 
-        norm = None,  # optional for ScalarMappable
-        cmap = None,  # ditto
+            offsets=(xo,yo)
 
-        pickradius is the tolerance for mouse clicks picking a line.  The
-        default is 5 pt.
+        and this value will be added cumulatively to each successive
+        segment, so as to produce a set of successively offset curves.
 
-        The use of ScalarMappable is optional.  If the ScalarMappable
-        matrix _A is not None (ie a call to set_array has been made), at
+        *norm*
+            None (optional for :class:`matplotlib.cm.ScalarMappable`)
+        *cmap*
+            None (optional for :class:`matplotlib.cm.ScalarMappable`)
+
+        *pickradius* is the tolerance for mouse clicks picking a line.
+        The default is 5 pt.
+
+        The use of :class:`~matplotlib.cm.ScalarMappable` is optional.
+        If the :class:`~matplotlib.cm.ScalarMappable` matrix
+        :attr:`~matplotlib.cm.ScalarMappable._A` is not None (ie a call to
+        :meth:`~matplotlib.cm.ScalarMappable.set_array` has been made), at
         draw time a call to scalar mappable will be made to set the colors.
         """
+        if colors is None: colors = mpl.rcParams['lines.color']
+        if linewidths is None: linewidths = (mpl.rcParams['lines.linewidth'],)
+        if antialiaseds is None: antialiaseds = (mpl.rcParams['lines.antialiased'],)
+        self.set_linestyles(linestyles)
 
-        Collection.__init__(self)
-        cm.ScalarMappable.__init__(self, norm, cmap)
+        colors = _colors.colorConverter.to_rgba_array(colors)
 
-        if linewidths is None   :
-            linewidths   = (mpl.rcParams['lines.linewidth'], )
+        Collection.__init__(
+            self,
+            edgecolors=colors,
+            linewidths=linewidths,
+            linestyles=linestyles,
+            antialiaseds=antialiaseds,
+            offsets=offsets,
+            transOffset=transOffset,
+            norm=norm,
+            cmap=cmap,
+            pickradius=pickradius,
+            **kwargs)
 
-        if colors is None       :
-            colors       = (mpl.rcParams['lines.color'],)
-        if antialiaseds is None :
-            antialiaseds = (mpl.rcParams['lines.antialiased'], )
-
-        self._colors = _colors.colorConverter.to_rgba_list(colors)
-        self._aa = self._get_value(antialiaseds)
-        self._lw = self._get_value(linewidths)
-        self.set_linestyle(linestyle)
-        self._uniform_offsets = None
-        if offsets is not None:
-            offsets = npy.asarray(offsets)
-            if len(offsets.shape) == 1:
-                offsets = offsets[npy.newaxis,:]  # Make it Nx2.
-        if transOffset is None:
-            if offsets is not None:
-                self._uniform_offsets = offsets
-                offsets = None
-            transOffset = transforms.identity_transform()
-        self._offsets = offsets
-        self._transOffset = transOffset
+        self._facecolors = np.array([])
         self.set_segments(segments)
-        self.pickradius = pickradius
-        self.update(kwargs)
 
-    def contains(self, mouseevent):
-        """
-        Test whether the mouse event occurred in the collection.
-
-        Returns T/F, dict(ind=itemlist), where every item in itemlist contains the event.
-        """
-        import matplotlib.lines as ML
-        if callable(self._contains): return self._contains(self,mouseevent)
-
-        # TODO: add offset processing; adjusting the mouse for each offset
-        # will be somewhat cheaper than adjusting the segments.
-        if self._offsets != None:
-            raise NotImplementedError, "LineCollection does not yet support picking with offsets"
-
-        mx,my = mouseevent.x,mouseevent.y
-        transform = self.get_transform()
-
-        ind = []
-        for this in xrange(len(self._segments)):
-            xy = transform.seq_xy_tups(self._segments[this])
-            this_ind = ML.segment_hits(mx,my,xy[:,0],xy[:,1],self.pickradius)
-            ind.extend([(this,k) for k in this_ind])
-        return len(ind)>0,dict(ind=ind)
-
-    def set_pickradius(self,pickradius): self.pickradius = 5
-
-    def get_pickradius(self): return self.pickradius
-
-    def get_transoffset(self):
-        if self._transOffset is None:
-            self._transOffset = transforms.identity_transform()
-        return self._transOffset
+    def get_paths(self):
+        return self._paths
 
     def set_segments(self, segments):
         if segments is None: return
-        self._segments = [npy.asarray(seg) for seg in segments]
+        segments = [np.asarray(seg, np.float_) for seg in segments]
         if self._uniform_offsets is not None:
-            self._add_offsets()
+            segments = self._add_offsets(segments)
+        self._paths = [mpath.Path(seg) for seg in segments]
 
     set_verts = set_segments # for compatibility with PolyCollection
 
-    def _add_offsets(self):
-        segs = self._segments
+    def _add_offsets(self, segs):
         offsets = self._uniform_offsets
         Nsegs = len(segs)
         Noffs = offsets.shape[0]
@@ -748,86 +776,23 @@ class LineCollection(Collection, cm.ScalarMappable):
             for i in range(Nsegs):
                 io = i%Noffs
                 segs[i] = segs[i] + offsets[io:io+1]
-
-
-    def draw(self, renderer):
-        if not self.get_visible(): return
-        renderer.open_group('linecollection')
-        transform = self.get_transform()
-        transoffset = self.get_transoffset()
-
-        transform.freeze()
-        transoffset.freeze()
-
-        segments = self._segments
-        if not segments:
-            return
-        offsets = self._offsets
-
-        if self.have_units():
-            segments = []
-            for segment in self._segments:
-                xs, ys = zip(*segment)
-                xs = self.convert_xunits(xs)
-                ys = self.convert_yunits(ys)
-                segments.append(zip(xs, ys))
-            if self._offsets is not None:
-                xs = self.convert_xunits(self._offsets[:0])
-                ys = self.convert_yunits(self._offsets[:1])
-                offsets = zip(xs, ys)
-
-        self.update_scalarmappable()
-        #print 'calling renderer draw line collection'
-        renderer.draw_line_collection(
-            segments, transform, self.clipbox,
-            self._colors, self._lw, self._ls, self._aa, offsets,
-            transoffset)
-        transform.thaw()
-        transoffset.thaw()
-
-        renderer.close_group('linecollection')
-
-    def set_linewidth(self, lw):
-        """
-        Set the linewidth(s) for the collection.  lw can be a scalar or a
-        sequence; if it is a sequence the patches will cycle through the
-        sequence
-
-        ACCEPTS: float or sequence of floats
-        """
-
-        self._lw = self._get_value(lw)
-    set_linewidths = set_lw = set_linewidth
-
-    def set_linestyle(self, ls):
-        """
-        Set the linestyles(s) for the collection.
-        ACCEPTS: ['solid' | 'dashed', 'dashdot', 'dotted' |  (offset, on-off-dash-seq) ]
-        """
-        if cbook.is_string_like(ls):
-            dashes = backend_bases.GraphicsContextBase.dashd[ls]
-        elif cbook.iterable(ls) and len(ls)==2:
-            dashes = ls
-        else: raise ValueError('Do not know how to convert %s to dashes'%ls)
-
-
-        self._ls = dashes
+        return segs
 
     def set_color(self, c):
         """
-        Set the color(s) of the line collection.  c can be a
-        matplotlib color arg (all patches have same color), or a a
+        Set the color(s) of the line collection.  *c* can be a
+        matplotlib color arg (all patches have same color), or a
         sequence or rgba tuples; if it is a sequence the patches will
         cycle through the sequence
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        self._colors = _colors.colorConverter.to_rgba_list(c)
+        self._edgecolors = _colors.colorConverter.to_rgba_array(c)
 
     def color(self, c):
         """
-        Set the color(s) of the line collection.  c can be a
-        matplotlib color arg (all patches have same color), or a a
+        Set the color(s) of the line collection.  *c* can be a
+        matplotlib color arg (all patches have same color), or a
         sequence or rgba tuples; if it is a sequence the patches will
         cycle through the sequence
 
@@ -836,67 +801,75 @@ class LineCollection(Collection, cm.ScalarMappable):
         warnings.warn('LineCollection.color deprecated; use set_color instead')
         return self.set_color(c)
 
-    def set_alpha(self, alpha):
-        """
-        Set the alpha tranpancies of the collection.  Alpha can be a
-        float, in which case it is applied to the entire collection,
-        or a sequence of floats
-
-        ACCEPTS: float or sequence of floats
-        """
-
-        try: float(alpha)
-        except TypeError: raise TypeError('alpha must be a float')
-        else:
-            artist.Artist.set_alpha(self, alpha)
-            self._colors = [(r,g,b,alpha) for r,g,b,a in self._colors]
-
-    def get_linewidth(self):
-        return self._lw
-
-    def get_linestyle(self):
-        return self._ls
-
-    def get_dashes(self):
-        return self._ls
-
     def get_color(self):
-        return self._colors
+        return self._edgecolors
     get_colors = get_color  # for compatibility with old versions
 
-    def get_verts(self, dataTrans=None):
-        '''Return vertices in data coordinates.
-        The calculation is incomplete in general; it is based
-        on the segments or the offsets, whichever is using
-        dataTrans as its transformation, so it does not take
-        into account the combined effect of segments and offsets.
-        '''
-        verts = []
-        if self._offsets is None:
-            for seg in self._segments:
-                verts.extend(seg)
-            return [tuple(xy) for xy in verts]
-        if self.get_transoffset() == dataTrans:
-            return [tuple(xy) for xy in self._offsets]
-        raise NotImplementedError('Vertices in data coordinates are calculated\n'
-                + 'with offsets only if _transOffset == dataTrans.')
+class PatchCollection(Collection):
+    """
+    A generic collection of patches.
 
-    def update_scalarmappable(self):
+    This makes it easier to assign a color map to a heterogeneous
+    collection of patches.
+
+    This also may improve plotting speed, since PatchCollection will
+    draw faster than a large number of patches.
+    """
+
+    def __init__(self, patches, match_original=False, **kwargs):
         """
-        If the scalar mappable array is not none, update colors
-        from scalar data
+        *patches*
+            a sequence of Patch objects.  This list may include
+            a heterogeneous assortment of different patch types.
+
+        *match_original*
+            If True, use the colors and linewidths of the original
+            patches.  If False, new colors may be assigned by
+            providing the standard collection arguments, facecolor,
+            edgecolor, linewidths, norm or cmap.
+
+        If any of *edgecolors*, *facecolors*, *linewidths*,
+        *antialiaseds* are None, they default to their
+        :data:`matplotlib.rcParams` patch setting, in sequence form.
+
+        The use of :class:`~matplotlib.cm.ScalarMappable` is optional.
+        If the :class:`~matplotlib.cm.ScalarMappable` matrix _A is not
+        None (ie a call to set_array has been made), at draw time a
+        call to scalar mappable will be made to set the face colors.
         """
-        if self._A is None: return
-        if len(self._A.shape)>1:
-            raise ValueError('LineCollections can only map rank 1 arrays')
-        self._colors = self.to_rgba(self._A, self._alpha)
+
+        if match_original:
+            def determine_facecolor(patch):
+                if patch.fill():
+                    return patch.get_facecolor()
+                return [0, 0, 0, 0]
+
+            facecolors   = [determine_facecolor(p) for p in patches]
+            edgecolors   = [p.get_edgecolor() for p in patches]
+            linewidths   = [p.get_linewidths() for p in patches]
+            antialiaseds = [p.get_antialiased() for p in patches]
+
+            Collection.__init__(
+                self,
+                edgecolors=edgecolors,
+                facecolors=facecolors,
+                linewidths=linewidths,
+                linestyles='solid',
+                antialiaseds = antialiaseds)
+        else:
+            Collection.__init__(self, **kwargs)
+
+        paths        = [p.get_transform().transform_path(p.get_path())
+                        for p in patches]
+
+        self._paths = paths
+
+    def get_paths(self):
+        return self._paths
 
 
-
-artist.kwdocd['Collection'] = artist.kwdoc(Collection)
-artist.kwdocd['PatchCollection'] = patchstr = artist.kwdoc(PatchCollection)
+artist.kwdocd['Collection'] = patchstr = artist.kwdoc(Collection)
 for k in ('QuadMesh', 'PolyCollection', 'BrokenBarHCollection', 'RegularPolyCollection',
           'StarPolygonCollection'):
     artist.kwdocd[k] = patchstr
 artist.kwdocd['LineCollection'] = artist.kwdoc(LineCollection)
-

@@ -1,70 +1,301 @@
 """
 Abstract base classes define the primitives that renderers and
 graphics contexts must implement to serve as a matplotlib backend
+
+:class:`RendererBase`
+    An abstract base class to handle drawing/rendering operations.
+
+:class:`FigureCanvasBase`
+    The abstraction layer that separates the
+    :class:`matplotlib.figure.Figure` from the backend specific
+    details like a user interface drawing area
+
+:class:`GraphicsContextBase`
+    An abstract base class that provides color, line styles, etc...
+
+:class:`Event`
+    The base class for all of the matplotlib event
+    handling.  Derived classes suh as :class:`KeyEvent` and
+    :class:`MouseEvent` store the meta data like keys and buttons
+    pressed, x and y locations in pixel and
+    :class:`~matplotlib.axes.Axes` coordinates.
+
 """
 
 from __future__ import division
-import os, sys, warnings
+import os, warnings
 
-import numpy as npy
-import matplotlib.numerix.npyma as ma
+import numpy as np
 import matplotlib.cbook as cbook
 import matplotlib.colors as colors
+import matplotlib._image as _image
+import matplotlib.path as path
 import matplotlib.transforms as transforms
 import matplotlib.widgets as widgets
 from matplotlib import rcParams
 
 class RendererBase:
-    """An abstract base class to handle drawing/rendering operations
-    """
+    """An abstract base class to handle drawing/rendering operations.
 
+    The following methods *must* be implemented in the backend:
+
+    * :meth:`draw_path`
+    * :meth:`draw_image`
+    * :meth:`draw_text`
+    * :meth:`get_text_width_height_descent`
+
+    The following methods *should* be implemented in the backend for
+    optimization reasons:
+
+    * :meth:`draw_markers`
+    * :meth:`draw_path_collection`
+    * :meth:`draw_quad_mesh`
+    """
     def __init__(self):
         self._texmanager = None
 
     def open_group(self, s):
-        """open a grouping element with label s
-        Is only currently used by backend_svg
+        """
+        Open a grouping element with label *s*. Is only currently used by
+        :mod:`~matplotlib.backends.backend_svg`
         """
         pass
 
     def close_group(self, s):
-        """close a grouping element with label s
-        Is only currently used by backend_svg
+        """
+        Close a grouping element with label *s*
+        Is only currently used by :mod:`~matplotlib.backends.backend_svg`
         """
         pass
 
-
-    def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2,
-                 rotation):
+    def draw_path(self, gc, path, transform, rgbFace=None):
         """
-        Draw an arc using GraphicsContext instance gcEdge, centered at x,y,
-        with width and height and angles from 0.0 to 360.0
-        0 degrees is at 3-o'clock
-        positive angles are anti-clockwise
-        draw rotated 'rotation' degrees anti-clockwise about x,y
-
-        If the color rgbFace is not None, fill the arc with it.
+        Draws a :class:`~matplotlib.path.Path` instance using the
+        given affine transform.
         """
         raise NotImplementedError
 
+    def draw_markers(self, gc, marker_path, marker_trans, path, trans, rgbFace=None):
+        """
+        Draws a marker at each of the vertices in path.  This includes
+        all vertices, including control points on curves.  To avoid
+        that behavior, those vertices should be removed before calling
+        this function.
+
+        *gc*
+            the :class:`GraphicsContextBase` instance
+
+        *marker_trans*
+            is an affine transform applied to the marker.
+
+        *trans*
+             is an affine transform applied to the path.
+
+        This provides a fallback implementation of draw_markers that
+        makes multiple calls to :meth:`draw_path`.  Some backends may
+        want to override this method in order to draw the marker only
+        once and reuse it multiple times.
+        """
+        tpath = trans.transform_path(path)
+        for x, y in tpath.vertices:
+            self.draw_path(gc, marker_path,
+                           marker_trans + transforms.Affine2D().translate(x, y),
+                           rgbFace)
+
+    def draw_path_collection(self, master_transform, cliprect, clippath,
+                             clippath_trans, paths, all_transforms, offsets,
+                             offsetTrans, facecolors, edgecolors, linewidths,
+                             linestyles, antialiaseds):
+        """
+        Draws a collection of paths, selecting drawing properties from
+        the lists *facecolors*, *edgecolors*, *linewidths*,
+        *linestyles* and *antialiaseds*. *offsets* is a list of
+        offsets to apply to each of the paths.  The offsets in
+        *offsets* are first transformed by *offsetTrans* before
+        being applied.
+
+        This provides a fallback implementation of
+        :meth:`draw_path_collection` that makes multiple calls to
+        draw_path.  Some backends may want to override this in order
+        to render each set of path data only once, and then reference
+        that path multiple times with the different offsets, colors,
+        styles etc.  The generator methods
+        :meth:`_iter_collection_raw_paths` and
+        :meth:`_iter_collection` are provided to help with (and
+        standardize) the implementation across backends.  It is highly
+        recommended to use those generators, so that changes to the
+        behavior of :meth:`draw_path_collection` can be made globally.
+        """
+        path_ids = []
+        for path, transform in self._iter_collection_raw_paths(
+            master_transform, paths, all_transforms):
+            path_ids.append((path, transform))
+
+        for xo, yo, path_id, gc, rgbFace in self._iter_collection(
+            path_ids, cliprect, clippath, clippath_trans,
+            offsets, offsetTrans, facecolors, edgecolors,
+            linewidths, linestyles, antialiaseds):
+            path, transform = path_id
+            transform = transforms.Affine2D(transform.get_matrix()).translate(xo, yo)
+            self.draw_path(gc, path, transform, rgbFace)
+
+    def draw_quad_mesh(self, master_transform, cliprect, clippath,
+                       clippath_trans, meshWidth, meshHeight, coordinates,
+                       offsets, offsetTrans, facecolors, antialiased,
+                       showedges):
+        """
+        This provides a fallback implementation of
+        :meth:`draw_quad_mesh` that generates paths and then calls
+        :meth:`draw_path_collection`.
+        """
+        from matplotlib.collections import QuadMesh
+        paths = QuadMesh.convert_mesh_to_paths(
+            meshWidth, meshHeight, coordinates)
+
+        if showedges:
+            edgecolors = np.array([[0.0, 0.0, 0.0, 1.0]], np.float_)
+            linewidths = np.array([1.0], np.float_)
+        else:
+            edgecolors = facecolors
+            linewidths = np.array([0.0], np.float_)
+
+        return self.draw_path_collection(
+            master_transform, cliprect, clippath, clippath_trans,
+            paths, [], offsets, offsetTrans, facecolors, edgecolors,
+            linewidths, [], [antialiased])
+
+    def _iter_collection_raw_paths(self, master_transform, paths, all_transforms):
+        """
+        This is a helper method (along with :meth:`_iter_collection`) to make
+        it easier to write a space-efficent :meth:`draw_path_collection`
+        implementation in a backend.
+
+        This method yields all of the base path/transform
+        combinations, given a master transform, a list of paths and
+        list of transforms.
+
+        The arguments should be exactly what is passed in to
+        :meth:`draw_path_collection`.
+
+        The backend should take each yielded path and transform and
+        create an object that can be referenced (reused) later.
+        """
+        Npaths      = len(paths)
+        Ntransforms = len(all_transforms)
+        N           = max(Npaths, Ntransforms)
+
+        if Npaths == 0:
+            return
+
+        transform = transforms.IdentityTransform()
+        for i in xrange(N):
+            path = paths[i % Npaths]
+            if Ntransforms:
+                transform = all_transforms[i % Ntransforms]
+            yield path, transform + master_transform
+
+    def _iter_collection(self, path_ids, cliprect, clippath, clippath_trans,
+                         offsets, offsetTrans, facecolors, edgecolors,
+                         linewidths, linestyles, antialiaseds):
+        """
+        This is a helper method (along with
+        :meth:`_iter_collection_raw_paths`) to make it easier to write
+        a space-efficent :meth:`draw_path_collection` implementation in a
+        backend.
+
+        This method yields all of the path, offset and graphics
+        context combinations to draw the path collection.  The caller
+        should already have looped over the results of
+        :meth:`_iter_collection_raw_paths` to draw this collection.
+
+        The arguments should be the same as that passed into
+        :meth:`draw_path_collection`, with the exception of
+        *path_ids*, which is a list of arbitrary objects that the
+        backend will use to reference one of the paths created in the
+        :meth:`_iter_collection_raw_paths` stage.
+
+        Each yielded result is of the form::
+
+           xo, yo, path_id, gc, rgbFace
+
+        where *xo*, *yo* is an offset; *path_id* is one of the elements of
+        *path_ids*; *gc* is a graphics context and *rgbFace* is a color to
+        use for filling the path.
+        """
+        Npaths      = len(path_ids)
+        Noffsets    = len(offsets)
+        N           = max(Npaths, Noffsets)
+        Nfacecolors = len(facecolors)
+        Nedgecolors = len(edgecolors)
+        Nlinewidths = len(linewidths)
+        Nlinestyles = len(linestyles)
+        Naa         = len(antialiaseds)
+
+        if (Nfacecolors == 0 and Nedgecolors == 0) or Npaths == 0:
+            return
+        if Noffsets:
+            toffsets = offsetTrans.transform(offsets)
+
+        gc = self.new_gc()
+
+        gc.set_clip_rectangle(cliprect)
+        if clippath is not None:
+            clippath = transforms.TransformedPath(clippath, clippath_trans)
+            gc.set_clip_path(clippath)
+
+        if Nfacecolors == 0:
+            rgbFace = None
+
+        if Nedgecolors == 0:
+            gc.set_linewidth(0.0)
+
+        xo, yo = 0, 0
+        for i in xrange(N):
+            path_id = path_ids[i % Npaths]
+            if Noffsets:
+                xo, yo = toffsets[i % Noffsets]
+            if Nfacecolors:
+                rgbFace = facecolors[i % Nfacecolors]
+            if Nedgecolors:
+                gc.set_foreground(edgecolors[i % Nedgecolors])
+                if Nlinewidths:
+                    gc.set_linewidth(linewidths[i % Nlinewidths])
+                if Nlinestyles:
+                    gc.set_dashes(*linestyles[i % Nlinestyles])
+            if rgbFace is not None and len(rgbFace)==4:
+                gc.set_alpha(rgbFace[-1])
+                rgbFace = rgbFace[:3]
+            gc.set_antialiased(antialiaseds[i % Naa])
+
+            yield xo, yo, path_id, gc, rgbFace
+
     def get_image_magnification(self):
         """
-        Get the factor by which to magnify images passed to draw_image.
+        Get the factor by which to magnify images passed to :meth:`draw_image`.
         Allows a backend to have images at a different resolution to other
         artists.
         """
         return 1.0
 
-    def draw_image(self, x, y, im, bbox):
+    def draw_image(self, x, y, im, bbox, clippath=None, clippath_trans=None):
         """
-        Draw the Image instance into the current axes; x is the
-        distance in pixels from the left hand side of the canvas. y is
-        the distance from the origin.  That is, if origin is upper, y
-        is the distance from top.  If origin is lower, y is the
-        distance from bottom
+        Draw the image instance into the current axes;
 
-        bbox is a matplotlib.transforms.BBox instance for clipping, or
-        None
+        *x*
+            is the distance in pixels from the left hand side of the canvas.
+
+        *y*
+            the distance from the origin.  That is, if origin is
+            upper, y is the distance from top.  If origin is lower, y
+            is the distance from bottom
+
+        *im*
+            the :class:`matplotlib._image.Image` instance
+
+        *bbox*
+            a :class:`matplotlib.transforms.Bbox` instance for clipping, or
+            None
+
         """
         raise NotImplementedError
 
@@ -75,325 +306,38 @@ class RendererBase:
         """
         return False
 
-    def _draw_markers(self, bgc, path, rgbFace, x, y, trans):
-        """
-        This method is currently underscore hidden because the
-        draw_markers method is being used as a sentinel for newstyle
-        backend drawing
-
-        path - a matplotlib.agg.path_storage instance
-
-        Draw the marker specified in path with graphics context gc at
-        each of the locations in arrays x and y.  trans is a
-        matplotlib.transforms.Transformation instance used to
-        transform x and y to display coords.  It consists of an
-        optional nonlinear component and an affine.  You can access
-        these two components as
-
-        if transform.need_nonlinear():
-          x,y = transform.nonlinear_only_numerix(x, y)
-        # the a,b,c,d,tx,ty affine which transforms x and y
-        vec6 = transform.as_vec6_val()
-        ...backend dependent affine...
-        """
-        pass
-
-    def draw_line_collection(self, segments, transform, clipbox,
-                             colors, linewidths, linestyle, antialiaseds,
-                             offsets, transOffset):
-        """
-        This is a function for optimized line drawing. If you need to draw
-        many line segments with similar properties, it is faster to avoid the
-        overhead of all the object creation etc. The lack of total
-        configurability is compensated for with efficiency. Hence we don't use
-        a GC and many of the line props it supports. See
-        matplotlib.collections for more details.
-
-        segments is a sequence of ( line0, line1, line2), where linen =
-        is an Mx2 array with columns x, y.  Each line can be a
-        different length
-
-        transform is used to Transform the lines
-
-        clipbox is a  xmin, ymin, width, height clip rect
-
-        colors is a tuple of RGBA tuples
-
-        linewidths is a tuple of linewidths
-        *** really should be called 'dashes' not 'linestyle', since
-        we call gc.set_dashes() not gc.set_linestyle() ***
-
-        linestyle is an (offset, onoffseq) tuple or None,None for solid
-
-        antialiseds is a tuple of ones or zeros indicating whether the
-        segment should be aa or not
-
-        offsets, if not None, is an Nx2 array of x,y offsets to
-        translate the lines by after transform is used to transform
-        the offset coords
-
-        This function could be overridden in the backend to possibly implement
-        faster drawing, but it is already much faster than using draw_lines()
-        by itself.
-        """
-
-        newstyle = getattr(self, 'draw_markers', None) is not None
-        identity = transforms.identity_transform()
-        gc = self.new_gc()
-        if clipbox is not None:
-            gc.set_clip_rectangle(clipbox.get_bounds())
-        gc.set_dashes(*linestyle)
-
-        Nc        = len(colors)
-        Nlw       = len(linewidths)
-        Naa       = len(antialiaseds)
-        Nsegments = len(segments)
-
-        usingOffsets = offsets is not None
-        Noffsets  = 0
-        if usingOffsets:
-            Noffsets = offsets.shape[0]
-            offsets = transOffset.numerix_xy(offsets)
-
-        for i in xrange(max(Noffsets, Nsegments)):
-            color = colors[i % Nc]
-            rgb   = color[0], color[1], color[2]
-            alpha = color[-1]
-
-            gc.set_foreground(rgb, isRGB=True)
-            gc.set_alpha( alpha )
-            gc.set_linewidth( linewidths[i % Nlw] )
-            gc.set_antialiased( antialiaseds[i % Naa] )
-            seg = segments[i % Nsegments]
-            if not len(seg): continue
-            xy = transform.numerix_xy(seg)
-            if usingOffsets:
-                xy = xy + offsets[i % Noffsets]
-
-            if newstyle: self.draw_lines(gc, xy[:,0], xy[:,1], identity)
-            else: self.draw_lines(gc, xy[:,0], xy[:,1])
-
-    def draw_line(self, gc, x1, y1, x2, y2):
-        """
-        Draw a single line from x1,y1 to x2,y2
-        """
-        raise NotImplementedError
-
-    def draw_lines(self, gc, x, y, transform=None):
-        """
-        x and y are equal length arrays, draw lines connecting each
-        point in x, y
-        """
-        raise NotImplementedError
-
-    def draw_point(self, gc, x, y):
-        """
-        Draw a single point at x,y
-        Where 'point' is a device-unit point (or pixel), not a matplotlib point
-        """
-        raise NotImplementedError
-
-    def draw_quad_mesh(self, meshWidth, meshHeight, colors,
-                        xCoords, yCoords, clipbox,
-                        transform, offsets, transOffset, showedges):
-        """
-        Draw a quadrilateral mesh
-        See documentation in QuadMesh class in collections.py for details
-        """
-        # print "draw_quad_mesh not found, using function in backend_bases"
-        verts = npy.zeros(((meshWidth * meshHeight), 4, 2), npy.float32)
-        indices = npy.arange((meshWidth + 1) * (meshHeight + 1))
-        indices = npy.compress((indices + 1) % (meshWidth + 1), indices)
-        indices = indices[:(meshWidth * meshHeight)]
-        verts[:, 0, 0] = npy.take(xCoords, indices)
-        verts[:, 0, 1] = npy.take(yCoords, indices)
-        verts[:, 1, 0] = npy.take(xCoords, (indices + 1))
-        verts[:, 1, 1] = npy.take(yCoords, (indices + 1))
-        verts[:, 2, 0] = npy.take(xCoords, (indices + meshWidth + 2))
-        verts[:, 2, 1] = npy.take(yCoords, (indices + meshWidth + 2))
-        verts[:, 3, 0] = npy.take(xCoords, (indices + meshWidth + 1))
-        verts[:, 3, 1] = npy.take(yCoords, (indices + meshWidth + 1))
-        if (showedges):
-            edgecolors = colors
-        else:
-            edgecolors = (0, 0, 0, 0),
-        self.draw_poly_collection(verts, transform,
-                                clipbox, colors, edgecolors,
-                                (0.25,), (0,), offsets, transOffset)
-
-    def draw_poly_collection(
-        self, verts, transform, clipbox, facecolors, edgecolors,
-        linewidths, antialiaseds, offsets, transOffset):
-        """
-        Draw a polygon collection
-
-        verts are a sequence of polygon vectors, where each polygon
-        vector is a sequence of x,y tuples of vertices
-
-        facecolors and edgecolors are a sequence of RGBA tuples
-        linewidths are a sequence of linewidths
-        antialiaseds are a sequence of 0,1 integers whether to use aa
-
-        If a linewidth is zero or an edgecolor alpha is zero, the
-        line will be omitted; similarly, the fill will be omitted
-        if the facecolor alpha is zero.
-        """
-        ## line and/or fill OK
-        Nface = len(facecolors)
-        Nedge = len(edgecolors)
-        Nlw = len(linewidths)
-        Naa = len(antialiaseds)
-
-        usingOffsets = offsets is not None
-        Noffsets = 0
-        Nverts = len(verts)
-        if usingOffsets:
-            Noffsets = len(offsets)
-
-        N = max(Noffsets, Nverts)
-
-        gc = self.new_gc()
-        if clipbox is not None:
-            gc.set_clip_rectangle(clipbox.get_bounds())
-
-
-        for i in xrange(N):
-            polyverts = ma.filled(verts[i % Nverts], npy.nan)
-            if npy.any(npy.isnan(polyverts)):
-                continue
-            linewidth = linewidths[i % Nlw]
-            rf,gf,bf,af = facecolors[i % Nface]
-            re,ge,be,ae = edgecolors[i % Nedge]
-            if af==0:
-                if ae==0 or linewidth == 0:
-                    continue
-                rgbFace = None
-                alpha = ae
-            else:
-                rgbFace = rf,gf,bf
-            if ae==0:
-                alpha = af
-                gc.set_linewidth(0)
-            else:
-                # the draw_poly interface can't handle separate alphas for
-                # edge and face so we'll just use the maximum
-                alpha = max(af,ae)
-                gc.set_foreground( (re,ge,be), isRGB=True)
-                gc.set_linewidth( linewidths[i % Nlw] )
-                #print 'verts', zip(thisxverts, thisyverts)
-
-            gc.set_antialiased( antialiaseds[i % Naa] )  # Used for fill only?
-            gc.set_alpha( alpha )
-            tverts = transform.seq_xy_tups(polyverts)
-            if usingOffsets:
-                xo,yo = transOffset.xy_tup(offsets[i % Noffsets])
-                tverts = [(x+xo,y+yo) for x,y in tverts]
-
-            self.draw_polygon(gc, rgbFace, tverts)
-
-    def draw_polygon(self, gc, rgbFace, points):
-        """
-        Draw a polygon using the GraphicsContext instance gc.
-        points is a len vertices tuple, each element
-        giving the x,y coords a vertex
-
-        If the color rgbFace is not None, fill the polygon with it
-        """
-        raise NotImplementedError
-
-    def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
-        """
-        Draw a non-filled rectangle using the GraphicsContext instance gcEdge,
-        with lower left at x,y with width and height.
-
-        If rgbFace is not None, fill the rectangle with it.
-        """
-        raise NotImplementedError
-
-    def draw_regpoly_collection(
-        self, clipbox, offsets, transOffset, verts, sizes,
-        facecolors, edgecolors, linewidths, antialiaseds):
-        """
-        Draw a regular poly collection
-
-        offsets   - is a sequence is x,y tuples
-        transOffset - maps this to display coords
-
-        verts - are the vertices of the regular polygon at the origin
-
-        sizes are the area of the circle that circumscribes the
-        polygon in points^2
-
-        facecolors and edgecolors are a sequence of RGBA tuples
-        linewidths are a sequence of linewidths
-        antialiaseds are a sequence of 0,1 integers whether to use aa
-        """
-        ## line and/or fill OK
-        gc = self.new_gc()
-        if clipbox is not None:
-            gc.set_clip_rectangle(clipbox.get_bounds())
-
-        xverts, yverts = zip(*verts)
-        xverts = npy.asarray(xverts)
-        yverts = npy.asarray(yverts)
-
-        Nface  = len(facecolors)
-        Nedge  = len(edgecolors)
-        Nlw    = len(linewidths)
-        Naa    = len(antialiaseds)
-        Nsizes = len(sizes)
-
-        for i, loc in enumerate(offsets):
-            xo,yo = transOffset.xy_tup(loc)
-            #print 'xo, yo', loc, (xo, yo)
-            scale = sizes[i % Nsizes]
-
-            thisxverts = scale*xverts + xo
-            thisyverts = scale*yverts + yo
-            #print 'xverts', xverts
-
-            linewidth = linewidths[i % Nlw]
-            rf,gf,bf,af = facecolors[i % Nface]
-            re,ge,be,ae = edgecolors[i % Nedge]
-            if af==0:
-                if ae==0 or linewidth == 0:
-                    continue
-                rgbFace = None
-                alpha = ae
-            else:
-                rgbFace = rf,gf,bf
-            if ae==0:
-                alpha = af
-                gc.set_linewidth(0)
-            else:
-                # the draw_poly interface can't handle separate alphas for
-                # edge and face so we'll just use the maximum
-                alpha = max(af,ae)
-                gc.set_foreground( (re,ge,be), isRGB=True)
-                gc.set_linewidth( linewidths[i % Nlw] )
-                #print 'verts', zip(thisxverts, thisyverts)
-
-            gc.set_antialiased( antialiaseds[i % Naa] )  # Used for fill only?
-            gc.set_alpha( alpha )
-            #print 'verts', zip(thisxverts, thisyverts)
-            self.draw_polygon(gc, rgbFace, zip(thisxverts, thisyverts))
-
-
     def draw_tex(self, gc, x, y, s, prop, angle, ismath='TeX!'):
         raise NotImplementedError
 
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False):
         """
-        Draw the text.Text instance s at x,y (display coords) with font
-        properties instance prop at angle in degrees, using GraphicsContext gc
+        Draw the text instance
+
+        *gc*
+            the :class:`GraphicsContextBase` instance
+
+        *x*
+            the x location of the text in display coords
+
+        *y*
+            the y location of the text in display coords
+
+        *s*
+             a :class:`matplotlib.text.Text` instance
+
+        *prop*
+          a :class:`matplotlib.font_manager.FontProperties` instance
+
+        *angle*
+            the rotation angle in degrees
 
         **backend implementers note**
 
         When you are trying to determine if you have gotten your bounding box
         right (which is what enables the text layout/alignment to work
-        properly), it helps to change the line in text.py
+        properly), it helps to change the line in text.py::
 
-                  if 0: bbox_artist(self, renderer)
+            if 0: bbox_artist(self, renderer)
 
         to if 1, and then the actual bounding box will be blotted along with
         your text.
@@ -401,8 +345,10 @@ class RendererBase:
         raise NotImplementedError
 
     def flipy(self):
-        """return true if y small numbers are top for renderer
-        Is used for drawing text (text.py) and images (image.py) only
+        """
+        Return true if y small numbers are top for renderer Is used
+        for drawing text (:mod:`matplotlib.text`) and images
+        (:mod:`matplotlib.image`) only
         """
         return True
 
@@ -411,50 +357,58 @@ class RendererBase:
         return 1, 1
 
     def get_texmanager(self):
+        """
+        return the :class:`matplotlib.texmanager.TexManager` instance
+        """
         if self._texmanager is None:
             from matplotlib.texmanager import TexManager
             self._texmanager = TexManager()
         return self._texmanager
 
-    def get_text_extent(self, text): # is not used, can be removed?
-        """
-        Get the text extent in window coords
-        """
-        return transforms.lbwh_to_bbox(0,0,1,1)  # your values here
-
     def get_text_width_height_descent(self, s, prop, ismath):
         """
         get the width and height, and the offset from the bottom to the
         baseline (descent), in display coords of the string s with
-        FontPropertry prop
+        :class:`~matplotlib.font_manager.FontProperties` prop
         """
-        return 1,1,1
+        raise NotImplementedError
 
     def new_gc(self):
         """
-        Return an instance of a GraphicsContextBase
+        Return an instance of a :class:`GraphicsContextBase`
         """
         return GraphicsContextBase()
 
     def points_to_pixels(self, points):
         """
         Convert points to display units
-        points - a float or a numpy array of float
+
+        *points*
+            a float or a numpy array of float
+
         return points converted to pixels
 
-        You need to override this function (unless your backend doesn't have a
-        dpi, eg, postscript or svg).
-        Some imaging systems assume some value for pixels per inch.
-        points to pixels = points * pixels_per_inch/72.0 * dpi/72.0
+        You need to override this function (unless your backend
+        doesn't have a dpi, eg, postscript or svg).  Some imaging
+        systems assume some value for pixels per inch::
+
+            points to pixels = points * pixels_per_inch/72.0 * dpi/72.0
         """
         return points
 
     def strip_math(self, s):
         return cbook.strip_math(s)
 
+    def start_rasterizing(self):
+        pass
+
+    def stop_rasterizing(self):
+        pass
+
 
 class GraphicsContextBase:
-    """An abstract base class that provides color, line styles, etc...
+    """
+    An abstract base class that provides color, line styles, etc...
     """
 
     # a mapping from dash styles to suggested offset, dash pairs
@@ -511,21 +465,27 @@ class GraphicsContextBase:
 
     def get_clip_rectangle(self):
         """
-        Return the clip rectangle as (left, bottom, width, height)
+        Return the clip rectangle as a :class:`~matplotlib.transforms.Bbox` instance
         """
         return self._cliprect
 
     def get_clip_path(self):
         """
-        Return the clip path
+        Return the clip path in the form (path, transform), where path
+        is a :class:`~matplotlib.path.Path` instance, and transform as
+        an affine transform to apply to the path before clipping.
         """
-        return self._clippath
+        if self._clippath is not None:
+            return self._clippath.get_transformed_path_and_affine()
+        return None, None
 
     def get_dashes(self):
         """
         Return the dash information as an offset dashlist tuple The
         dash list is a even size list that gives the ink on, ink off
-        in pixels.  See p107 of to postscript BLUEBOOK for more info
+        in pixels.  See p107 of to postscript `BLUEBOOK
+        <http://www-cdf.fnal.gov/offline/PostScript/BLUEBOOK.PDF>`_
+        for more info
 
         Default value is None
         """
@@ -590,16 +550,22 @@ class GraphicsContextBase:
 
     def set_clip_path(self, path):
         """
-        Set the clip path
+        Set the clip path and transformation.  Path should be a
+        :class:`~matplotlib.transforms.TransformedPath` instance.
         """
+        assert path is None or isinstance(path, transforms.TransformedPath)
         self._clippath = path
 
     def set_dashes(self, dash_offset, dash_list):
         """
         Set the dash style for the gc.
-        dash_offset is the offset (usually 0).
-        dash_list specifies the on-off sequence as points
-        (None, None) specifies a solid line
+
+        *dash_offset*
+            is the offset (usually 0).
+
+        *dash_list*
+            specifies the on-off sequence as points.  ``(None, None)`` specifies a solid line
+
         """
         self._dashes = dash_offset, dash_list
 
@@ -609,18 +575,18 @@ class GraphicsContextBase:
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
 
-        The GraphicsContext converts colors to rgb internally.  If you
-        know the color is rgb already, you can set isRGB to True to
-        avoid the performace hit of the conversion
+        The :class:`GraphicsContextBase` converts colors to rgb
+        internally.  If you know the color is rgb already, you can set
+        ``isRGB=True`` to avoid the performace hit of the conversion
         """
         if isRGB:
             self._rgb = fg
         else:
-            self._rgb = colors.colorConverter.to_rgb(fg)
+            self._rgb = colors.colorConverter.to_rgba(fg)
 
     def set_graylevel(self, frac):
         """
-        Set the foreground color to be a gray level with frac frac
+        Set the foreground color to be a gray level with *frac*
         """
         self._rgb = (frac, frac, frac)
 
@@ -666,10 +632,18 @@ class GraphicsContextBase:
 class Event:
     """
     A matplotlib event.  Attach additional attributes as defined in
-    FigureCanvas.connect.  The following attributes are defined and
-    shown with their default values
-    name                # the event name
-    canvas              # the FigureCanvas instance generating the event
+    :meth:`FigureCanvasBase.mpl_connect`.  The following attributes
+    are defined and shown with their default values
+
+    *name*
+        the event name
+
+    *canvas*
+        the FigureCanvas instance generating the event
+
+    *guiEvent*
+        the GUI event that triggered the matplotlib event
+
 
     """
     def __init__(self, name, canvas,guiEvent=None):
@@ -682,10 +656,11 @@ class DrawEvent(Event):
     """
     An event triggered by a draw operation on the canvas
 
-    Attributes are
-      name
-      canvas
-      renderer - the Renderer instance
+    In addition to the :class:`Event` attributes, the following event attributes are defined:
+
+    *renderer*
+        the :class:`RendererBase` instance for the draw event
+
     """
     def __init__(self, name, canvas, renderer):
         Event.__init__(self, name, canvas)
@@ -695,11 +670,14 @@ class ResizeEvent(Event):
     """
     An event triggered by a canvas resize
 
-    Attributes are
-      name
-      canvas
-      width   # width of the canvas in pixels
-      height  # height of the canvas in pixels
+    In addition to the :class:`Event` attributes, the following event attributes are defined:
+
+    *width*
+        width of the canvas in pixels
+
+    *height*
+        height of the canvas in pixels
+
     """
     def __init__(self, name, canvas):
         Event.__init__(self, name, canvas)
@@ -712,24 +690,33 @@ class LocationEvent(Event):
     The following additional attributes are defined and shown with
     their default values
 
-    x      = None       # x position - pixels from left of canvas
-    y      = None       # y position - pixels from bottom of canvas
-    inaxes = None       # the Axes instance if mouse us over axes
-    xdata  = None       # x coord of mouse in data coords
-    ydata  = None       # y coord of mouse in data coords
+    In addition to the :class:`Event` attributes, the following event attributes are defined:
+
+    *x*
+        x position - pixels from left of canvas
+
+    *y*
+        y position - pixels from bottom of canvas
+
+    *inaxes*
+        the :class:`~matplotlib.axes.Axes` instance if mouse is over axes
+
+    *xdata*
+        x coord of mouse in data coords
+
+    *ydata*
+        y coord of mouse in data coords
 
     """
     x      = None       # x position - pixels from left of canvas
     y      = None       # y position - pixels from right of canvas
-    button = None       # button pressed None, 1, 2, 3
     inaxes = None       # the Axes instance if mouse us over axes
     xdata  = None       # x coord of mouse in data coords
     ydata  = None       # y coord of mouse in data coords
 
     def __init__(self, name, canvas, x, y,guiEvent=None):
         """
-        x, y in figure coords, 0,0 = bottom, left
-        button pressed None, 1, 2, 3
+        *x*, *y* in figure coords, 0,0 = bottom, left
         """
         Event.__init__(self, name, canvas,guiEvent=guiEvent)
         self.x = x
@@ -740,7 +727,7 @@ class LocationEvent(Event):
             return
 
         # Find all axes containing the mouse
-        axes_list = [a for a in self.canvas.figure.get_axes() if a.in_axes(x, y)]
+        axes_list = [a for a in self.canvas.figure.get_axes() if a.in_axes(self)]
 
         if len(axes_list) == 0: # None found
             self.inaxes = None
@@ -752,7 +739,8 @@ class LocationEvent(Event):
         else: # Just found one hit
             self.inaxes = axes_list[0]
 
-        try: xdata, ydata = self.inaxes.transData.inverse_xy_tup((x, y))
+        try:
+            xdata, ydata = self.inaxes.transData.inverted().transform_point((x, y))
         except ValueError:
             self.xdata  = None
             self.ydata  = None
@@ -762,20 +750,25 @@ class LocationEvent(Event):
 
 class MouseEvent(LocationEvent):
     """
-    A mouse event (button_press_event, button_release_event, scroll_event,
-    motion_notify_event).
+    A mouse event ('button_press_event', 'button_release_event', 'scroll_event',
+    'motion_notify_event').
 
-    The following attributes are defined and shown with their default
-    values
+    In addition to the :class:`Event` and :class:`LocationEvent`
+    attributes, the following attributes are defined:
 
-    x      = None       # x position - pixels from left of canvas
-    y      = None       # y position - pixels from bottom of canvas
-    button = None       # button pressed None, 1, 2, 3, 'up', 'down'
-                          (up and down are used for scroll events)
-    key    = None       # the key pressed: None, chr(range(255), shift, win, or control
-    inaxes = None       # the Axes instance if mouse us over axes
-    xdata  = None       # x coord of mouse in data coords
-    ydata  = None       # y coord of mouse in data coords
+    *button*
+        button pressed None, 1, 2, 3, 'up', 'down' (up and down are used for scroll events)
+
+    *key*
+        the key pressed: None, chr(range(255), 'shift', 'win', or 'control'
+
+
+    Example usage::
+
+        def on_press(event):
+            print 'you pressed', event.button, event.xdata, event.ydata
+
+        cid = fig.canvas.mpl_connect('button_press_event', on_press)
 
     """
     x      = None       # x position - pixels from left of canvas
@@ -800,12 +793,33 @@ class PickEvent(Event):
     a pick event, fired when the user picks a location on the canvas
     sufficiently close to an artist.
 
-    Attrs: all the Event attrs plus
-    mouseevent : the MouseEvent that generated the pick
-    artist    : the artist picked
+    Attrs: all the :class:`Event` attributes plus
 
-    extra class dependent attrs -- eg a Line2D pick may define
-    different extra attributes than a PatchCollection pick event
+    *mouseevent*
+        the :class:`MouseEvent` that generated the pick
+
+    *artist*
+        the :class:`~matplotlib.artist.Artist` picked
+
+    other
+        extra class dependent attrs -- eg a
+        :class:`~matplotlib.lines.Line2D` pick may define different
+        extra attributes than a
+        :class:`~matplotlib.collections.PatchCollection` pick event
+
+
+    Example usage::
+
+        line, = ax.plot(rand(100), 'o', picker=5)  # 5 points tolerance
+
+        def on_pick(event):
+            thisline = event.artist
+            xdata, ydata = thisline.get_data()
+            ind = event.ind
+            print 'on pick line:', zip(xdata[ind], ydata[ind])
+
+        cid = fig.canvas.mpl_connect('pick_event', on_pick)
+
     """
     def __init__(self, name, canvas, mouseevent, artist, guiEvent=None, **kwargs):
         Event.__init__(self, name, canvas, guiEvent)
@@ -819,20 +833,25 @@ class KeyEvent(LocationEvent):
     A key event (key press, key release).
 
     Attach additional attributes as defined in
-    FigureCanvas.connect.
+    :meth:`FigureCanvasBase.mpl_connect`.
 
-    The following attributes are defined and shown with their default
-    values
+    In addition to the :class:`Event` and :class:`LocationEvent`
+    attributes, the following attributes are defined:
 
-    x      = None       # x position - pixels from left of canvas
-    y      = None       # y position - pixels from bottom of canvas
-    key    = None       # the key pressed: None, chr(range(255), shift, win, or control
-    inaxes = None       # the Axes instance if mouse us over axes
-    xdata  = None       # x coord of mouse in data coords
-    ydata  = None       # y coord of mouse in data coords
+    *key*
+        the key pressed: None, chr(range(255), shift, win, or control
 
     This interface may change slightly when better support for
-    modifier keys is included
+    modifier keys is included.
+
+
+    Example usage::
+
+        def on_key(event):
+            print 'you pressed', event.key, event.xdata, event.ydata
+
+        cid = fig.canvas.mpl_connect('key_press_event', on_key)
+
     """
     def __init__(self, name, canvas, key, x=0, y=0, guiEvent=None):
         LocationEvent.__init__(self, name, canvas, x, y, guiEvent=guiEvent)
@@ -844,9 +863,10 @@ class FigureCanvasBase:
     """
     The canvas the figure renders into.
 
-    Public attribute
+    Public attributes
 
-      figure - A Figure instance
+        *figure*
+            A :class:`matplotlib.figure.Figure` instance
 
       """
     events = (
@@ -884,8 +904,10 @@ class FigureCanvasBase:
     def onRemove(self, ev):
         """
         Mouse event processor which removes the top artist
-        under the cursor.  Connect this to the mouse_press_event
-        using canvas.mpl_connect('mouse_press_event',canvas.onRemove)
+        under the cursor.  Connect this to the 'mouse_press_event'
+        using::
+
+            canvas.mpl_connect('mouse_press_event',canvas.onRemove)
         """
         def sort_artists(artists):
             # This depends on stable sort and artists returned
@@ -903,7 +925,7 @@ class FigureCanvasBase:
         # can't delete the artist
         while h:
             print "Removing",h
-            if h.remove(): 
+            if h.remove():
                 self.draw_idle()
                 break
             parent = None
@@ -912,12 +934,14 @@ class FigureCanvasBase:
                     parent = p
                     break
             h = parent
-        
+
     def onHilite(self, ev):
         """
         Mouse event processor which highlights the artists
-        under the cursor.  Connect this to the motion_notify_event
-        using canvas.mpl_connect('motion_notify_event',canvas.onHilite)
+        under the cursor.  Connect this to the 'motion_notify_event'
+        using::
+
+            canvas.mpl_connect('motion_notify_event',canvas.onHilite)
         """
         if not hasattr(self,'_active'): self._active = dict()
 
@@ -971,22 +995,40 @@ class FigureCanvasBase:
         pass
 
     def draw_event(self, renderer):
+        """
+        This method will be call all functions connected to the
+        'draw_event' with a :class:`DrawEvent`
+        """
+
         s = 'draw_event'
         event = DrawEvent(s, self, renderer)
         self.callbacks.process(s, event)
 
     def resize_event(self):
+        """
+        This method will be call all functions connected to the
+        'resize_event' with a :class:`ResizeEvent`
+        """
+
         s = 'resize_event'
         event = ResizeEvent(s, self)
         self.callbacks.process(s, event)
 
     def key_press_event(self, key, guiEvent=None):
+        """
+        This method will be call all functions connected to the
+        'key_press_event' with a :class:`KeyEvent`
+        """
         self._key = key
         s = 'key_press_event'
         event = KeyEvent(s, self, key, self._lastx, self._lasty, guiEvent=guiEvent)
         self.callbacks.process(s, event)
 
     def key_release_event(self, key, guiEvent=None):
+        """
+        This method will be call all functions connected to the
+        'key_release_event' with a :class:`KeyEvent`
+        """
         s = 'key_release_event'
         event = KeyEvent(s, self, key, self._lastx, self._lasty, guiEvent=guiEvent)
         self.callbacks.process(s, event)
@@ -995,7 +1037,7 @@ class FigureCanvasBase:
     def pick_event(self, mouseevent, artist, **kwargs):
         """
         This method will be called by artists who are picked and will
-        fire off PickEvent callbacks registered listeners
+        fire off :class:`PickEvent` callbacks registered listeners
         """
         s = 'pick_event'
         event = PickEvent(s, self, mouseevent, artist, **kwargs)
@@ -1005,7 +1047,10 @@ class FigureCanvasBase:
         """
         Backend derived classes should call this function on any
         scroll wheel event.  x,y are the canvas coords: 0,0 is lower,
-        left.  button and key are as defined in MouseEvent
+        left.  button and key are as defined in MouseEvent.
+
+        This method will be call all functions connected to the
+        'scroll_event' with a :class:`MouseEvent` instance.
         """
         self._button = button
         s = 'scroll_event'
@@ -1017,7 +1062,11 @@ class FigureCanvasBase:
         """
         Backend derived classes should call this function on any mouse
         button press.  x,y are the canvas coords: 0,0 is lower, left.
-        button and key are as defined in MouseEvent
+        button and key are as defined in :class:`MouseEvent`.
+
+        This method will be call all functions connected to the
+        'button_press_event' with a :class:`MouseEvent` instance.
+
         """
         self._button = button
         s = 'button_press_event'
@@ -1027,8 +1076,21 @@ class FigureCanvasBase:
     def button_release_event(self, x, y, button, guiEvent=None):
         """
         Backend derived classes should call this function on any mouse
-        button release.  x,y are the canvas coords: 0,0 is lower, left.
-        button and key are as defined in MouseEvent
+        button release.
+
+        *x*
+            the canvas coordinates where 0=left
+
+        *y*
+            the canvas coordinates where 0=bottom
+
+        *guiEvent*
+            the native UI event that generated the mpl event
+
+
+        This method will be call all functions connected to the
+        'button_release_event' with a :class:`MouseEvent` instance.
+
         """
         s = 'button_release_event'
         event = MouseEvent(s, self, x, y, button, self._key, guiEvent=guiEvent)
@@ -1038,8 +1100,21 @@ class FigureCanvasBase:
     def motion_notify_event(self, x, y, guiEvent=None):
         """
         Backend derived classes should call this function on any
-        motion-notify-event. x,y are the canvas coords: 0,0 is lower, left.
-        button and key are as defined in MouseEvent
+        motion-notify-event.
+
+        *x*
+            the canvas coordinates where 0=left
+
+        *y*
+            the canvas coordinates where 0=bottom
+
+        *guiEvent*
+            the native UI event that generated the mpl event
+
+
+        This method will be call all functions connected to the
+        'motion_notify_event' with a :class:`MouseEvent` instance.
+
         """
         self._lastx, self._lasty = x, y
         s = 'motion_notify_event'
@@ -1049,13 +1124,13 @@ class FigureCanvasBase:
 
     def draw(self, *args, **kwargs):
         """
-        Render the figure
+        Render the :class:`~matplotlib.figure.Figure`
         """
         pass
 
     def draw_idle(self, *args, **kwargs):
         """
-        draw only if idle; defaults to draw but backends can overrride
+        :meth:`draw` only if idle; defaults to draw but backends can overrride
         """
         self.draw(*args, **kwargs)
 
@@ -1067,9 +1142,11 @@ class FigureCanvasBase:
         pass
 
     def get_width_height(self):
-        """return the figure width and height in points or pixels
-        (depending on the backend), truncated to integers"""
-        return int(self.figure.bbox.width()), int(self.figure.bbox.height())
+        """
+        return the figure width and height in points or pixels
+        (depending on the backend), truncated to integers
+        """
+        return int(self.figure.bbox.width), int(self.figure.bbox.height)
 
     filetypes = {
         'emf': 'Enhanced Metafile',
@@ -1087,7 +1164,7 @@ class FigureCanvasBase:
     #  a) otherwise we'd have cyclical imports, since all of these
     #     classes inherit from FigureCanvasBase
     #  b) so we don't import a bunch of stuff the user may never use
-    
+
     def print_emf(self, *args, **kwargs):
         from backends.backend_emf import FigureCanvasEMF # lazy import
         emf = self.switch_backends(FigureCanvasEMF)
@@ -1097,7 +1174,7 @@ class FigureCanvasBase:
         from backends.backend_ps import FigureCanvasPS # lazy import
         ps = self.switch_backends(FigureCanvasPS)
         return ps.print_eps(*args, **kwargs)
-    
+
     def print_pdf(self, *args, **kwargs):
         from backends.backend_pdf import FigureCanvasPdf # lazy import
         pdf = self.switch_backends(FigureCanvasPdf)
@@ -1107,7 +1184,7 @@ class FigureCanvasBase:
         from backends.backend_agg import FigureCanvasAgg # lazy import
         agg = self.switch_backends(FigureCanvasAgg)
         return agg.print_png(*args, **kwargs)
-    
+
     def print_ps(self, *args, **kwargs):
         from backends.backend_ps import FigureCanvasPS # lazy import
         ps = self.switch_backends(FigureCanvasPS)
@@ -1123,12 +1200,12 @@ class FigureCanvasBase:
         from backends.backend_svg import FigureCanvasSVG # lazy import
         svg = self.switch_backends(FigureCanvasSVG)
         return svg.print_svg(*args, **kwargs)
-    
+
     def print_svgz(self, *args, **kwargs):
         from backends.backend_svg import FigureCanvasSVG # lazy import
         svg = self.switch_backends(FigureCanvasSVG)
         return svg.print_svgz(*args, **kwargs)
-    
+
     def get_supported_filetypes(self):
         return self.filetypes
 
@@ -1138,7 +1215,7 @@ class FigureCanvasBase:
             groupings.setdefault(name, []).append(ext)
             groupings[name].sort()
         return groupings
-    
+
     def print_figure(self, filename, dpi=None, facecolor='w', edgecolor='w',
                      orientation='portrait', format=None, **kwargs):
         """
@@ -1147,13 +1224,28 @@ class FigureCanvasBase:
         face color background and you'll probably want to override this on
         hardcopy.
 
-        filename    - can also be a file object on image backends
-        orientation - only currently applies to PostScript printing.
-        dpi - the dots per inch to save the figure in; if None, use savefig.dpi
-        facecolor - the facecolor of the figure
-        edgecolor - the edgecolor of the figure
-        orientation - 'landscape' | 'portrait' (not supported on all backends)
-        format - when set, forcibly set the file format to save to
+        Arguments are:
+
+        *filename*
+            can also be a file object on image backends
+
+        *orientation*
+            only currently applies to PostScript printing.
+
+        *dpi*
+            the dots per inch to save the figure in; if None, use savefig.dpi
+
+        *facecolor*
+            the facecolor of the figure
+
+        *edgecolor*
+            the edgecolor of the figure
+
+        *orientation*  '
+            landscape' | 'portrait' (not supported on all backends)
+
+        *format*
+            when set, forcibly set the file format to save to
         """
         if format is None:
             if cbook.is_string_like(filename):
@@ -1176,12 +1268,12 @@ class FigureCanvasBase:
 
         if dpi is None:
             dpi = rcParams['savefig.dpi']
-            
-        origDPI = self.figure.dpi.get()
+
+        origDPI = self.figure.dpi
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
 
-        self.figure.dpi.set(dpi)
+        self.figure.dpi = dpi
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
 
@@ -1194,17 +1286,16 @@ class FigureCanvasBase:
                 orientation=orientation,
                 **kwargs)
         finally:
-            self.figure.dpi.set(origDPI)
+            self.figure.dpi = origDPI
             self.figure.set_facecolor(origfacecolor)
             self.figure.set_edgecolor(origedgecolor)
             self.figure.set_canvas(self)
-            self.figure.canvas.draw()
-            
+            #self.figure.canvas.draw() ## seems superfluous
         return result
 
     def get_default_filetype(self):
         raise NotImplementedError
-    
+
     def set_window_title(self, title):
         """
         Set the title text of the window containing the figure.  Note that
@@ -1227,48 +1318,77 @@ class FigureCanvasBase:
 
     def mpl_connect(self, s, func):
         """
-        Connect event with string s to func.  The signature of func is
+        Connect event with string *s* to *func*.  The signature of *func* is::
 
           def func(event)
 
-        where event is a MplEvent.  The following events are recognized
+        where event is a :class:`matplotlib.backend_bases.Event`.  The
+        following events are recognized
 
-        'resize_event',
-        'draw_event',
-        'key_press_event',
-        'key_release_event',
-        'button_press_event',
-        'button_release_event',
-        'scroll_event',
-        'motion_notify_event',
-        'pick_event',
+        - 'button_press_event'
+        - 'button_release_event'
+        - 'draw_event'
+        - 'key_press_event'
+        - 'key_release_event'
+        - 'motion_notify_event'
+        - 'pick_event'
+        - 'resize_event'
+        - 'scroll_event'
 
+        For the location events (button and key press/release), if the
+        mouse is over the axes, the variable ``event.inaxes`` will be
+        set to the :class:`~matplotlib.axes.Axes` the event occurs is
+        over, and additionally, the variables ``event.xdata`` and
+        ``event.ydata`` will be defined.  This is the mouse location
+        in data coords.  See
+        :class:`~matplotlib.backend_bases.KeyEvent` and
+        :class:`~matplotlib.backend_bases.MouseEvent` for more info.
 
-        For the three events above, if the mouse is over the axes,
-        the variable event.inaxes will be set to the axes it is over,
-        and additionally, the variables event.xdata and event.ydata
-        will be defined.  This is the mouse location in data coords.
-        See backend_bases.MplEvent.
+        Return value is a connection id that can be used with
+        :meth:`~matplotlib.backend_bases.Event.mpl_disconnect`.
 
-        return value is a connection id that can be used with
-        mpl_disconnect """
+        Example usage::
+
+            def on_press(event):
+                print 'you pressed', event.button, event.xdata, event.ydata
+
+            cid = canvas.mpl_connect('button_press_event', on_press)
+
+        """
 
         return self.callbacks.connect(s, func)
 
     def mpl_disconnect(self, cid):
         """
         disconnect callback id cid
+
+        Example usage::
+
+            cid = canvas.mpl_connect('button_press_event', on_press)
+            #...later
+            canvas.mpl_disconnect(cid)
         """
         return self.callbacks.disconnect(cid)
+
+    def flush_events(self):
+        """
+        Flush the GUI events for the figure. Implemented only for
+        backends with GUIs.
+        """
+        raise NotImplementedError
 
 
 class FigureManagerBase:
     """
     Helper class for matlab mode, wraps everything up into a neat bundle
 
-    Public attibutes
-    canvas - A FigureCanvas instance
-    num    - The figure number
+    Public attibutes:
+
+    *canvas*
+        A :class:`FigureCanvasBase` instance
+
+    *num*
+        The figure nuamber
     """
     def __init__(self, canvas, num):
         self.canvas = canvas
@@ -1305,14 +1425,21 @@ class FigureManagerBase:
             event.inaxes.grid()
             self.canvas.draw()
         elif event.key == 'l':
-            event.inaxes.toggle_log_lineary()
-            self.canvas.draw()
+            ax = event.inaxes
+            scale = ax.get_yscale()
+            if scale=='log':
+                ax.set_yscale('linear')
+                ax.figure.canvas.draw()
+            elif scale=='linear':
+                ax.set_yscale('log')
+                ax.figure.canvas.draw()
+
         elif event.key is not None and (event.key.isdigit() and event.key!='0') or event.key=='a':
             # 'a' enables all axes
             if event.key!='a':
                 n=int(event.key)-1
             for i, a in enumerate(self.canvas.figure.get_axes()):
-                if event.x is not None and event.y is not None and a.in_axes(event.x, event.y):
+                if event.x is not None and event.y is not None and a.in_axes(event):
                     if event.key=='a':
                         a.set_navigate(True)
                     else:
@@ -1345,33 +1472,40 @@ class NavigationToolbar2:
 
     backends must implement a canvas that handles connections for
     'button_press_event' and 'button_release_event'.  See
-    FigureCanvas.connect for more information
+    :meth:`FigureCanvasBase.mpl_connect` for more information
 
 
     They must also define
 
-     * save_figure - save the current figure
+      :meth:`save_figure`
+         save the current figure
 
-     * set_cursor - if you want the pointer icon to change
+      :meth:`set_cursor`
+         if you want the pointer icon to change
 
-     * _init_toolbar - create your toolbar widget
+      :meth:`_init_toolbar`
+         create your toolbar widget
 
-     * draw_rubberband (optional) : draw the zoom to rect
-       "rubberband" rectangle
+      :meth:`draw_rubberband` (optional)
+         draw the zoom to rect "rubberband" rectangle
 
-    * press : (optional) whenever a mouse button is pressed, you'll be
-       notified with the event
+      :meth:`press`  (optional)
+         whenever a mouse button is pressed, you'll be notified with
+         the event
 
-    * release : (optional) whenever a mouse button is released,
-       you'll be notified with the event
+      :meth:`release` (optional)
+         whenever a mouse button is released, you'll be notified with
+         the event
 
-    * dynamic_update (optional) dynamically update the window while
-      navigating
+      :meth:`dynamic_update` (optional)
+         dynamically update the window while navigating
 
-    * set_message (optional) - display message
+      :meth:`set_message` (optional)
+         display message
 
-    * set_history_buttons (optional) - you can change the history
-       back / forward buttons to indicate disabled / enabled state.
+      :meth:`set_history_buttons` (optional)
+         you can change the history back / forward buttons to
+         indicate disabled / enabled state.
 
     That's it, we'll do the rest!
     """
@@ -1429,8 +1563,8 @@ class NavigationToolbar2:
     def _init_toolbar(self):
         """
         This is where you actually build the GUI widgets (called by
-        __init__).  The icons home.xpm, back.xpm, forward.xpm,
-        hand.xpm, zoom_to_rect.xpm and filesave.xpm are standard
+        __init__).  The icons ``home.xpm``, ``back.xpm``, ``forward.xpm``,
+        ``hand.xpm``, ``zoom_to_rect.xpm`` and ``filesave.xpm`` are standard
         across backends (there are ppm versions in CVS also).
 
         You just need to set the callbacks
@@ -1462,7 +1596,7 @@ class NavigationToolbar2:
                     self._lastCursor = cursors.SELECT_REGION
                 if self._xypress:
                     x, y = event.x, event.y
-                    lastx, lasty, a, ind, lim, trans= self._xypress[0]
+                    lastx, lasty, a, ind, lim, trans = self._xypress[0]
                     self.draw_rubberband(event, x, y, lastx, lasty)
             elif (self._active=='PAN' and
                   self._lastCursor != cursors.MOVE):
@@ -1536,11 +1670,9 @@ class NavigationToolbar2:
 
         self._xypress=[]
         for i, a in enumerate(self.canvas.figure.get_axes()):
-            if x is not None and y is not None and a.in_axes(x, y) and a.get_navigate():
-                xmin, xmax = a.get_xlim()
-                ymin, ymax = a.get_ylim()
-                lim = xmin, xmax, ymin, ymax
-                self._xypress.append((x, y, a, i, lim,a.transData.deepcopy()))
+            if x is not None and y is not None and a.in_axes(event) and a.get_navigate():
+                a.start_pan(x, y, event.button)
+                self._xypress.append((a, i))
                 self.canvas.mpl_disconnect(self._idDrag)
                 self._idDrag=self.canvas.mpl_connect('motion_notify_event', self.drag_pan)
 
@@ -1563,11 +1695,9 @@ class NavigationToolbar2:
 
         self._xypress=[]
         for i, a in enumerate(self.canvas.figure.get_axes()):
-            if x is not None and y is not None and a.in_axes(x, y) and a.get_navigate():
-                xmin, xmax = a.get_xlim()
-                ymin, ymax = a.get_ylim()
-                lim = xmin, xmax, ymin, ymax
-                self._xypress.append(( x, y, a, i, lim, a.transData.deepcopy() ))
+            if x is not None and y is not None and a.in_axes(event) \
+                    and a.get_navigate() and a.can_zoom():
+                self._xypress.append(( x, y, a, i, a.viewLim.frozen(), a.transData.frozen()))
 
         self.press(event)
 
@@ -1580,13 +1710,11 @@ class NavigationToolbar2:
             lims.append( (xmin, xmax, ymin, ymax) )
             # Store both the original and modified positions
             pos.append( (
-                    tuple( a.get_position(True) ),
-                    tuple( a.get_position() ) ) )
+                    a.get_position(True).frozen(),
+                    a.get_position().frozen() ) )
         self._views.push(lims)
         self._positions.push(pos)
         self.set_history_buttons()
-
-
 
     def release(self, event):
         'this will be called whenever mouse button is released'
@@ -1596,8 +1724,10 @@ class NavigationToolbar2:
         'the release mouse button callback in pan/zoom mode'
         self.canvas.mpl_disconnect(self._idDrag)
         self._idDrag=self.canvas.mpl_connect('motion_notify_event', self.mouse_move)
+        for a, ind in self._xypress:
+            a.end_pan()
         if not self._xypress: return
-        self._xypress = None
+        self._xypress = []
         self._button_pressed=None
         self.push_current()
         self.release(event)
@@ -1606,92 +1736,17 @@ class NavigationToolbar2:
     def drag_pan(self, event):
         'the drag callback in pan/zoom mode'
 
-        def format_deltas(event,dx,dy):
-            if event.key=='control':
-                if(abs(dx)>abs(dy)):
-                    dy = dx
-                else:
-                    dx = dy
-            elif event.key=='x':
-                dy = 0
-            elif event.key=='y':
-                dx = 0
-            elif event.key=='shift':
-                if 2*abs(dx) < abs(dy):
-                    dx=0
-                elif 2*abs(dy) < abs(dx):
-                    dy=0
-                elif(abs(dx)>abs(dy)):
-                    dy=dy/abs(dy)*abs(dx)
-                else:
-                    dx=dx/abs(dx)*abs(dy)
-            return (dx,dy)
-
-        for cur_xypress in self._xypress:
-            lastx, lasty, a, ind, lim, trans = cur_xypress
-            xmin, xmax, ymin, ymax = lim
+        for a, ind in self._xypress:
             #safer to use the recorded button at the press than current button:
             #multiple button can get pressed during motion...
-            if self._button_pressed==1:
-                lastx, lasty = trans.inverse_xy_tup( (lastx, lasty) )
-                x, y = trans.inverse_xy_tup( (event.x, event.y) )
-                if a.get_xscale()=='log':
-                    dx=1-lastx/x
-                else:
-                    dx=x-lastx
-                if a.get_yscale()=='log':
-                    dy=1-lasty/y
-                else:
-                    dy=y-lasty
-
-                dx,dy=format_deltas(event,dx,dy)
-
-                if a.get_xscale()=='log':
-                    xmin *= 1-dx
-                    xmax *= 1-dx
-                else:
-                    xmin -= dx
-                    xmax -= dx
-                if a.get_yscale()=='log':
-                    ymin *= 1-dy
-                    ymax *= 1-dy
-                else:
-                    ymin -= dy
-                    ymax -= dy
-            elif self._button_pressed==3:
-                try:
-                    dx=(lastx-event.x)/float(a.bbox.width())
-                    dy=(lasty-event.y)/float(a.bbox.height())
-                    dx,dy=format_deltas(event,dx,dy)
-                    if a.get_aspect() != 'auto':
-                        dx = 0.5*(dx + dy)
-                        dy = dx
-                    alphax = pow(10.0,dx)
-                    alphay = pow(10.0,dy)#use logscaling, avoid singularities and smother scaling...
-                    lastx, lasty = trans.inverse_xy_tup( (lastx, lasty) )
-                    if a.get_xscale()=='log':
-                        xmin = lastx*(xmin/lastx)**alphax
-                        xmax = lastx*(xmax/lastx)**alphax
-                    else:
-                        xmin = lastx+alphax*(xmin-lastx)
-                        xmax = lastx+alphax*(xmax-lastx)
-                    if a.get_yscale()=='log':
-                        ymin = lasty*(ymin/lasty)**alphay
-                        ymax = lasty*(ymax/lasty)**alphay
-                    else:
-                        ymin = lasty+alphay*(ymin-lasty)
-                        ymax = lasty+alphay*(ymax-lasty)
-                except OverflowError:
-                    warnings.warn('Overflow while panning')
-                    return
-            a.set_xlim(xmin, xmax)
-            a.set_ylim(ymin, ymax)
-
+            a.drag_pan(self._button_pressed, event.key, event.x, event.y)
         self.dynamic_update()
 
     def release_zoom(self, event):
         'the release mouse button callback in zoom to rect mode'
         if not self._xypress: return
+
+        last_a = []
 
         for cur_xypress in self._xypress:
             x, y = event.x, event.y
@@ -1703,58 +1758,73 @@ class NavigationToolbar2:
                 self.draw()
                 return
 
-            xmin, ymin, xmax, ymax = lim
+            x0, y0, x1, y1 = lim.extents
 
             # zoom to rect
-            lastx, lasty = a.transData.inverse_xy_tup( (lastx, lasty) )
-            x, y = a.transData.inverse_xy_tup( (x, y) )
+            inverse = a.transData.inverted()
+            lastx, lasty = inverse.transform_point( (lastx, lasty) )
+            x, y = inverse.transform_point( (x, y) )
             Xmin,Xmax=a.get_xlim()
             Ymin,Ymax=a.get_ylim()
 
-            if Xmin < Xmax:
-                if x<lastx:  xmin, xmax = x, lastx
-                else: xmin, xmax = lastx, x
-                if xmin < Xmin: xmin=Xmin
-                if xmax > Xmax: xmax=Xmax
-            else:
-                if x>lastx:  xmin, xmax = x, lastx
-                else: xmin, xmax = lastx, x
-                if xmin > Xmin: xmin=Xmin
-                if xmax < Xmax: xmax=Xmax
+            # detect twinx,y axes and avoid double zooming
+            twinx, twiny = False, False
+            if last_a:
+                for la in last_a:
+                    if a.get_shared_x_axes().joined(a,la): twinx=True
+                    if a.get_shared_y_axes().joined(a,la): twiny=True
+            last_a.append(a)
 
-            if Ymin < Ymax:
-                if y<lasty:  ymin, ymax = y, lasty
-                else: ymin, ymax = lasty, y
-                if ymin < Ymin: ymin=Ymin
-                if ymax > Ymax: ymax=Ymax
+            if twinx:
+                x0, x1 = Xmin, Xmax
             else:
-                if y>lasty:  ymin, ymax = y, lasty
-                else: ymin, ymax = lasty, y
-                if ymin > Ymin: ymin=Ymin
-                if ymax < Ymax: ymax=Ymax
+                if Xmin < Xmax:
+                    if x<lastx:  x0, x1 = x, lastx
+                    else: x0, x1 = lastx, x
+                    if x0 < Xmin: x0=Xmin
+                    if x1 > Xmax: x1=Xmax
+                else:
+                    if x>lastx:  x0, x1 = x, lastx
+                    else: x0, x1 = lastx, x
+                    if x0 > Xmin: x0=Xmin
+                    if x1 < Xmax: x1=Xmax
+
+            if twiny:
+                y0, y1 = Ymin, Ymax
+            else:
+                if Ymin < Ymax:
+                    if y<lasty:  y0, y1 = y, lasty
+                    else: y0, y1 = lasty, y
+                    if y0 < Ymin: y0=Ymin
+                    if y1 > Ymax: y1=Ymax
+                else:
+                    if y>lasty:  y0, y1 = y, lasty
+                    else: y0, y1 = lasty, y
+                    if y0 > Ymin: y0=Ymin
+                    if y1 < Ymax: y1=Ymax
 
             if self._button_pressed == 1:
-                a.set_xlim((xmin, xmax))
-                a.set_ylim((ymin, ymax))
+                a.set_xlim((x0, x1))
+                a.set_ylim((y0, y1))
             elif self._button_pressed == 3:
                 if a.get_xscale()=='log':
-                    alpha=npy.log(Xmax/Xmin)/npy.log(xmax/xmin)
-                    x1=pow(Xmin/xmin,alpha)*Xmin
-                    x2=pow(Xmax/xmin,alpha)*Xmin
+                    alpha=np.log(Xmax/Xmin)/np.log(x1/x0)
+                    rx1=pow(Xmin/x0,alpha)*Xmin
+                    rx2=pow(Xmax/x0,alpha)*Xmin
                 else:
-                    alpha=(Xmax-Xmin)/(xmax-xmin)
-                    x1=alpha*(Xmin-xmin)+Xmin
-                    x2=alpha*(Xmax-xmin)+Xmin
+                    alpha=(Xmax-Xmin)/(x1-x0)
+                    rx1=alpha*(Xmin-x0)+Xmin
+                    rx2=alpha*(Xmax-x0)+Xmin
                 if a.get_yscale()=='log':
-                    alpha=npy.log(Ymax/Ymin)/npy.log(ymax/ymin)
-                    y1=pow(Ymin/ymin,alpha)*Ymin
-                    y2=pow(Ymax/ymin,alpha)*Ymin
+                    alpha=np.log(Ymax/Ymin)/np.log(y1/y0)
+                    ry1=pow(Ymin/y0,alpha)*Ymin
+                    ry2=pow(Ymax/y0,alpha)*Ymin
                 else:
-                    alpha=(Ymax-Ymin)/(ymax-ymin)
-                    y1=alpha*(Ymin-ymin)+Ymin
-                    y2=alpha*(Ymax-ymin)+Ymin
-                a.set_xlim((x1, x2))
-                a.set_ylim((y1, y2))
+                    alpha=(Ymax-Ymin)/(y1-y0)
+                    ry1=alpha*(Ymin-y0)+Ymin
+                    ry2=alpha*(Ymax-y0)+Ymin
+                a.set_xlim((rx1, rx2))
+                a.set_ylim((ry1, ry2))
 
         self.draw()
         self._xypress = None
@@ -1808,7 +1878,7 @@ class NavigationToolbar2:
 
     def set_cursor(self, cursor):
         """
-        Set the current cursor to one of the backend_bases.Cursors
+        Set the current cursor to one of the :class:`Cursors`
         enums values
         """
         pass
@@ -1851,5 +1921,3 @@ class NavigationToolbar2:
     def set_history_buttons(self):
         'enable or disable back/forward button'
         pass
-
-

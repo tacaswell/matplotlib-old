@@ -1,6 +1,8 @@
 /* A python interface to freetype2 */
 #ifndef _FT2FONT_H
 #define _FT2FONT_H
+#include "CXX/Extensions.hxx"
+#include "CXX/Objects.hxx"
 #include <iostream>
 #include <vector>
 #include <string>
@@ -15,8 +17,6 @@ extern "C" {
 #include FT_TYPE1_TABLES_H
 #include FT_TRUETYPE_TABLES_H
 }
-#include "CXX/Extensions.hxx"
-#include "CXX/Objects.hxx"
 
 
 // the freetype string rendered into a width, height buffer
@@ -45,6 +45,8 @@ public:
   Py::Object py_draw_rect(const Py::Tuple & args);
   static char draw_rect_filled__doc__ [];
   Py::Object py_draw_rect_filled(const Py::Tuple & args);
+  static char as_array__doc__ [];
+  Py::Object py_as_array(const Py::Tuple & args);
   static char as_str__doc__ [];
   Py::Object py_as_str(const Py::Tuple & args);
   static char as_rgb_str__doc__ [];
@@ -66,7 +68,7 @@ public:
   void makeRgbCopy();
   void makeRgbaCopy();
 
-  void resize(unsigned long width, unsigned long height);
+  void resize(long width, long height);
 };
 
 

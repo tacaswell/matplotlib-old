@@ -14,8 +14,6 @@ for charcode, glyphind in items:
     print charcode, glyphind
 """
 
-from sets import Set
-
 latex_to_bakoma = {
     r'\oint'                : ('cmex10',  45),
     r'\bigodot'             : ('cmex10',  50),
@@ -92,7 +90,6 @@ latex_to_bakoma = {
     r'\phi'                 : ('cmmi10',  42),
     r'\chi'                 : ('cmmi10',  17),
     r'\psi'                 : ('cmmi10',  31),
-
     r'|'                    : ('cmsy10',  47),
     r'\|'                   : ('cmsy10',  47),
     r'('                    : ('cmr10',  119),
@@ -1975,7 +1972,7 @@ tex2uni = {
 'napprox': 8777,
 'ast': 8727,
 'twoheaduparrow': 8607,
-'doublebarwedge ?': 8966,
+'doublebarwedge': 8966,
 'Sigma': 931,
 'leftharpoonaccent': 8400,
 'ntrianglelefteq': 8940,
@@ -2349,6 +2346,7 @@ stix_virtual_fonts = {
             ],
         'it':
             [
+            (0x0030, 0x0039, 'rm', 0x1d7d8), # 0-9
             (0x0041, 0x0041, 'it', 0xe154),  # A-B
             (0x0043, 0x0043, 'it', 0x2102),  # C (missing in beta STIX fonts)
             (0x0044, 0x0044, 'it', 0x2145),  # D
@@ -2524,5 +2522,3 @@ stix_virtual_fonts = {
         (0x0061, 0x007a, 'rm', 0x1d68a)  # a-z
         ],
     }
-
-

@@ -1,29 +1,39 @@
 """
-Figure class -- add docstring here!
-"""
-import os
-import sys
+The figure module provides the top-level
+:class:`~matplotlib.artist.Artist`, the :class:`Figure`, which
+contains all the plot elements.  The following classes are defined
 
-import numpy as npy
+:class:`SubplotParams`
+    control the default spacing of the subplots
+
+:class:`BlockingMouseInput`
+    creates a callable object to retrieve mouse clicks in a blocking way for interactive sessions
+
+:class:`Figure`
+    top level container for all plot elements
+
+
+"""
+import numpy as np
+import time
 
 import artist
 from artist import Artist
-from axes import Axes, Subplot, PolarSubplot, PolarAxes
+from axes import Axes, SubplotBase, subplot_class_factory
 from cbook import flatten, allequal, Stack, iterable, dedent
 import _image
 import colorbar as cbar
-from colors import Normalize, rgb2hex
 from image import FigureImage
 from matplotlib import rcParams
-from patches import Rectangle, Polygon
+from patches import Rectangle
 from text import Text, _process_text_args
 
 from legend import Legend
-from transforms import Bbox, Value, Point, get_bbox_transform, unit_bbox
-from ticker import FormatStrFormatter
-from cm import ScalarMappable
-from contour import ContourSet
-import warnings
+from transforms import Affine2D, Bbox, BboxTransformTo, TransformedBbox
+from projections import projection_factory, get_projection_names, \
+    get_projection_class
+
+import matplotlib.cbook as cbook
 
 class SubplotParams:
     """
@@ -35,18 +45,24 @@ class SubplotParams:
         All dimensions are fraction of the figure width or height.
         All values default to their rc params
 
-        The following attributes are available:
+        The following attributes are available
 
-        left : the left side of the subplots of the figure
-        right : the right side of the subplots of the figure
-        bottom : the bottom of the subplots of the figure
-        top : the top of the subplots of the figure
-        wspace : the amount of width reserved for blank space between subplots
-        hspace : the amount of height reserved for white space between subplots
-
-        validate : make sure the params are in a legal state
-        (left<right, etc)
+        *left*  = 0.125
+            the left side of the subplots of the figure
+        *right* = 0.9
+            the right side of the subplots of the figure
+        *bottom* = 0.1
+            the bottom of the subplots of the figure
+        *top* = 0.9
+            the top of the subplots of the figure
+        *wspace* = 0.2
+            the amount of width reserved for blank space between subplots
+        *hspace* = 0.2
+            the amount of height reserved for white space between subplots
+        *validate*
+            make sure the params are in a legal state (*left*<*right*, etc)
         """
+
         self.validate = True
         self.update(left, bottom, right, top, wspace, hspace)
 
@@ -102,10 +118,108 @@ class SubplotParams:
         setattr(self, s, val)
 
 
+class BlockingMouseInput(object):
+    """
+    Class that creates a callable object to retrieve mouse clicks in a
+    blocking way.
+    """
+    def __init__(self, fig):
+        self.fig = fig
+
+
+    def on_click(self, event):
+        """
+        Event handler that will be passed to the current figure to
+        retrieve clicks.
+        """
+        if event.button == 3:
+            # If it's a right click, pop the last coordinates.
+            if len(self.clicks) > 0:
+                self.clicks.pop()
+                if self.show_clicks:
+                    mark = self.marks.pop()
+                    mark.remove()
+                    self.fig.canvas.draw()
+        elif event.button == 2 and self.n < 0:
+            # If it's a middle click, and we are in infinite mode, finish
+            self.done = True
+        elif event.inaxes:
+            # If it's a valid click, append the coordinates to the list
+            self.clicks.append((event.xdata, event.ydata))
+            if self.verbose:
+                print "input %i: %f,%f" % (len(self.clicks),
+                                    event.xdata, event.ydata)
+            if self.show_clicks:
+                self.marks.extend(
+                    event.inaxes.plot([event.xdata,], [event.ydata,], 'r+') )
+                self.fig.canvas.draw()
+            if self.n > 0 and len(self.clicks) >= self.n:
+                self.done = True
+
+
+    def __call__(self, n=1, timeout=30, verbose=False, show_clicks=True):
+        """
+        Blocking call to retrieve n coordinate pairs through mouse
+        clicks.
+        """
+        self.verbose     = verbose
+        self.done        = False
+        self.clicks      = []
+        self.show_clicks = True
+        self.marks       = []
+
+        assert isinstance(n, int), "Requires an integer argument"
+        self.n = n
+
+        # Ensure that the figure is shown
+        self.fig.show()
+        # connect the click events to the on_click function call
+        self.callback = self.fig.canvas.mpl_connect('button_press_event',
+                                                    self.on_click)
+        # wait for n clicks
+        counter = 0
+        while not self.done:
+            self.fig.canvas.flush_events()
+            time.sleep(0.01)
+
+            # check for a timeout
+            counter += 1
+            if timeout > 0 and counter > timeout/0.01:
+                print "ginput timeout";
+                break;
+
+        # Disconnect the event, clean the figure, and return what we have
+        self.fig.canvas.mpl_disconnect(self.callback)
+        self.callback = None
+        if self.show_clicks:
+            for mark in self.marks:
+                mark.remove()
+            self.fig.canvas.draw()
+        return self.clicks
+
+
 class Figure(Artist):
 
+    """
+    The Figure instance supports callbacks through a *callbacks*
+    attribute which is a :class:`matplotlib.cbook.CallbackRegistry`
+    instance.  The events you can connect to are 'dpi_changed', and
+    the callback will be called with ``func(fig)`` where fig is the
+    :class:`Figure` instance.
+
+    The figure patch is drawn by a the attribute
+
+    *figurePatch*
+       a :class:`matplotlib.patches.Rectangle` instance
+    *suppressComposite
+       for multiple figure images, the figure will make composite
+       images depending on the renderer option_image_nocomposite
+       function.  If suppressComposite is True|False, this will
+       override the renderer
+    """
+
     def __str__(self):
-        return "Figure(%gx%g)"%(self.figwidth.get(),self.figheight.get())
+        return "Figure(%gx%g)" % tuple(self.bbox.size)
 
     def __init__(self,
                  figsize   = None,  # defaults to rc figure.figsize
@@ -117,30 +231,38 @@ class Figure(Artist):
                  subplotpars = None, # default to rc
                  ):
         """
-        figsize is a w,h tuple in inches
-        dpi is dots per inch
-        subplotpars is a SubplotParams instance, defaults to rc
+        *figsize*
+            w,h tuple in inches
+        *dpi*
+            dots per inch
+        *facecolor*
+            the figure patch facecolor; defaults to rc ``figure.facecolor``
+        *edgecolor*
+            the figure patch edge color; defaults to rc ``figure.edgecolor``
+        *linewidth*
+            the figure patch edge linewidth; the default linewidth of the frame
+        *frameon*
+            if False, suppress drawing the figure frame
+        *subplotpars*
+            a :class:`SubplotParams` instance, defaults to rc
         """
         Artist.__init__(self)
+
+        self.callbacks = cbook.CallbackRegistry(('dpi_changed', ))
 
         if figsize is None  : figsize   = rcParams['figure.figsize']
         if dpi is None      : dpi       = rcParams['figure.dpi']
         if facecolor is None: facecolor = rcParams['figure.facecolor']
         if edgecolor is None: edgecolor = rcParams['figure.edgecolor']
 
-        self.dpi = Value(dpi)
-        self.figwidth = Value(figsize[0])
-        self.figheight = Value(figsize[1])
-        self.ll = Point( Value(0), Value(0) )
-        self.ur = Point( self.figwidth*self.dpi,
-                         self.figheight*self.dpi )
-        self.bbox = Bbox(self.ll, self.ur)
+        self.dpi_scale_trans = Affine2D()
+        self.dpi = dpi
+        self.bbox_inches = Bbox.from_bounds(0, 0, *figsize)
+        self.bbox = TransformedBbox(self.bbox_inches, self.dpi_scale_trans)
 
         self.frameon = frameon
 
-        self.transFigure = get_bbox_transform( unit_bbox(), self.bbox)
-
-
+        self.transFigure = BboxTransformTo(self.bbox)
 
         self.figurePatch = Rectangle(
             xy=(0,0), width=1, height=1,
@@ -160,8 +282,15 @@ class Figure(Artist):
         self._axstack = Stack()  # maintain the current axes
         self.axes = []
         self.clf()
-
         self._cachedRenderer = None
+
+    def _get_dpi(self):
+        return self._dpi
+    def _set_dpi(self, dpi):
+        self._dpi = dpi
+        self.dpi_scale_trans.clear().scale(dpi, dpi)
+        self.callbacks.process('dpi_changed', self)
+    dpi = property(_get_dpi, _set_dpi)
 
     def autofmt_xdate(self, bottom=0.2, rotation=30, ha='right'):
         """
@@ -172,15 +301,14 @@ class Figure(Artist):
         bottom subplot and turn them off on other subplots, as well as
         turn off xlabels.
 
-
-        bottom : the bottom of the subplots for subplots_adjust
-        rotation: the rotation of the xtick labels
-        ha : the horizontal alignment of the xticklabels
-
-
+        *bottom*
+            the bottom of the subplots for :meth:`subplots_adjust`
+        *rotation*
+            the rotation of the xtick labels
+        *ha*
+            the horizontal alignment of the xticklabels
         """
-
-        allsubplots = npy.alltrue([hasattr(ax, 'is_last_row') for ax in self.axes])
+        allsubplots = np.alltrue([hasattr(ax, 'is_last_row') for ax in self.axes])
         if len(self.axes)==1:
             for label in ax.get_xticklabels():
                 label.set_ha(ha)
@@ -203,6 +331,7 @@ class Figure(Artist):
     def get_children(self):
         'get a list of artists contained in the figure'
         children = [self.figurePatch]
+        children.extend(self.artists)
         children.extend(self.axes)
         children.extend(self.lines)
         children.extend(self.patches)
@@ -212,7 +341,8 @@ class Figure(Artist):
         return children
 
     def contains(self, mouseevent):
-        """Test whether the mouse event occurred on the figure.
+        """
+        Test whether the mouse event occurred on the figure.
 
         Returns True,{}
         """
@@ -225,6 +355,39 @@ class Figure(Artist):
     def get_window_extent(self, *args, **kwargs):
         'get the figure bounding box in display space; kwargs are void'
         return self.bbox
+
+    def suptitle(self, t, **kwargs):
+        """
+        Add a centered title to the figure.
+
+        kwargs are :class:`matplotlib.text.Text` properties.  Using figure
+        coordinates, the defaults are::
+
+          *x* = 0.5
+              the x location of text in figure coords
+          *y* = 0.98
+              the y location of the text in figure coords
+          *horizontalalignment* = 'center'
+              the horizontal alignment of the text
+          *verticalalignment* = 'top'
+              the vertical alignment of the text
+
+        A :class:`matplotlib.text.Text` instance is returned.
+
+        Example::
+
+          fig.subtitle('this is the figure title', fontsize=12)
+        """
+        x = kwargs.pop('x', 0.5)
+        y = kwargs.pop('y', 0.98)
+        if ('horizontalalignment' not in kwargs) and ('ha' not in kwargs):
+            kwargs['horizontalalignment'] = 'center'
+
+        if ('verticalalignment' not in kwargs) and ('va' not in kwargs):
+            kwargs['verticalalignment'] = 'top'
+
+        t = self.text(x, y, t, **kwargs)
+        return t
 
     def set_canvas(self, canvas):
         """
@@ -239,10 +402,11 @@ class Figure(Artist):
         Set the hold state.  If hold is None (default), toggle the
         hold state.  Else set the hold state to boolean value b.
 
-        Eg
-        hold()      # toggle hold
-        hold(True)  # hold is on
-        hold(False) # hold is off
+        Eg::
+
+            hold()      # toggle hold
+            hold(True)  # hold is on
+            hold(False) # hold is off
         """
         if b is None: self._hold = not self._hold
         else: self._hold = b
@@ -257,45 +421,51 @@ class Figure(Artist):
                  vmax=None,
                  origin=None):
         """
-        FIGIMAGE(X) # add non-resampled array to figure
+        call signatures::
 
-        FIGIMAGE(X, xo, yo) # with pixel offsets
+          figimage(X, **kwargs)
 
-        FIGIMAGE(X, **kwargs) # control interpolation ,scaling, etc
+        adds a non-resampled array *X* to the figure.
 
-        Add a nonresampled figure to the figure from array X.  xo and yo are
-        offsets in pixels
+        ::
 
-        X must be a float array
+          figimage(X, xo, yo)
 
-            If X is MxN, assume luminance (grayscale)
-            If X is MxNx3, assume RGB
-            If X is MxNx4, assume RGBA
+        with pixel offsets *xo*, *yo*,
 
-        The following kwargs are allowed:
+        *X* must be a float array:
 
-          * cmap is a cm colormap instance, eg cm.jet.  If None, default to
-            the rc image.cmap valuex
+        * If *X* is MxN, assume luminance (grayscale)
+        * If *X* is MxNx3, assume RGB
+        * If *X* is MxNx4, assume RGBA
 
-          * norm is a matplotlib.colors.Normalize instance; default is
-            normalization().  This scales luminance -> 0-1
+        Optional keyword arguments:
 
-          * vmin and vmax are used to scale a luminance image to 0-1.  If
-            either is None, the min and max of the luminance values will be
-            used.  Note if you pass a norm instance, the settings for vmin and
-            vmax will be ignored.
+          =========   ==========================================================
+          Keyword     Description
+          =========   ==========================================================
+          xo or yo    An integer, the *x* and *y* image offset in pixels
+          cmap        a :class:`matplotlib.cm.ColorMap` instance, eg cm.jet.
+                      If None, default to the rc ``image.cmap`` value
+          norm        a :class:`matplotlib.colors.Normalize` instance. The
+                      default is normalization().  This scales luminance -> 0-1
+          vmin|vmax   are used to scale a luminance image to 0-1.  If either is
+                      None, the min and max of the luminance values will be
+                      used.  Note if you pass a norm instance, the settings for
+                      *vmin* and *vmax* will be ignored.
+          alpha       the alpha blending value, default is 1.0
+          origin      [ 'upper' | 'lower' ] Indicates where the [0,0] index of
+                      the array is in the upper left or lower left corner of
+                      the axes. Defaults to the rc image.origin value
+          =========   ==========================================================
 
-          * alpha = 1.0 : the alpha blending value
+        figimage complements the axes image
+        (:meth:`~matplotlib.axes.Axes.imshow`) which will be resampled
+        to fit the current axes.  If you want a resampled image to
+        fill the entire figure, you can define an
+        :class:`~matplotlib.axes.Axes` with size [0,1,0,1].
 
-          * origin is either 'upper' or 'lower', which indicates where the [0,0]
-            index of the array is in the upper left or lower left corner of
-            the axes.  Defaults to the rc image.origin value
-
-        This complements the axes image (Axes.imshow) which will be resampled
-        to fit the current axes.  If you want a resampled image to fill the
-        entire figure, you can define an Axes with size [0,1,0,1].
-
-        A image.FigureImage instance is returned.
+        An :class:`matplotlib.image.FigureImage` instance is returned.
         """
 
         if not self._hold: self.clf()
@@ -319,10 +489,12 @@ class Figure(Artist):
 
         Set the figure size in inches
 
-        Usage: set_size_inches(self, w,h)  OR
-               set_size_inches(self, (w,h) )
+        Usage::
 
-        optional kwarg forward=True will cause the canvas size to be
+             fig.set_size_inches(w,h)  # OR
+             fig.set_size_inches((w,h) )
+
+        optional kwarg *forward=True* will cause the canvas size to be
         automatically updated; eg you can resize the figure window
         from the shell
 
@@ -337,11 +509,12 @@ class Figure(Artist):
             w,h = args[0]
         else:
             w,h = args
-        self.figwidth.set(w)
-        self.figheight.set(h)
+
+        dpival = self.dpi
+        self.bbox_inches.p1 = w, h
 
         if forward:
-            dpival = self.dpi.get()
+            dpival = self.dpi
             canvasw = w*dpival
             canvash = h*dpival
             manager = getattr(self.canvas, 'manager', None)
@@ -349,7 +522,7 @@ class Figure(Artist):
                 manager.resize(int(canvasw), int(canvash))
 
     def get_size_inches(self):
-        return self.figwidth.get(), self.figheight.get()
+        return self.bbox_inches.p1
 
     def get_edgecolor(self):
         'Get the edge color of the Figure rectangle'
@@ -361,15 +534,15 @@ class Figure(Artist):
 
     def get_figwidth(self):
         'Return the figwidth as a float'
-        return self.figwidth.get()
+        return self.bbox_inches.width
 
     def get_figheight(self):
         'Return the figheight as a float'
-        return self.figheight.get()
+        return self.bbox_inches.height
 
     def get_dpi(self):
         'Return the dpi as a float'
-        return self.dpi.get()
+        return self.dpi
 
     def get_frameon(self):
         'get the boolean indicating frameon'
@@ -397,7 +570,7 @@ class Figure(Artist):
 
         ACCEPTS: float
         """
-        self.dpi.set(val)
+        self.dpi = val
 
     def set_figwidth(self, val):
         """
@@ -405,7 +578,7 @@ class Figure(Artist):
 
         ACCEPTS: float
         """
-        self.figwidth.set(val)
+        self.bbox_inches.x1 = val
 
     def set_figheight(self, val):
         """
@@ -413,7 +586,7 @@ class Figure(Artist):
 
         ACCEPTS: float
         """
-        self.figheight.set(val)
+        self.bbox_inches.y1 = val
 
     def set_frameon(self, b):
         """
@@ -460,14 +633,18 @@ class Figure(Artist):
         """
         Add an a axes with axes rect [left, bottom, width, height] where all
         quantities are in fractions of figure width and height.  kwargs are
-        legal Axes kwargs plus "polar" which sets whether to create a polar axes
+        legal Axes kwargs plus "projection" which sets the projection type
+        of the axes.  (For backward compatibility, *polar=True* may also be
+        provided, which is equivalent to *projection='polar'*).
+        Valid values for "projection" are: %s.  Some of these projections
+        support additional kwargs, which may be provided to add_axes::
 
             rect = l,b,w,h
-            add_axes(rect)
-            add_axes(rect, frameon=False, axisbg='g')
-            add_axes(rect, polar=True)
-            add_axes(ax)   # add an Axes instance
-
+            fig.add_axes(rect)
+            fig.add_axes(rect, frameon=False, axisbg='g')
+            fig.add_axes(rect, polar=True)
+            fig.add_axes(rect, projection='polar')
+            fig.add_axes(ax)   # add an Axes instance
 
         If the figure already has an axes with key *args, *kwargs then it will
         simply make that axes current and return it.  If you do not want this
@@ -475,16 +652,16 @@ class Figure(Artist):
         use a unique set of args and kwargs.  The artist "label" attribute has
         been exposed for this purpose.  Eg, if you want two axes that are
         otherwise identical to be added to the figure, make sure you give them
-        unique labels:
+        unique labels::
 
-            add_axes(rect, label='axes1')
-            add_axes(rect, label='axes2')
+            fig.add_axes(rect, label='axes1')
+            fig.add_axes(rect, label='axes2')
 
-        The Axes instance will be returned
+        The :class:`~matplotlib.axes.Axes` instance will be returned.
 
         The following kwargs are supported:
-        %(Axes)s
-        """
+        %s
+        """ % (", ".join(get_projection_names()), '%(Axes)s')
 
         key = self._make_key(*args, **kwargs)
 
@@ -500,12 +677,16 @@ class Figure(Artist):
         else:
             rect = args[0]
             ispolar = kwargs.pop('polar', False)
-
+            projection = kwargs.pop('projection', None)
             if ispolar:
-                a = PolarAxes(self, rect, **kwargs)
-            else:
-                a = Axes(self, rect, **kwargs)
+                if projection is not None and projection != 'polar':
+                    raise ValueError(
+                        "polar=True, yet projection='%s'. " +
+                        "Only one of these arguments should be supplied." %
+                        projection)
+                projection = 'polar'
 
+            a = projection_factory(projection, self, rect, **kwargs)
 
         self.axes.append(a)
         self._axstack.push(a)
@@ -517,23 +698,29 @@ class Figure(Artist):
 
     def add_subplot(self, *args, **kwargs):
         """
-        Add a subplot.  Examples
+        Add a subplot.  Examples:
 
-            add_subplot(111)
-            add_subplot(1,1,1)            # equivalent but more general
-            add_subplot(212, axisbg='r')  # add subplot with red background
-            add_subplot(111, polar=True)  # add a polar subplot
-            add_subplot(sub)              # add Subplot instance sub
+            fig.add_subplot(111)
+            fig.add_subplot(1,1,1)            # equivalent but more general
+            fig.add_subplot(212, axisbg='r')  # add subplot with red background
+            fig.add_subplot(111, polar=True)  # add a polar subplot
+            fig.add_subplot(sub)              # add Subplot instance sub
 
-        kwargs are legal Axes kwargs plus"polar" which sets whether to create a
-        polar axes.  The Axes instance will be returned.
+        *kwargs* are legal :class:`!matplotlib.axes.Axes` kwargs plus *projection*, which chooses
+        a projection type for the axes.  (For backward compatibility,
+        *polar=True* may also be provided, which is equivalent to
+        *projection='polar'*).  Valid values for *projection* are: %s.
+        Some of these projections support additional *kwargs*, which may
+        be provided to :meth:`add_axes`.
 
-        If the figure already has a subplot with key *args, *kwargs then it will
+        The :class:`~matplotlib.axes.Axes` instance will be returned.
+
+        If the figure already has a subplot with key *args*, *kwargs* then it will
         simply make that subplot current and return it
 
         The following kwargs are supported:
-        %(Axes)s
-        """
+        %s
+        """ % (", ".join(get_projection_names()), "%(Axes)s")
 
         key = self._make_key(*args, **kwargs)
         if self._seen.has_key(key):
@@ -544,16 +731,22 @@ class Figure(Artist):
 
         if not len(args): return
 
-        if isinstance(args[0], Subplot) or isinstance(args[0], PolarSubplot):
+        if isinstance(args[0], SubplotBase):
             a = args[0]
             assert(a.get_figure() is self)
         else:
             ispolar = kwargs.pop('polar', False)
+            projection = kwargs.pop('projection', None)
             if ispolar:
-                a = PolarSubplot(self, *args, **kwargs)
-            else:
-                a = Subplot(self, *args, **kwargs)
+                if projection is not None and projection != 'polar':
+                    raise ValueError(
+                        "polar=True, yet projection='%s'. " +
+                        "Only one of these arguments should be supplied." %
+                        projection)
+                projection = 'polar'
 
+            projection_class = get_projection_class(projection)
+            a = subplot_class_factory(projection_class)(self, *args, **kwargs)
 
         self.axes.append(a)
         self._axstack.push(a)
@@ -566,6 +759,9 @@ class Figure(Artist):
         """
         Clear the figure
         """
+        self.suppressComposite = None
+        self.callbacks = cbook.CallbackRegistry(('dpi_changed', ))
+
         for ax in tuple(self.axes):  # Iterate over the copy.
             ax.cla()
             self.delaxes(ax)         # removes ax from self.axes
@@ -575,6 +771,7 @@ class Figure(Artist):
             toolbar.update()
         self._axstack.clear()
         self._seen = {}
+        self.artists = []        
         self.lines = []
         self.patches = []
         self.texts=[]
@@ -590,36 +787,46 @@ class Figure(Artist):
 
     def draw(self, renderer):
         """
-        Render the figure using Renderer instance renderer
+        Render the figure using :class:`matplotlib.backend_bases.RendererBase` instance renderer
         """
         # draw the figure bounding box, perhaps none for white figure
         #print 'figure draw'
         if not self.get_visible(): return
         renderer.open_group('figure')
-        self.transFigure.freeze()  # eval the lazy objects
 
         if self.frameon: self.figurePatch.draw(renderer)
 
+        # todo: respect zorder
         for p in self.patches: p.draw(renderer)
         for l in self.lines: l.draw(renderer)
+        for a in self.artists: a.draw(renderer)
+        
+        # override the renderer default if self.suppressComposite
+        # is not None
+        composite = renderer.option_image_nocomposite()
+        if self.suppressComposite is not None:
+            composite = self.suppressComposite
 
-        if len(self.images)<=1 or renderer.option_image_nocomposite() or not allequal([im.origin for im in self.images]):
+        if len(self.images)<=1 or composite or not allequal([im.origin for im in self.images]):
             for im in self.images:
                 im.draw(renderer)
         else:
             # make a composite image blending alpha
             # list of (_image.Image, ox, oy)
-
             mag = renderer.get_image_magnification()
             ims = [(im.make_image(mag), im.ox*mag, im.oy*mag)
                    for im in self.images]
-            im = _image.from_images(self.bbox.height()*mag,
-                                    self.bbox.width()*mag,
+            im = _image.from_images(self.bbox.height * mag,
+                                    self.bbox.width * mag,
                                     ims)
-            im.is_grayscale = False
-            l, b, w, h = self.bbox.get_bounds()
-            renderer.draw_image(l, b, im, self.bbox)
+            if self.images[0].origin=='upper':
+                im.flipud_out()
 
+            im.is_grayscale = False
+            l, b, w, h = self.bbox.bounds
+            clippath, affine = self.get_transformed_clip_path_and_affine()
+            renderer.draw_image(l, b, im, self.bbox,
+                                clippath, affine)
 
         # render the axes
         for a in self.axes: a.draw(renderer)
@@ -630,7 +837,6 @@ class Figure(Artist):
         for legend in self.legends:
             legend.draw(renderer)
 
-        self.transFigure.thaw()  # release the lazy objects
         renderer.close_group('figure')
 
         self._cachedRenderer = renderer
@@ -638,7 +844,10 @@ class Figure(Artist):
         self.canvas.draw_event(renderer)
 
     def draw_artist(self, a):
-        'draw artist only -- this is available only after the figure is drawn'
+        """
+        draw :class:`matplotlib.artist.Artist` instance *a* only --
+        this is available only after the figure is drawn
+        """
         assert self._cachedRenderer is not None
         a.draw(self._cachedRenderer)
 
@@ -648,16 +857,18 @@ class Figure(Artist):
     def legend(self, handles, labels, *args, **kwargs):
         """
         Place a legend in the figure.  Labels are a sequence of
-        strings, handles is a sequence of line or patch instances, and
-        loc can be a string or an integer specifying the legend
-        location
+        strings, handles is a sequence of
+        :class:`~matplotlib.lines.Line2D` or
+        :class:`~matplotlib.patches.Patch` instances, and loc can be a
+        string or an integer specifying the legend location
 
-        USAGE:
+        USAGE::
+
           legend( (line1, line2, line3),
                   ('label1', 'label2', 'label3'),
                   'upper right')
 
-        The LOC location codes are
+        The *loc* location codes are::
 
           'best' : 0,          (currently not supported for figure legends)
           'upper right'  : 1,
@@ -671,39 +882,48 @@ class Figure(Artist):
           'upper center' : 9,
           'center'       : 10,
 
-        loc can also be an (x,y) tuple in figure coords, which
+        *loc* can also be an (x,y) tuple in figure coords, which
         specifies the lower left of the legend box.  figure coords are
         (0,0) is the left, bottom of the figure and 1,1 is the right,
         top.
 
-        The legend instance is returned.  The following kwargs are supported:
+        The legend instance is returned.  The following kwargs are supported
 
-        loc = "upper right" #
-        numpoints = 4         # the number of points in the legend line
-        prop = FontProperties(size='smaller')  # the font property
-        pad = 0.2             # the fractional whitespace inside the legend border
-        markerscale = 0.6     # the relative size of legend markers vs. original
-        shadow                # if True, draw a shadow behind legend
-        labelsep = 0.005     # the vertical space between the legend entries
-        handlelen = 0.05     # the length of the legend lines
-        handletextsep = 0.02 # the space between the legend line and legend text
-        axespad = 0.02       # the border between the axes and legend edge
+        *loc*
+            the location of the legend
+        *numpoints*
+            the number of points in the legend line
+        *prop*
+            a :class:`matplotlib.font_manager.FontProperties` instance
+        *pad*
+            the fractional whitespace inside the legend border
+        *markerscale*
+            the relative size of legend markers vs. original
+        *shadow*
+            if True, draw a shadow behind legend
+        *labelsep*
+            the vertical space between the legend entries
+        *handlelen*
+            the length of the legend lines
+        *handletextsep*
+            the space between the legend line and legend text
+        *axespad*
+            the border between the axes and legend edge
 
         """
-
-
         handles = flatten(handles)
         l = Legend(self, handles, labels, *args, **kwargs)
-        self._set_artist_props(l)
         self.legends.append(l)
         return l
 
     def text(self, x, y, s, *args, **kwargs):
         """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
+        Add text to figure at location *x*, *y* (relative 0-1
+        coords). See :func:`~matplotlib.pyplot.text` for the meaning
+        of the other arguments.
 
-        kwargs control the Text properties:
+        kwargs control the :class:`~matplotlib.text.Text` properties:
+
         %(Text)s
         """
 
@@ -748,32 +968,43 @@ class Figure(Artist):
 
     def savefig(self, *args, **kwargs):
         """
-        SAVEFIG(fname, dpi=None, facecolor='w', edgecolor='w',
-        orientation='portrait', papertype=None, format=None):
+        call signature::
+
+          savefig(fname, dpi=None, facecolor='w', edgecolor='w',
+                  orientation='portrait', papertype=None, format=None):
 
         Save the current figure.
 
-        fname - the filename to save the current figure to.  The
-                output formats supported depend on the backend being
-                used.  and are deduced by the extension to fname.
-                Possibilities are eps, jpeg, pdf, png, ps, svg.  fname
-                can also be a file or file-like object - cairo backend
-                only.
+        The output formats available depend on the backend being used.
 
-        dpi - is the resolution in dots per inch.  If
-              None it will default to the value savefig.dpi in the
-              matplotlibrc file
+        Arguments:
 
-        facecolor and edgecolor are the colors of the figure rectangle
+          *fname*:
+            A string containing a path to a filename, or a Python file-like object.
 
-        orientation is either 'landscape' or 'portrait' - not supported on
-        all backends; currently only on postscript output
+            If *format* is *None* and *fname* is a string, the output
+            format is deduced from the extension of the filename.
 
-        papertype is is one of 'letter', 'legal', 'executive', 'ledger', 'a0'
-        through 'a10', or 'b0' through 'b10' - only supported for postscript
-        output
+        Keyword arguments:
 
-        format - one of the file extensions supported by the active backend.
+          *dpi*: [ None | scalar > 0 ]
+            The resolution in dots per inch.  If *None* it will default to
+            the value ``savefig.dpi`` in the matplotlibrc file.
+
+          *facecolor*, *edgecolor*:
+            the colors of the figure rectangle
+
+          *orientation*: [ 'landscape' | 'portrait' ]
+            not supported on all backends; currently only on postscript output
+
+          *papertype*:
+            One of 'letter', 'legal', 'executive', 'ledger', 'a0' through
+            'a10', 'b0' through 'b10'. Only supported for postscript
+            output.
+
+          *format*:
+            One of the file extensions supported by the active
+            backend.  Most backends support png, pdf, ps, eps and svg.
         """
 
         for key in ('dpi', 'facecolor', 'edgecolor'):
@@ -787,52 +1018,85 @@ class Figure(Artist):
             ax = self.gca()
         if cax is None:
             cax, kw = cbar.make_axes(ax, **kw)
+        cax.hold(True)
         cb = cbar.Colorbar(cax, mappable, **kw)
-        mappable.add_observer(cb)
+
+        def on_changed(m):
+            #print 'calling on changed', m.get_cmap().name
+            cb.set_cmap(m.get_cmap())
+            cb.set_clim(m.get_clim())
+            cb.update_bruteforce(m)
+
+        self.cbid = mappable.callbacksSM.connect('changed', on_changed)
         mappable.set_colorbar(cb, cax)
         self.sca(ax)
         return cb
     colorbar.__doc__ =  '''
         Create a colorbar for a ScalarMappable instance.
 
-        Documentation for the pylab thin wrapper: %s
+        Documentation for the pylab thin wrapper:
+        %s
+
         '''% cbar.colorbar_doc
 
     def subplots_adjust(self, *args, **kwargs):
         """
-        subplots_adjust(self, left=None, bottom=None, right=None, top=None,
-                        wspace=None, hspace=None)
-        fig.subplots_adjust(left=None, bottom=None, right=None, wspace=None, hspace=None):
-        Update the SubplotParams with kwargs (defaulting to rc where
+        fig.subplots_adjust(left=None, bottom=None, right=None, wspace=None, hspace=None)
+
+        Update the :class:`SubplotParams` with *kwargs* (defaulting to rc where
         None) and update the subplot locations
+
         """
         self.subplotpars.update(*args, **kwargs)
         import matplotlib.axes
         for ax in self.axes:
-            if not isinstance(ax, matplotlib.axes.Subplot):
+            if not isinstance(ax, matplotlib.axes.SubplotBase):
                 # Check if sharing a subplots axis
-                if ax._sharex is not None and isinstance(ax._sharex, matplotlib.axes.Subplot):
+                if ax._sharex is not None and isinstance(ax._sharex, matplotlib.axes.SubplotBase):
                     ax._sharex.update_params()
-                    ax.set_position([ax._sharex.figLeft, ax._sharex.figBottom, ax._sharex.figW, ax._sharex.figH])
-                elif ax._sharey is not None and isinstance(ax._sharey, matplotlib.axes.Subplot):
+                    ax.set_position(ax._sharex.figbox)
+                elif ax._sharey is not None and isinstance(ax._sharey, matplotlib.axes.SubplotBase):
                     ax._sharey.update_params()
-                    ax.set_position([ax._sharey.figLeft, ax._sharey.figBottom, ax._sharey.figW, ax._sharey.figH])
+                    ax.set_position(ax._sharey.figbox)
             else:
                 ax.update_params()
-                ax.set_position([ax.figLeft, ax.figBottom, ax.figW, ax.figH])
+                ax.set_position(ax.figbox)
+
+    def ginput(self, n=1, timeout=30, verbose=False, show_clicks=True):
+        """
+        call signature::
+
+          ginput(self, n=1, timeout=30, verbose=False, show_clicks=True)
+
+        Blocking call to interact with the figure.
+
+        This will wait for *n* clicks from the user and return a list of the
+        coordinates of each click.
+
+        If *timeout* is negative, does not timeout.
+
+        If *n* is negative, accumulate clicks until a middle click
+        terminates the input.
+
+        Right clicking cancels last input.
+        """
+
+        blocking_mouse_input = BlockingMouseInput(self)
+        return blocking_mouse_input(n=n, timeout=timeout,
+                                          verbose=verbose, show_clicks=True)
 
 
 
 def figaspect(arg):
     """
-    Create a figure with specified aspect ratio.  If arg is a number,
-    use that aspect ratio.  If arg is an array, figaspect will
+    Create a figure with specified aspect ratio.  If *arg* is a number,
+    use that aspect ratio.  If *arg* is an array, figaspect will
     determine the width and height for a figure that would fit array
     preserving aspect ratio.  The figure width, height in inches are
     returned.  Be sure to create an axes with equal with and height,
     eg
 
-    Example usage:
+    Example usage::
 
       # make a figure twice as tall as it is wide
       w, h = figaspect(2.)
@@ -856,8 +1120,8 @@ def figaspect(arg):
 
     # min/max sizes to respect when autoscaling.  If John likes the idea, they
     # could become rc parameters, for now they're hardwired.
-    figsize_min = npy.array((4.0,2.0)) # min length for width/height
-    figsize_max = npy.array((16.0,16.0)) # max length for width/height
+    figsize_min = np.array((4.0,2.0)) # min length for width/height
+    figsize_max = np.array((16.0,16.0)) # max length for width/height
     #figsize_min = rcParams['figure.figsize_min']
     #figsize_max = rcParams['figure.figsize_max']
 
@@ -872,7 +1136,7 @@ def figaspect(arg):
     fig_height = rcParams['figure.figsize'][1]
 
     # New size for the figure, keeping the aspect ratio of the caller
-    newsize = npy.array((fig_height/arr_ratio,fig_height))
+    newsize = np.array((fig_height/arr_ratio,fig_height))
 
     # Sanity checks, don't drop either dimension below figsize_min
     newsize /= min(1.0,*(newsize/figsize_min))
@@ -882,7 +1146,7 @@ def figaspect(arg):
 
     # Finally, if we have a really funky aspect ratio, break it but respect
     # the min/max dimensions (we don't want figures 10 feet tall!)
-    newsize = npy.clip(newsize,figsize_min,figsize_max)
+    newsize = np.clip(newsize,figsize_min,figsize_max)
     return newsize
 
 artist.kwdocd['Figure'] = artist.kwdoc(Figure)

@@ -1,48 +1,51 @@
+# -*- coding: utf-8 -*-
+
 from __future__ import division
 import math
 
 import matplotlib as mpl
-import numpy as npy
+import numpy as np
 import matplotlib.cbook as cbook
 import matplotlib.artist as artist
 import matplotlib.colors as colors
-import matplotlib.lines as lines
 import matplotlib.transforms as transforms
-import matplotlib.nxutils as nxutils
-import matplotlib.mlab as mlab
 import matplotlib.artist as artist
-from matplotlib import transforms as mtrans
-import agg
+from matplotlib.path import Path
 
 # these are not available for the object inspector until after the
-# class is build so we define an initial set here for the init
-# function and they will be overridden after object defn
-artist.kwdocd['Patch'] = """\
-          alpha: float
-          animated: [True | False]
-          antialiased or aa: [True | False]
-          clip_box: a matplotlib.transform.Bbox instance
-          clip_on: [True | False]
-          edgecolor or ec: any matplotlib color
-          facecolor or fc: any matplotlib color
-          figure: a matplotlib.figure.Figure instance
-          fill: [True | False]
-          hatch: unknown
-          label: any string
-          linewidth or lw: float
-          lod: [True | False]
-          transform: a matplotlib.transform transformation instance
-          visible: [True | False]
-          zorder: any number
+# class is built so we define an initial set here for the init
+# function and they will be overridden after object definition
+artist.kwdocd['Patch'] = """
+
+          =================   ==============================================
+          Property            Description
+          =================   ==============================================
+          alpha               float
+          animated            [True | False]
+          antialiased or aa   [True | False]
+          clip_box            a matplotlib.transform.Bbox instance
+          clip_on             [True | False]
+          edgecolor or ec     any matplotlib color
+          facecolor or fc     any matplotlib color
+          figure              a matplotlib.figure.Figure instance
+          fill                [True | False]
+          hatch               unknown
+          label               any string
+          linewidth or lw     float
+          lod                 [True | False]
+          transform           a matplotlib.transform transformation instance
+          visible             [True | False]
+          zorder              any number
+          =================   ==============================================
+
           """
 
 class Patch(artist.Artist):
     """
-    A patch is a 2D thingy with a face color and an edge color
+    A patch is a 2D thingy with a face color and an edge color.
 
-    If any of edgecolor, facecolor, linewidth, or antialiased are
-    None, they default to their rc params setting
-
+    If any of *edgecolor*, *facecolor*, *linewidth*, or *antialiased*
+    are *None*, they default to their rc params setting.
     """
     zorder = 1
     def __str__(self):
@@ -54,7 +57,7 @@ class Patch(artist.Artist):
                  linewidth=None,
                  antialiased = None,
                  hatch = None,
-                 fill=1,
+                 fill=True,
                  **kwargs
                  ):
         """
@@ -63,39 +66,50 @@ class Patch(artist.Artist):
         """
         artist.Artist.__init__(self)
 
-        if edgecolor is None: edgecolor = mpl.rcParams['patch.edgecolor']
-        if facecolor is None: facecolor = mpl.rcParams['patch.facecolor']
         if linewidth is None: linewidth = mpl.rcParams['patch.linewidth']
         if antialiased is None: antialiased = mpl.rcParams['patch.antialiased']
 
-        self._edgecolor = edgecolor
-        self._facecolor = facecolor
-        self._linewidth = linewidth
-        self._antialiased = antialiased
-        self._hatch = hatch
+        self.set_edgecolor(edgecolor)
+        self.set_facecolor(facecolor)
+        self.set_linewidth(linewidth)
+        self.set_antialiased(antialiased)
+        self.set_hatch(hatch)
         self.fill = fill
+        self._combined_transform = transforms.IdentityTransform()
 
         if len(kwargs): artist.setp(self, **kwargs)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
 
+    def get_verts(self):
+        """
+        Return a copy of the vertices used in this patch
+
+        If the patch contains Bézier curves, the curves will be
+        interpolated by line segments.  To access the curves as
+        curves, use :meth:`get_path`.
+        """
+        trans = self.get_transform()
+        path = self.get_path()
+        polygons = path.to_polygons(trans)
+        if len(polygons):
+            return polygons[0]
+        return []
 
     def contains(self, mouseevent):
         """Test whether the mouse event occurred in the patch.
 
         Returns T/F, {}
         """
+        # This is a general version of contains that should work on any
+        # patch with a path.  However, patches that have a faster
+        # algebraic solution to hit-testing should override this
+        # method.
         if callable(self._contains): return self._contains(self,mouseevent)
 
-        try:
-            # TODO: make this consistent with patch collection algorithm
-            x, y = self.get_transform().inverse_xy_tup((mouseevent.x, mouseevent.y))
-            xyverts = self.get_verts()
-            inside = nxutils.pnpoly(x, y, xyverts)
-            #print str(self),"%g,%g is in"%(x,y),xyverts,inside
-            return inside,{}
-        except ValueError:
-            return False,{}
+        inside = self.get_path().contains_point(
+            (mouseevent.x, mouseevent.y), self.get_transform())
+        return inside, {}
 
     def update_from(self, other):
         artist.Artist.update_from(self, other)
@@ -104,54 +118,77 @@ class Patch(artist.Artist):
         self.set_fill(other.get_fill())
         self.set_hatch(other.get_hatch())
         self.set_linewidth(other.get_linewidth())
-        self.set_transform(other.get_transform())
+        self.set_transform(other.get_data_transform())
         self.set_figure(other.get_figure())
         self.set_alpha(other.get_alpha())
 
+    def get_extents(self):
+        return self.get_path().get_extents(self.get_transform())
+
+    def get_transform(self):
+        return self.get_patch_transform() + artist.Artist.get_transform(self)
+
+    def get_data_transform(self):
+        return artist.Artist.get_transform(self)
+
+    def get_patch_transform(self):
+        return transforms.IdentityTransform()
 
     def get_antialiased(self):
         return self._antialiased
+    get_aa = get_antialiased
 
     def get_edgecolor(self):
         return self._edgecolor
+    get_ec = get_edgecolor
 
     def get_facecolor(self):
         return self._facecolor
+    get_fc = get_facecolor
 
     def get_linewidth(self):
         return self._linewidth
+    get_lw = get_linewidth
 
     def set_antialiased(self, aa):
         """
         Set whether to use antialiased rendering
 
-        ACCEPTS: [True | False]
+        ACCEPTS: [True | False]  or None for default
         """
+        if aa is None: aa = mpl.rcParams['patch.antialiased']
         self._antialiased = aa
+    set_aa = set_antialiased
 
     def set_edgecolor(self, color):
         """
         Set the patch edge color
 
-        ACCEPTS: any matplotlib color
+        ACCEPTS: mpl color spec, or None for default, or 'none' for no color
         """
+        if color is None: color = mpl.rcParams['patch.edgecolor']
         self._edgecolor = color
+    set_ec = set_edgecolor
 
     def set_facecolor(self, color):
         """
         Set the patch face color
 
-        ACCEPTS: any matplotlib color
+        ACCEPTS: mpl color spec, or None for default, or 'none' for no color
         """
+        if color is None: color = mpl.rcParams['patch.facecolor']
         self._facecolor = color
+    set_fc = set_facecolor
 
     def set_linewidth(self, w):
         """
         Set the patch linewidth in points
 
-        ACCEPTS: float
+        ACCEPTS: float or None for default
         """
+        if w is None: w = mpl.rcParams['patch.linewidth']
         self._linewidth = w
+    set_lw = set_linewidth
 
     def set_fill(self, b):
         """
@@ -169,23 +206,25 @@ class Patch(artist.Artist):
         """
         Set the hatching pattern
 
-        hatch can be one of:
-        /   - diagonal hatching
-        \   - back diagonal
-        |   - vertical
-        -   - horizontal
-        #   - crossed
-        x   - crossed diagonal
-        letters can be combined, in which case all the specified
-        hatchings are done
-        if same letter repeats, it increases the density of hatching
-        in that direction
+        hatch can be one of::
+
+          /   - diagonal hatching
+          \   - back diagonal
+          |   - vertical
+          -   - horizontal
+          #   - crossed
+          x   - crossed diagonal
+
+        Letters can be combined, in which case all the specified
+        hatchings are done.  If same letter repeats, it increases the
+        density of hatching in that direction.
 
         CURRENT LIMITATIONS:
-        1. Hatching is supported in the PostScript
-        backend only.
+
+        1. Hatching is supported in the PostScript backend only.
 
         2. Hatching is done with solid black lines of width 0.
+
         """
         self._hatch = h
 
@@ -219,61 +258,23 @@ class Patch(artist.Artist):
         if self._hatch:
             gc.set_hatch(self._hatch )
 
-        verts = self.get_verts()
-        tverts = self.get_transform().seq_xy_tups(verts)
+        path = self.get_path()
+        transform = self.get_transform()
+        tpath = transform.transform_path_non_affine(path)
+        affine = transform.get_affine()
 
-        renderer.draw_polygon(gc, rgbFace, tverts)
-
+        renderer.draw_path(gc, tpath, affine, rgbFace)
 
         #renderer.close_group('patch')
 
-    def get_verts(self):
+    def get_path(self):
         """
-        Return the vertices of the patch
+        Return the path of this patch
         """
         raise NotImplementedError('Derived must override')
 
-
     def get_window_extent(self, renderer=None):
-        verts = self.get_verts()
-        tverts = self.get_transform().seq_xy_tups(verts)
-        return transforms.bound_vertices(tverts)
-
-
-
-    def set_lw(self, val):
-        'alias for set_linewidth'
-        self.set_linewidth(val)
-
-
-    def set_ec(self, val):
-        'alias for set_edgecolor'
-        self.set_edgecolor(val)
-
-
-    def set_fc(self, val):
-        'alias for set_facecolor'
-        self.set_facecolor(val)
-
-
-    def get_aa(self):
-        'alias for get_antialiased'
-        return self.get_antialiased()
-
-
-    def get_lw(self):
-        'alias for get_linewidth'
-        return self.get_linewidth()
-
-
-    def get_ec(self):
-        'alias for get_edgecolor'
-        return self.get_edgecolor()
-
-
-    def get_fc(self):
-        'alias for get_facecolor'
-        return self.get_facecolor()
+        return self.get_path().get_extents(self.get_transform())
 
 
 class Shadow(Patch):
@@ -282,20 +283,21 @@ class Shadow(Patch):
 
     def __init__(self, patch, ox, oy, props=None, **kwargs):
         """
-        Create a shadow of the patch offset by ox, oy.  props, if not None is
-        a patch property update dictionary.  If None, the shadow will have
-        have the same color as the face, but darkened
+        Create a shadow of the given *patch* offset by *ox*, *oy*.
+        *props*, if not *None*, is a patch property update dictionary.
+        If *None*, the shadow will have have the same color as the face,
+        but darkened.
 
         kwargs are
         %(Patch)s
         """
         Patch.__init__(self)
-        self.ox, self.oy = ox, oy
         self.patch = patch
         self.props = props
+        self._ox, self._oy = ox, oy
+        self._update_transform()
         self._update()
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
-
 
     def _update(self):
         self.update_from(self.patch)
@@ -308,39 +310,44 @@ class Shadow(Patch):
             g = rho*g
             b = rho*b
 
-            self.set_facecolor((r,g,b))
-            self.set_edgecolor((r,g,b))
+            self.set_facecolor((r,g,b,0.5))
+            self.set_edgecolor((r,g,b,0.5))
 
-    def get_verts(self):
-        verts = self.patch.get_verts()
-        xs = self.convert_xunits([x+self.ox for x,y in verts])
-        ys = self.convert_yunits([y+self.oy for x,y in verts])
-        return zip(xs, ys)
+    def _update_transform(self):
+        self._shadow_transform = transforms.Affine2D().translate(self._ox, self._oy)
 
-    def _draw(self, renderer):
-        'draw the shadow'
-        self._update()
-        Patch.draw(self, renderer)
+    def _get_ox(self):
+        return self._ox
+    def _set_ox(self, ox):
+        self._ox = ox
+        self._update_transform()
+
+    def _get_oy(self):
+        return self._oy
+    def _set_oy(self, oy):
+        self._oy = oy
+        self._update_transform()
+
+    def get_path(self):
+        return self.patch.get_path()
+
+    def get_patch_transform(self):
+        return self.patch.get_patch_transform() + self._shadow_transform
 
 class Rectangle(Patch):
     """
-    Draw a rectangle with lower left at xy=(x,y) with specified
+    Draw a rectangle with lower left at *xy*=(*x*, *y*) with specified
     width and height
-
     """
 
     def __str__(self):
-        return str(self.__class__).split('.')[-1] \
-            + "(%g,%g;%gx%g)"%(self.xy[0],self.xy[1],self.width,self.height)
+        return self.__class__.__name__ \
+            + "(%g,%g;%gx%g)" % (self._x, self._y, self._width, self._height)
 
-    def __init__(self, xy, width, height,
-                 **kwargs):
+    def __init__(self, xy, width, height, **kwargs):
         """
-        xy is an x,y tuple lower, left
 
-        width and height are width and height of rectangle
-
-        fill is a boolean indicating whether to fill the rectangle
+        *fill* is a boolean indicating whether to fill the rectangle
 
         Valid kwargs are:
         %(Patch)s
@@ -348,40 +355,52 @@ class Rectangle(Patch):
 
         Patch.__init__(self, **kwargs)
 
-        self.xy  = list(xy)
-        self.width, self.height = width, height
+        self._x = xy[0]
+        self._y = xy[1]
+        self._width = width
+        self._height = height
+        self._rect_transform = transforms.IdentityTransform()
+        self._update_patch_transform()
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
-
-    def get_verts(self):
+    def get_path(self):
         """
         Return the vertices of the rectangle
         """
-        x, y = self.xy
-        left = self.convert_xunits(x)
-        right = self.convert_xunits(x + self.width)
-        bottom = self.convert_yunits(y)
-        top = self.convert_yunits(y+self.height)
+        return Path.unit_rectangle()
 
-        return ( (left, bottom), (left, top),
-                 (right, top), (right, bottom),
-                 )
+    def _update_patch_transform(self):
+        x = self.convert_xunits(self._x)
+        y = self.convert_yunits(self._y)
+        width = self.convert_xunits(self._width)
+        height = self.convert_yunits(self._height)
+        bbox = transforms.Bbox.from_bounds(x, y, width, height)
+        self._rect_transform = transforms.BboxTransformTo(bbox)
+
+    def get_patch_transform(self):
+        self._update_patch_transform()
+        return self._rect_transform
+
+    def contains(self, mouseevent):
+        x, y = self.get_transform().inverted().transform_point(
+            (mouseevent.x, mouseevent.y))
+        return (x >= 0.0 and x <= 1.0 and y >= 0.0 and y <= 1.0), {}
 
     def get_x(self):
         "Return the left coord of the rectangle"
-        return self.xy[0]
+        return self._x
 
     def get_y(self):
         "Return the bottom coord of the rectangle"
-        return self.xy[1]
+        return self._y
 
     def get_width(self):
         "Return the width of the  rectangle"
-        return self.width
+        return self._width
 
     def get_height(self):
         "Return the height of the rectangle"
-        return self.height
+        return self._height
 
     def set_x(self, x):
         """
@@ -389,7 +408,7 @@ class Rectangle(Patch):
 
         ACCEPTS: float
         """
-        self.xy[0] = x
+        self._x = x
 
     def set_y(self, y):
         """
@@ -397,7 +416,7 @@ class Rectangle(Patch):
 
         ACCEPTS: float
         """
-        self.xy[1] = y
+        self._y = y
 
     def set_width(self, w):
         """
@@ -405,7 +424,7 @@ class Rectangle(Patch):
 
         ACCEPTS: float
         """
-        self.width = w
+        self._width = w
 
     def set_height(self, h):
         """
@@ -413,7 +432,7 @@ class Rectangle(Patch):
 
         ACCEPTS: float
         """
-        self.height = h
+        self._height = h
 
     def set_bounds(self, *args):
         """
@@ -425,174 +444,267 @@ class Rectangle(Patch):
             l,b,w,h = args[0]
         else:
             l,b,w,h = args
-        self.xy = [l,b]
-        self.width = w
-        self.height = h
+        self._x = l
+        self._y = b
+        self._width = w
+        self._height = h
 
+    def get_bbox(self):
+        return transforms.Bbox.from_bounds(self._x, self._y, self._width, self._height)
 
 class RegularPolygon(Patch):
     """
     A regular polygon patch.
     """
     def __str__(self):
-        return "Poly%d(%g,%g)"%(self.numVertices,self.xy[0],self.xy[1])
+        return "Poly%d(%g,%g)"%(self._numVertices,self._xy[0],self._xy[1])
 
     def __init__(self, xy, numVertices, radius=5, orientation=0,
                  **kwargs):
         """
-        xy is a length 2 tuple (the center)
-        numVertices is the number of vertices.
-        radius is the distance from the center to each of the vertices.
-        orientation is in radians and rotates the polygon.
+        Constructor arguments:
+
+        *xy*
+          A length 2 tuple (*x*, *y*) of the center.
+
+        *numVertices*
+          the number of vertices.
+
+        *radius*
+          The distance from the center to each of the vertices.
+
+        *orientation*
+          rotates the polygon (in radians).
 
         Valid kwargs are:
         %(Patch)s
         """
-        Patch.__init__(self, **kwargs)
+        self._xy = xy
+        self._numVertices = numVertices
+        self._orientation = orientation
+        self._radius = radius
+        self._path = Path.unit_regular_polygon(numVertices)
+        self._poly_transform = transforms.Affine2D()
+        self._update_transform()
 
-        self.xy = list(xy)
-        self.numVertices = numVertices
-        self.radius = radius
-        self.orientation = orientation
+        Patch.__init__(self, **kwargs)
 
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
+    def _update_transform(self):
+        self._poly_transform.clear() \
+            .scale(self.radius) \
+            .rotate(self.orientation) \
+            .translate(*self.xy)
 
+    def _get_xy(self):
+        return self._xy
+    def _set_xy(self, xy):
+        self._update_transform()
+    xy = property(_get_xy, _set_xy)
 
-    def get_verts(self):
-        theta = 2*npy.pi/self.numVertices*npy.arange(self.numVertices) + \
-                self.orientation
-        r = float(self.radius)
-        x, y = map(float, self.xy)
+    def _get_orientation(self):
+        return self._orientation
+    def _set_orientation(self, xy):
+        self._orientation = xy
+    orientation = property(_get_orientation, _set_orientation)
 
-        xs = x + r*npy.cos(theta)
-        ys = y + r*npy.sin(theta)
+    def _get_radius(self):
+        return self._radius
+    def _set_radius(self, xy):
+        self._radius = xy
+    radius = property(_get_radius, _set_radius)
 
-        #xs = self.convert_xunits(xs)
-        #ys = self.convert_yunits(ys)
+    def _get_numvertices(self):
+        return self._numVertices
+    def _set_numvertices(self, numVertices):
+        self._numVertices = numVertices
+    numvertices = property(_get_numvertices, _set_numvertices)
 
+    def get_path(self):
+        return self._path
 
-        self.verts = zip(xs, ys)
+    def get_patch_transform(self):
+        self._update_transform()
+        return self._poly_transform
 
-        return self.verts
+class PathPatch(Patch):
+    """
+    A general polycurve path patch.
+    """
+    def __str__(self):
+        return "Poly((%g, %g) ...)" % tuple(self._path.vertices[0])
+
+    def __init__(self, path, **kwargs):
+        """
+        *path* is a :class:`matplotlib.path.Path` object.
+
+        Valid kwargs are:
+        %(Patch)s
+        See Patch documentation for additional kwargs
+        """
+        Patch.__init__(self, **kwargs)
+        self._path = path
+    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
+
+    def get_path(self):
+        return self._path
 
 class Polygon(Patch):
     """
     A general polygon patch.
     """
     def __str__(self):
-        return "Poly(%g,%g)"%self.xy[0]
+        return "Poly((%g, %g) ...)" % tuple(self._path.vertices[0])
 
-    def __init__(self, xy, **kwargs):
+    def __init__(self, xy, closed=True, **kwargs):
         """
-        xy is a sequence of (x,y) 2 tuples
+        *xy* is a numpy array with shape Nx2.
+
+        If *closed* is *True*, the polygon will be closed so the
+        starting and ending points are the same.
 
         Valid kwargs are:
         %(Patch)s
         See Patch documentation for additional kwargs
         """
-
         Patch.__init__(self, **kwargs)
-        if not isinstance(xy, list):
-            xy = list(xy)
-        self.xy = xy
+        xy = np.asarray(xy, np.float_)
+        self._path = Path(xy)
+        self.set_closed(closed)
+
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
+    def get_path(self):
+        return self._path
 
+    def get_closed(self):
+        return self._closed
 
-    def get_verts(self):
-        xs, ys = zip(*self.xy)[:2]
-        xs = self.convert_xunits(xs)
-        ys = self.convert_yunits(ys)
-        return zip(xs, ys)
+    def set_closed(self, closed):
+        self._closed = closed
+        xy = self._get_xy()
+        if closed:
+            if len(xy) and (xy[0] != xy[-1]).any():
+                xy = np.concatenate([xy, [xy[0]]])
+        else:
+            if len(xy)>2 and (xy[0]==xy[-1]).all():
+                xy = xy[0:-1]
+        self._set_xy(xy)
 
+    def get_xy(self):
+        return self._path.vertices
+    def set_xy(self, vertices):
+        self._path = Path(vertices)
+    _get_xy = get_xy
+    _set_xy = set_xy
+    xy = property(
+        get_xy, set_xy, None,
+        """Set/get the vertices of the polygon.  This property is
+           provided for backward compatibility with matplotlib 0.91.x
+           only.  New code should use
+           :meth:`~matplotlib.patches.Polygon.get_xy` and
+           :meth:`~matplotlib.patches.Polygon.set_xy` instead.""")
 
-class Wedge(Polygon):
+class Wedge(Patch):
     def __str__(self):
         return "Wedge(%g,%g)"%self.xy[0]
-    def __init__(self, center, r, theta1, theta2,
-                 dtheta=5.0, **kwargs):
-        """
-        Draw a wedge centered at x,y tuple center with radius r that
-        sweeps theta1 to theta2 (angles)
 
-        dtheta is the resolution in degrees
+    def __init__(self, center, r, theta1, theta2, **kwargs):
+        """
+        Draw a wedge centered at *x*, *y* center with radius *r* that
+        sweeps *theta1* to *theta2* (in degrees).
 
         Valid kwargs are:
+
         %(Patch)s
-
         """
-        xc, yc = center
-        theta1 = float(theta1)
-        theta2 = float(theta2)
-        dtheta = float(dtheta)
-        num_points = (abs(theta2 - theta1) / dtheta)
-        if num_points < 2.0:
-            num_points = 2.0
-        rads = (npy.pi/180.) * npy.linspace(theta1, theta2, num_points, endpoint=True)
-        xs = r*npy.cos(rads)+xc
-        ys = r*npy.sin(rads)+yc
-        verts = [center]
-        verts.extend([(x,y) for x,y in zip(xs,ys)])
+        Patch.__init__(self, **kwargs)
+        self.center = center
+        self.r = r
+        self.theta1 = theta1
+        self.theta2 = theta2
+        self._patch_transform = transforms.IdentityTransform()
+        self._path = Path.wedge(self.theta1, self.theta2)
 
-        Polygon.__init__(self, verts, **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
+    def get_path(self):
+        return self._path
 
-class Arrow(Polygon):
+    def get_patch_transform(self):
+        x = self.convert_xunits(self.center[0])
+        y = self.convert_yunits(self.center[1])
+        rx = self.convert_xunits(self.r)
+        ry = self.convert_yunits(self.r)
+        self._patch_transform = transforms.Affine2D() \
+            .scale(rx, ry).translate(x, y)
+        return self._patch_transform
+
+# COVERAGE NOTE: Not used internally or from examples
+class Arrow(Patch):
     """
-    An arrow patch
+    An arrow patch.
     """
     def __str__(self):
-        x1,y1 = self.xy[0]
-        x2,y2 = self.xy[1]
-        cx,cy = (x1+x2)/2.,(y1+y2)/2.
-        return "Arrow(%g,%g)"%(cx,cy)
+        return "Arrow()"
 
-    def __init__( self, x, y, dx, dy, width=1.0, **kwargs ):
-        """Draws an arrow, starting at (x,y), direction and length
-        given by (dx,dy) the width of the arrow is scaled by width
-
-        Valid kwargs are:
-        %(Patch)s
-          """
-        arrow = npy.array( [
+    _path = Path( [
             [ 0.0,  0.1 ], [ 0.0, -0.1],
             [ 0.8, -0.1 ], [ 0.8, -0.3],
             [ 1.0,  0.0 ], [ 0.8,  0.3],
-            [ 0.8,  0.1 ] ] )
-        L = npy.sqrt(dx**2+dy**2) or 1 # account for div by zero
-        arrow[:,0] *= L
-        arrow[:,1] *= width
+            [ 0.8,  0.1 ], [ 0.0,  0.1] ] )
+
+    def __init__( self, x, y, dx, dy, width=1.0, **kwargs ):
+        """
+        Draws an arrow, starting at (*x*, *y*), direction and length
+        given by (*dx*, *dy*) the width of the arrow is scaled by *width*.
+
+        Valid kwargs are:
+        %(Patch)s
+        """
+        Patch.__init__(self, **kwargs)
+        L = np.sqrt(dx**2+dy**2) or 1 # account for div by zero
         cx = float(dx)/L
         sx = float(dy)/L
-        M = npy.array( [ [ cx, sx],[ -sx, cx ] ] )
-        verts = npy.dot( arrow, M )+ [x,y]
-        Polygon.__init__( self, [ tuple(t) for t in verts ], **kwargs )
+
+        trans1 = transforms.Affine2D().scale(L, width)
+        trans2 = transforms.Affine2D.from_values(cx, sx, -sx, cx, 0.0, 0.0)
+        trans3 = transforms.Affine2D().translate(x, y)
+        trans = trans1 + trans2 + trans3
+        self._patch_transform = trans.frozen()
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
+    def get_path(self):
+        return self._path
+
+    def get_patch_transform(self):
+        return self._patch_transform
+
 class FancyArrow(Polygon):
-    """Like Arrow, but lets you set head width and head height independently."""
+    """
+    Like Arrow, but lets you set head width and head height independently.
+    """
 
     def __str__(self):
-        x1,y1 = self.xy[0]
-        x2,y2 = self.xy[1]
-        cx,cy = (x1+x2)/2.,(y1+y2)/2.
-        return "FancyArrow(%g,%g)"%(cx,cy)
+        return "FancyArrow()"
 
     def __init__(self, x, y, dx, dy, width=0.001, length_includes_head=False, \
         head_width=None, head_length=None, shape='full', overhang=0, \
         head_starts_at_zero=False,**kwargs):
-        """Returns a new Arrow.
+        """
+        Constructor arguments
 
-        length_includes_head: True if head is counted in calculating the length.
+            *length_includes_head*:
+               *True* if head is counted in calculating the length.
 
-        shape: ['full', 'left', 'right']
+            *shape*: ['full', 'left', 'right']
 
-        overhang: distance that the arrow is swept back (0 overhang means
-        triangular shape).
+            *overhang*:
+              distance that the arrow is swept back (0 overhang means
+              triangular shape).
 
-        head_starts_at_zero: if True, the head starts being drawn at coordinate
-        0 instead of ending at coordinate 0.
+            *head_starts_at_zero*:
+              If *True*, the head starts being drawn at coordinate 0
+              instead of ending at coordinate 0.
 
         Valid kwargs are:
         %(Patch)s
@@ -603,7 +715,7 @@ class FancyArrow(Polygon):
         if head_length is None:
             head_length = 1.5 * head_width
 
-        distance = npy.sqrt(dx**2 + dy**2)
+        distance = np.sqrt(dx**2 + dy**2)
         if length_includes_head:
             length=distance
         else:
@@ -613,7 +725,7 @@ class FancyArrow(Polygon):
         else:
             #start by drawing horizontal arrow, point at (0,0)
             hw, hl, hs, lw = head_width, head_length, overhang, width
-            left_half_arrow = npy.array([
+            left_half_arrow = np.array([
                 [0.0,0.0],                  #tip
                 [-hl, -hw/2.0],             #leftmost
                 [-hl*(1-hs), -lw/2.0], #meets stem
@@ -634,61 +746,72 @@ class FancyArrow(Polygon):
                 if shape == 'right':
                     coords = right_half_arrow
                 elif shape == 'full':
-                    coords=npy.concatenate([left_half_arrow,right_half_arrow[::-1]])
+                    coords=np.concatenate([left_half_arrow,right_half_arrow[::-1]])
                 else:
                     raise ValueError, "Got unknown shape: %s" % shape
             cx = float(dx)/distance
             sx = float(dy)/distance
-            M = npy.array([[cx, sx],[-sx,cx]])
-            verts = npy.dot(coords, M) + (x+dx, y+dy)
+            M = np.array([[cx, sx],[-sx,cx]])
+            verts = np.dot(coords, M) + (x+dx, y+dy)
 
         Polygon.__init__(self, map(tuple, verts), **kwargs)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
-class YAArrow(Polygon):
+class YAArrow(Patch):
     """
-    Yet another arrow class
+    Yet another arrow class.
 
     This is an arrow that is defined in display space and has a tip at
-    x1,y1 and a base at x2, y2.
+    *x1*, *y1* and a base at *x2*, *y2*.
     """
     def __str__(self):
-        x1,y1 = self.xy[0]
-        x2,y2 = self.xy[1]
-        cx,cy = (x1+x2)/2.,(y1+y2)/2.
-        return "YAArrow(%g,%g)"%(cx,cy)
+        return "YAArrow()"
 
-    def __init__(self, dpi, xytip, xybase, width=4, frac=0.1, headwidth=12, **kwargs):
+    def __init__(self, figure, xytip, xybase, width=4, frac=0.1, headwidth=12, **kwargs):
         """
-        xytip : (x,y) location of arrow tip
-        xybase : (x,y) location the arrow base mid point
-        dpi : the figure dpi instance (fig.dpi)
-        width : the width of the arrow in points
-        frac  : the fraction of the arrow length occupied by the head
-        headwidth : the width of the base of the arrow head in points
+        Constructor arguments:
+
+        *xytip*
+          (*x*, *y*) location of arrow tip
+
+        *xybase*
+          (*x*, *y*) location the arrow base mid point
+
+        *figure*
+          The :class:`~matplotlib.figure.Figure` instance
+          (fig.dpi)
+
+        *width*
+          The width of the arrow in points
+
+        *frac*
+          The fraction of the arrow length occupied by the head
+
+        *headwidth*
+          The width of the base of the arrow head in points
 
         Valid kwargs are:
         %(Patch)s
 
         """
-        self.dpi = dpi
+        self.figure = figure
         self.xytip = xytip
         self.xybase = xybase
         self.width = width
         self.frac = frac
         self.headwidth = headwidth
-        verts = self.get_verts()
-        Polygon.__init__(self, verts, **kwargs)
+        Patch.__init__(self, **kwargs)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
+    def get_path(self):
+        # Since this is dpi dependent, we need to recompute the path
+        # every time.
 
-
-    def get_verts(self):
         # the base vertices
         x1, y1 = self.xytip
         x2, y2 = self.xybase
-        k1 = self.width*self.dpi.get()/72./2.
-        k2 = self.headwidth*self.dpi.get()/72./2.
+        k1 = self.width*self.figure.dpi/72./2.
+        k2 = self.headwidth*self.figure.dpi/72./2.
         xb1, yb1, xb2, yb2 = self.getpoints(x1, y1, x2, y2, k1)
 
         # a point on the segment 20% of the distance from the tip to the base
@@ -699,17 +822,20 @@ class YAArrow(Polygon):
         xc1, yc1, xc2, yc2 = self.getpoints(x1, y1, xm, ym, k1)
         xd1, yd1, xd2, yd2 = self.getpoints(x1, y1, xm, ym, k2)
 
+        xs = self.convert_xunits([xb1, xb2, xc2, xd2, x1, xd1, xc1, xb1])
+        ys = self.convert_yunits([yb1, yb2, yc2, yd2, y1, yd1, yc1, yb1])
 
-        xs = self.convert_xunits([xb1, xb2, xc2, xd2, x1, xd1, xc1])
-        ys = self.convert_yunits([yb1, yb2, yc2, yd2, y1, yd1, yc1])
-        return zip(xs, ys)
+        return Path(zip(xs, ys))
 
+    def get_patch_transform(self):
+        return transforms.IdentityTransform()
 
     def getpoints(self, x1,y1,x2,y2, k):
         """
-        for line segment defined by x1,y1 and x2,y2, return the points on
-        the line that is perpendicular to the line and intersects x2,y2
-        and the distance from x2,y2 ot the returned points is k
+        For line segment defined by (*x1*, *y1*) and (*x2*, *y2*)
+        return the points on the line that is perpendicular to the
+        line and intersects (*x2*, *y2*) and the distance from (*x2*,
+        *y2*) of the returned points is *k*.
         """
         x1,y1,x2,y2,k = map(float, (x1,y1,x2,y2,k))
         m = (y2-y1)/(x2-x1)
@@ -728,7 +854,7 @@ class YAArrow(Polygon):
 
 class CirclePolygon(RegularPolygon):
     """
-    A circle patch
+    A polygon-approximation of a circle patch.
     """
     def __str__(self):
         return "CirclePolygon(%d,%d)"%self.center
@@ -737,14 +863,15 @@ class CirclePolygon(RegularPolygon):
                  resolution=20,  # the number of vertices
                  **kwargs):
         """
-        Create a circle at xy=(x,y) with radius given by 'radius'
+        Create a circle at *xy* = (*x*, *y*) with given *radius*.
+        This circle is approximated by a regular polygon with
+        *resolution* sides.  For a smoother circle drawn with splines,
+        see :class:`~matplotlib.patches.Circle`.
 
         Valid kwargs are:
         %(Patch)s
 
         """
-        self.center = xy
-        self.radius = radius
         RegularPolygon.__init__(self, xy,
                                 resolution,
                                 radius,
@@ -753,213 +880,78 @@ class CirclePolygon(RegularPolygon):
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
 
-def inellipse(x,y,cx,cy,a,b,angle):
-    x,y = x-cx,y-cy
-    theta = math.atan2(x,y) + math.radians(angle)
-    rsq = x*x+y*y
-    asin = a * math.sin(theta)
-    bcos = b * math.cos(theta)
-    Rsq = b*b*a*a / (bcos*bcos + asin*asin)
-    return Rsq > rsq;
-
 class Ellipse(Patch):
     """
-    A scale-free ellipse
+    A scale-free ellipse.
     """
-    MAGIC = 0.2652031
-    SQRTHALF = npy.sqrt(0.5)
-    MAGIC45 = npy.sqrt((MAGIC*MAGIC) / 2.0)
-
-    circle = npy.array(
-        [[0.0, -1.0],
-
-         [MAGIC, -1.0],
-         [SQRTHALF-MAGIC45, -SQRTHALF-MAGIC45],
-         [SQRTHALF, -SQRTHALF],
-
-         [SQRTHALF+MAGIC45, -SQRTHALF+MAGIC45],
-         [1.0, -MAGIC],
-         [1.0, 0.0],
-
-         [1.0, MAGIC],
-         [SQRTHALF+MAGIC45, SQRTHALF-MAGIC45],
-         [SQRTHALF, SQRTHALF],
-
-         [SQRTHALF-MAGIC45, SQRTHALF+MAGIC45],
-         [MAGIC, 1.0],
-         [0.0, 1.0],
-
-         [-MAGIC, 1.0],
-         [-SQRTHALF+MAGIC45, SQRTHALF+MAGIC45],
-         [-SQRTHALF, SQRTHALF],
-
-         [-SQRTHALF-MAGIC45, SQRTHALF-MAGIC45],
-         [-1.0, MAGIC],
-         [-1.0, 0.0],
-
-         [-1.0, -MAGIC],
-         [-SQRTHALF-MAGIC45, -SQRTHALF+MAGIC45],
-         [-SQRTHALF, -SQRTHALF],
-
-         [-SQRTHALF+MAGIC45, -SQRTHALF-MAGIC45],
-         [-MAGIC, -1.0],
-         [0.0, -1.0]],
-        npy.float_)
-
     def __str__(self):
-        return "Ellipse(%d,%d;%dx%d)"%(self.center[0],self.center[1],self.width,self.height)
+        return "Ellipse(%s,%s;%sx%s)"%(self.center[0],self.center[1],self.width,self.height)
 
     def __init__(self, xy, width, height, angle=0.0, **kwargs):
         """
-        xy - center of ellipse
-        width - length of horizontal axis
-        height - length of vertical axis
-        angle - rotation in degrees (anti-clockwise)
+        *xy*
+          center of ellipse
+
+        *width*
+          length of horizontal axis
+
+        *height*
+          length of vertical axis
+
+        *angle*
+          rotation in degrees (anti-clockwise)
 
         Valid kwargs are:
         %(Patch)s
         """
         Patch.__init__(self, **kwargs)
 
-        # self.center  = npy.array(xy, npy.float)
         self.center = xy
         self.width, self.height = width, height
         self.angle = angle
+        self._path = Path.unit_circle()
+        self._patch_transform = transforms.IdentityTransform()
+        self._recompute_transform()
+
+    def _recompute_transform(self):
+        center = (self.convert_xunits(self.center[0]),
+                  self.convert_yunits(self.center[1]))
+        width = self.convert_xunits(self.width)
+        height = self.convert_yunits(self.height)
+        self._patch_transform = transforms.Affine2D() \
+            .scale(width * 0.5, height * 0.5) \
+            .rotate_deg(self.angle) \
+            .translate(*center)
+
+    def get_path(self):
+        """
+        Return the vertices of the rectangle
+        """
+        return self._path
+
+    def get_patch_transform(self):
+        self._recompute_transform()
+        return self._patch_transform
 
     def contains(self,ev):
-        if ev.xdata is None or ev.ydata is None: return False,{}
-        inside = inellipse(ev.xdata,ev.ydata,
-                           self.center[0],self.center[1],
-                           self.height*0.5,self.width*0.5,self.angle)
-        return inside,{}
-
-    def get_verts(self):
-
-        xcenter, ycenter = self.center
-        width, height = self.width, self.height
-
-        xcenter = self.convert_xunits(xcenter)
-        width = self.convert_xunits(width)
-        ycenter = self.convert_yunits(ycenter)
-        height = self.convert_xunits(height)
-
-
-
-        angle = self.angle
-
-        theta = npy.arange(0.0, 360.0, 1.0)*npy.pi/180.0
-        x = width/2. * npy.cos(theta)
-        y = height/2. * npy.sin(theta)
-
-        rtheta = angle*npy.pi/180.
-        R = npy.array([
-            [npy.cos(rtheta),  -npy.sin(rtheta)],
-            [npy.sin(rtheta), npy.cos(rtheta)],
-            ])
-
-
-        x, y = npy.dot(R, npy.array([x, y]))
-        x += xcenter
-        y += ycenter
-
-        return zip(x, y)
-
-    def draw(self, renderer):
-        if not self.get_visible(): return
-        #renderer.open_group('patch')
-        gc = renderer.new_gc()
-        gc.set_foreground(self._edgecolor)
-        gc.set_linewidth(self._linewidth)
-        gc.set_alpha(self._alpha)
-        gc.set_antialiased(self._antialiased)
-        self._set_gc_clip(gc)
-
-        gc.set_capstyle('projecting')
-
-        if not self.fill or self._facecolor is None: rgbFace = None
-        else: rgbFace = colors.colorConverter.to_rgb(self._facecolor)
-
-        if self._hatch:
-            gc.set_hatch(self._hatch )
-
-
-        if not hasattr(renderer, 'draw_path'):
-            mpl.verbose.report('patches.Ellipse renderer does not support path drawing; falling back on vertex approximation for nonlinear transformation')
-            renderer.draw_polygon(gc, rgbFace, self.get_verts())
-            return
-
-
-        x, y = self.center
-        x = self.convert_xunits(x)
-        y = self.convert_yunits(y)
-        w = self.convert_xunits(self.width)/2.
-        h = self.convert_yunits(self.height)/2.
-
-        theta = self.angle * npy.pi/180.
-        T = npy.array([
-            [1, 0, x],
-            [0, 1, y],
-            [0, 0, 1]])
-
-
-
-
-        S = npy.array([
-            [w, 0, 0],
-            [0, h, 0],
-            [0, 0, 1]])
-
-
-
-        # rotate by theta
-        R = npy.array([
-            [npy.cos(theta),  -npy.sin(theta), 0],
-            [npy.sin(theta), npy.cos(theta), 0],
-            [0,           0,          1]])
-
-        # transform unit circle into ellipse
-        E = npy.dot(T, npy.dot(R, S))
-
-
-        # Apply the display affine
-        sx, b, c, sy, tx, ty = self.get_transform().as_vec6_val()
-
-        # display coords
-        D = npy.array([
-            [sx, b, tx],
-            [c, sy, ty],
-            [0, 0, 1]], npy.float_)
-
-        M = npy.dot(D,E)
-
-        C = npy.ones((3, len(self.circle)))
-        C[0:2,:] = self.circle.T
-
-        ellipse = npy.dot(M, C).T[:,:2]
-
-        path =  agg.path_storage()
-        path.move_to(*ellipse[0])
-        for i in range(1, 25, 3):
-            path.curve4(*ellipse[i:i+3].flat)
-        path.close_polygon()
-
-        renderer.draw_path(gc, rgbFace, path)
-
+        if ev.x is None or ev.y is None: return False,{}
+        x, y = self.get_transform().inverted().transform_point((ev.x, ev.y))
+        return (x*x + y*y) <= 1.0, {}
 
 
 class Circle(Ellipse):
     """
-    A circle patch
+    A circle patch.
     """
     def __str__(self):
         return "Circle((%g,%g),r=%g)"%(self.center[0],self.center[1],self.radius)
 
-    def __init__(self, xy, radius=5,
-                 **kwargs):
+    def __init__(self, xy, radius=5, **kwargs):
         """
-        Create true circle at center xy=(x,y) with given radius;
-        unlike circle polygon which is a polygonal approcimation, this
-        uses splines and is much closer to a scale free circle
+        Create true circle at center *xy* = (*x*, *y*) with given
+        *radius*.  Unlike :class:`~matplotlib.patches.CirclePolygon`
+        which is a polygonal approximation, this uses Bézier splines
+        and is much closer to a scale-free circle.
 
         Valid kwargs are:
         %(Patch)s
@@ -974,34 +966,47 @@ class Circle(Ellipse):
         Ellipse.__init__(self, xy, radius*2, radius*2, **kwargs)
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
-
 class Arc(Ellipse):
     """
     An elliptical arc.  Because it performs various optimizations, it
     can not be filled.
 
-    The arc must be used in an Axes instance it cannot be added
-    directly to a Figure) because it is optimized to only render the
-    segments that are inside the axes bounding box with high
-    resolution.
+    The arc must be used in an :class:`~matplotlib.axes.Axes`
+    instance---it cannot be added directly to a
+    :class:`~matplotlib.figure.Figure`---because it is optimized to
+    only render the segments that are inside the axes bounding box
+    with high resolution.
     """
     def __str__(self):
-
         return "Arc(%s,%s;%sx%s)"%(self.center[0],self.center[1],self.width,self.height)
 
     def __init__(self, xy, width, height, angle=0.0, theta1=0.0, theta2=360.0, **kwargs):
         """
-        xy - center of ellipse
-        width - length of horizontal axis
-        height - length of vertical axis
-        angle - rotation in degrees (anti-clockwise)
-        theta1 - starting angle of the arc in degrees
-        theta2 - ending angle of the arc in degrees
+        The following args are supported:
 
-        If theta1 and theta2 are not provided, the arc will form a
+        *xy*
+          center of ellipse
+
+        *width*
+          length of horizontal axis
+
+        *height*
+          length of vertical axis
+
+        *angle*
+          rotation in degrees (anti-clockwise)
+
+        *theta1*
+          starting angle of the arc in degrees
+
+        *theta2*
+          ending angle of the arc in degrees
+
+        If *theta1* and *theta2* are not provided, the arc will form a
         complete ellipse.
 
         Valid kwargs are:
+
         %(Patch)s
         """
         fill = kwargs.pop('fill')
@@ -1011,8 +1016,8 @@ class Arc(Ellipse):
 
         Ellipse.__init__(self, xy, width, height, angle, **kwargs)
 
-        self._theta1 = theta1
-        self._theta2 = theta2
+        self.theta1 = theta1
+        self.theta2 = theta2
 
     def draw(self, renderer):
         """
@@ -1035,47 +1040,45 @@ class Arc(Ellipse):
 
         In that case, only the visible parts of the ellipse are drawn,
         with each visible arc using a fixed number of spline segments
-        (8), which should be adequate when the number of pixels across
-        the image is less than 5e5.  The algorithm proceeds as
-        follows:
+        (8).  The algorithm proceeds as follows:
 
           1. The points where the ellipse intersects the axes bounding
-          box are located.  (This is done be performing an inverse
-          transformation on the axes bbox such that it is relative to
-          the unit circle -- this makes the intersection calculation
-          much easier than doing rotated ellipse intersection
-          directly).
+             box are located.  (This is done be performing an inverse
+             transformation on the axes bbox such that it is relative
+             to the unit circle -- this makes the intersection
+             calculation much easier than doing rotated ellipse
+             intersection directly).
 
-          This uses the "line intersecting a circle" algorithm from:
+             This uses the "line intersecting a circle" algorithm
+             from:
 
-            Vince, John.  Geometry for Computer Graphics: Formulae,
-            Examples & Proofs.  London: Springer-Verlag, 2005.
+               Vince, John.  Geometry for Computer Graphics: Formulae,
+               Examples & Proofs.  London: Springer-Verlag, 2005.
 
           2. The angles of each of the intersection points are
-          calculated.
+             calculated.
 
           3. Proceeding counterclockwise starting in the positive
-          x-direction, each of the visible arc-segments between each
-          pair of intersections are drawn using the bezier arc
-          approximation technique implemented in arc().
+             x-direction, each of the visible arc-segments between the
+             pairs of vertices are drawn using the bezier arc
+             approximation technique implemented in
+             :meth:`matplotlib.path.Path.arc`.
         """
-        # Do the usual GC handling stuff
-        if not self.get_visible(): return
-
         if not hasattr(self, 'axes'):
             raise RuntimeError('Arcs can only be used in Axes instances')
 
-        gc = renderer.new_gc()
-        gc.set_foreground(self._edgecolor)
-        gc.set_linewidth(self._linewidth)
-        gc.set_alpha(self._alpha)
-        gc.set_antialiased(self._antialiased)
-        self._set_gc_clip(gc)
-        gc.set_capstyle('projecting')
-        if not self.fill or self._facecolor is None: rgbFace = None
-        else: rgbFace = colors.colorConverter.to_rgb(self._facecolor)
-        if self._hatch:
-            gc.set_hatch(self._hatch )
+        self._recompute_transform()
+
+        # Get the width and height in pixels
+        width = self.convert_xunits(self.width)
+        height = self.convert_yunits(self.height)
+        width, height = self.get_transform().transform_point(
+            (width, height))
+        inv_error = (1.0 / 1.89818e-6) * 0.5
+
+        if width < inv_error and height < inv_error:
+            self._path = Path.arc(self.theta1, self.theta2)
+            return Patch.draw(self, renderer)
 
         def iter_circle_intersect_on_line(x0, y0, x1, y1):
             dx = x1 - x0
@@ -1092,15 +1095,15 @@ class Arc(Ellipse):
                 yield x, y
             elif discrim > 0.0:
                 # The definition of "sign" here is different from
-                # npy.sign: we never want to get 0.0
+                # np.sign: we never want to get 0.0
                 if dy < 0.0:
                     sign_dy = -1.0
                 else:
                     sign_dy = 1.0
-                sqrt_discrim = npy.sqrt(discrim)
+                sqrt_discrim = np.sqrt(discrim)
                 for sign in (1., -1.):
                     x = (D*dy + sign * sign_dy * dx * sqrt_discrim) / dr2
-                    y = (-D*dx + sign * npy.abs(dy) * sqrt_discrim) / dr2
+                    y = (-D*dx + sign * np.abs(dy) * sqrt_discrim) / dr2
                     yield x, y
 
         def iter_circle_intersect_on_line_seg(x0, y0, x1, y1):
@@ -1121,184 +1124,27 @@ class Arc(Ellipse):
                 if x >= x0e and x <= x1e and y >= y0e and y <= y1e:
                     yield x, y
 
-        def arc(theta1, theta2, trans, n=None):
-            """
-            Returns an arc on the unit circle from angle theta1 to
-            angle theta2 (in degrees).  The returned arc is already
-            transformed using the affine transformation matrix trans.
-            The arc is returned as an agg::path_storage object.
-
-            If n is provided, it is the number of spline segments to make.
-            If n is not provided, the number of spline segments is determined
-            based on the delta between theta1 and theta2.
-            """
-            # From Masionobe, L.  2003.  "Drawing an elliptical arc using
-            # polylines, quadratic or cubic Bezier curves".
-            #
-            # http://www.spaceroots.org/documents/ellipse/index.html
-
-            # degrees to radians
-            theta1 *= npy.pi / 180.0
-            theta2 *= npy.pi / 180.0
-
-            twopi  = npy.pi * 2.0
-            halfpi = npy.pi * 0.5
-
-            eta1 = npy.arctan2(npy.sin(theta1), npy.cos(theta1))
-            eta2 = npy.arctan2(npy.sin(theta2), npy.cos(theta2))
-            eta2 -= twopi * npy.floor((eta2 - eta1) / twopi)
-            if (theta2 - theta1 > npy.pi) and (eta2 - eta1 < npy.pi):
-                eta2 += twopi
-
-            # number of curve segments to make
-            if n is None:
-                n = int(2 ** npy.ceil((eta2 - eta1) / halfpi))
-
-            deta = (eta2 - eta1) / n
-            t = npy.tan(0.5 * deta)
-            alpha = npy.sin(deta) * (npy.sqrt(4.0 + 3.0 * t * t) - 1) / 3.0
-
-            steps = npy.linspace(eta1, eta2, n + 1, True)
-            cos_eta = npy.cos(steps)
-            sin_eta = npy.sin(steps)
-
-            xA = cos_eta[:-1]
-            yA = sin_eta[:-1]
-            xA_dot = -yA
-            yA_dot = xA
-
-            xB = cos_eta[1:]
-            yB = sin_eta[1:]
-            xB_dot = -yB
-            yB_dot = xB
-
-            length = n * 3 + 1
-            vertices = npy.zeros((length, 2), npy.float_)
-            vertices[0] = [xA[0], yA[0]]
-            end = length
-
-            vertices[1::3, 0] = xA + alpha * xA_dot
-            vertices[1::3, 1] = yA + alpha * yA_dot
-            vertices[2::3, 0] = xB - alpha * xB_dot
-            vertices[2::3, 1] = yB - alpha * yB_dot
-            vertices[3::3, 0] = xB
-            vertices[3::3, 1] = yB
-
-            vertices = affine_transform(vertices, trans)
-
-            path = agg.path_storage()
-            path.move_to(*vertices[0])
-            for i in range(1, length, 3):
-                path.curve4(*vertices[i:i+3].flat)
-            return path
-
-        def point_in_polygon(x, y, poly):
-            inside = False
-            for i in range(len(poly) - 1):
-                p1x, p1y = poly[i]
-                p2x, p2y = poly[i+1]
-                if p1x < p2x:
-                    xmin, xmax = p1x, p2x
-                else:
-                    xmin, xmax = p2x, p1x
-                if p1y < p2y:
-                    ymin, ymax = p1y, p2y
-                else:
-                    ymin, ymax = p2y, p1y
-                if (y > ymin and
-                    y <= ymax and
-                    x <= xmax):
-                    xinters = (y-p1y)*(p2x-p1x)/(p2y-p1y)+p1x
-                    if p1x == p2x or x <= xinters:
-                        inside = not inside
-            return inside
-
-        def affine_transform(vertices, transform):
-            # This may seem silly, but it's faster than expanding the
-            # vertices array to Nx3 and then back to Nx2
-            transform = transform.copy()
-            transform[0, 1], transform[1, 0] = transform[1, 0], transform[0, 1]
-            vertices = npy.dot(vertices, transform[0:2, 0:2])
-            vertices += transform[0:2, 2:].flat
-            return vertices
-
-        # Set up the master transform from unit circle, all the way to
-        # display space.
-
-        centerx, centery = self.center
-        centerx = self.convert_xunits(centerx)
-        centery = self.convert_yunits(centery)
-        width = self.convert_xunits(self.width)
-        height = self.convert_yunits(self.height)
-
-        trans = self.get_transform()
-        scale = npy.array(
-            [[width * 0.5, 0.0, 0.0],
-             [0.0, height * 0.5, 0.0],
-             [0.0, 0.0, 1.0]], npy.float_)
-        theta = (self.angle / 180.0) * npy.pi
-        rotate = npy.array(
-            [[npy.cos(theta), -npy.sin(theta), 0.0],
-             [npy.sin(theta), npy.cos(theta), 0.0],
-             [0.0, 0.0, 1.0]], npy.float_)
-        translate = npy.array(
-            [[1.0, 0.0, centerx],
-             [0.0, 1.0, centery],
-             [0.0, 0.0, 1.0]], npy.float_)
-        sx, b, c, sy, tx, ty = trans.as_vec6_val()
-        dataTrans = npy.array(
-            [[sx, b, tx],
-             [c, sy, ty],
-             [0, 0, 1]], npy.float_)
-        mainTrans = \
-            npy.dot(
-              npy.dot(
-                npy.dot(dataTrans, translate), rotate), scale)
-
-        # Determine the size of the ellipse in pixels, and use
-        # that as a threshold to use the fast (whole ellipse)
-        # technique or accurate (partial arcs) technique.
-        size = affine_transform(
-            npy.array([[width, height]], npy.float_),
-            mainTrans)
-        width = size[0,0]
-        height = size[0,1]
-        # We divide the error in half, to just be *really*
-        # conservative
-        inv_error = (1.0 / 1.89818e-6) * 0.5
-
-        if width < inv_error and height < inv_error:
-            path = arc(self._theta1, self._theta2, mainTrans)
-            renderer.draw_path(gc, rgbFace, path)
-            return
-
         # Transforms the axes box_path so that it is relative to the unit
         # circle in the same way that it is relative to the desired
         # ellipse.
-        axes_bbox = self.axes.bbox
-        box_path = npy.array(
-            [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]],
-            npy.float_)
-        axesTrans = npy.array(
-            [[axes_bbox.width(), 0.0, axes_bbox.xmin()],
-             [0.0, axes_bbox.height(), axes_bbox.ymin()],
-             [0.0, 0.0, 1.0]], npy.float_)
-        boxTrans = npy.dot(npy.linalg.inv(mainTrans), axesTrans)
-        box_path = affine_transform(box_path, boxTrans)
+        box_path = Path.unit_rectangle()
+        box_path_transform = transforms.BboxTransformTo(self.axes.bbox) + \
+            self.get_transform().inverted()
+        box_path = box_path.transformed(box_path_transform)
 
-        PI = npy.pi
+        PI = np.pi
         TWOPI = PI * 2.0
         RAD2DEG = 180.0 / PI
         DEG2RAD = PI / 180.0
-        theta1 = self._theta1
-        theta2 = self._theta2
+        theta1 = self.theta1
+        theta2 = self.theta2
         thetas = {}
         # For each of the point pairs, there is a line segment
-        for p0, p1 in zip(box_path[:-1], box_path[1:]):
+        for p0, p1 in zip(box_path.vertices[:-1], box_path.vertices[1:]):
             x0, y0 = p0
             x1, y1 = p1
             for x, y in iter_circle_intersect_on_line_seg(x0, y0, x1, y1):
-                theta = npy.arccos(x)
+                theta = np.arccos(x)
                 if y < 0:
                     theta = TWOPI - theta
                 # Convert radians to angles
@@ -1312,148 +1158,32 @@ class Arc(Ellipse):
 
         last_theta = theta1
         theta1_rad = theta1 * DEG2RAD
-        inside = point_in_polygon(npy.cos(theta1_rad), npy.sin(theta1_rad), box_path)
+        inside = box_path.contains_point((np.cos(theta1_rad), np.sin(theta1_rad)))
         for theta in thetas:
             if inside:
-                path = arc(last_theta, theta, mainTrans, 8)
-                renderer.draw_path(gc, rgbFace, path)
+                self._path = Path.arc(last_theta, theta, 8)
+                Patch.draw(self, renderer)
                 inside = False
             else:
                 inside = True
             last_theta = theta
 
-
-class PolygonInteractor:
-    """
-    An polygon editor.
-
-    Key-bindings
-
-      't' toggle vertex markers on and off.  When vertex markers are on,
-          you can move them, delete them
-
-      'd' delete the vertex under point
-
-      'i' insert a vertex at point.  You must be within epsilon of the
-          line connecting two existing vertices
-
-    """
-
-    showverts = True
-    epsilon = 5  # max pixel distance to count as a vertex hit
-
-    def __str__(self):
-        return "PolygonInteractor"
-
-    def __init__(self, poly):
-        if poly.figure is None:
-            raise RuntimeError('You must first add the polygon to a figure or canvas before defining the interactor')
-        canvas = poly.figure.canvas
-        self.poly = poly
-        self.poly.verts = list(self.poly.get_verts())
-        x, y = zip(*self.poly.verts)
-        self.line = lines.Line2D(x,y,marker='o', markerfacecolor='r')
-        #self._update_line(poly)
-
-        cid = self.poly.add_callback(self.poly_changed)
-        self._ind = None # the active vert
-
-        canvas.mpl_connect('button_press_event', self.button_press_callback)
-        canvas.mpl_connect('key_press_event', self.key_press_callback)
-        canvas.mpl_connect('button_release_event', self.button_release_callback)
-        canvas.mpl_connect('motion_notify_event', self.motion_notify_callback)
-        self.canvas = canvas
-
-
-    def poly_changed(self, poly):
-        'this method is called whenever the polygon object is called'
-        # only copy the artist props to the line (except visibility)
-        vis = self.line.get_visible()
-        artist.Artist.update_from(self.line, poly)
-        self.line.set_visible(vis)  # don't use the poly visibility state
-
-
-    def get_ind_under_point(self, event):
-        'get the index of the vertex under point if within epsilon tolerance'
-        x, y = zip(*self.poly.verts)
-
-        # display coords
-        xt, yt = self.poly.get_transform().numerix_x_y(x, y)
-        d = npy.sqrt((xt-event.x)**2 + (yt-event.y)**2)
-        ind, = npy.nonzero(npy.equal(d, npy.amin(d)))
-
-        if d[ind]>=self.epsilon:
-            ind = None
-
-        return ind
-
-    def button_press_callback(self, event):
-        'whenever a mouse button is pressed'
-        if not self.showverts: return
-        if event.inaxes==None: return
-        if event.button != 1: return
-        self._ind = self.get_ind_under_point(event)
-
-    def button_release_callback(self, event):
-        'whenever a mouse button is released'
-        if not self.showverts: return
-        if event.button != 1: return
-        self._ind = None
-
-    def key_press_callback(self, event):
-        'whenever a key is pressed'
-        if not event.inaxes: return
-        if event.key=='t':
-            self.showverts = not self.showverts
-            self.line.set_visible(self.showverts)
-            if not self.showverts: self._ind = None
-        elif event.key=='d':
-            ind = self.get_ind_under_point(event)
-            if ind is not None:
-                self.poly.verts = [tup for i,tup in enumerate(self.poly.verts) if i!=ind]
-                self.line.set_data(zip(*self.poly.verts))
-        elif event.key=='i':
-            xys = self.poly.get_transform().seq_xy_tups(self.poly.verts)
-            p = event.x, event.y # display coords
-            for i in range(len(xys)-1):
-                s0 = xys[i]
-                s1 = xys[i+1]
-                d = mlab.dist_point_to_segment(p, s0, s1)
-                if d<=self.epsilon:
-                    self.poly.verts.insert(i+1, (event.xdata, event.ydata))
-                    self.line.set_data(zip(*self.poly.verts))
-                    break
-
-
-        self.canvas.draw()
-
-    def motion_notify_callback(self, event):
-        'on mouse movement'
-        if not self.showverts: return
-        if self._ind is None: return
-        if event.inaxes is None: return
-        if event.button != 1: return
-        x,y = event.xdata, event.ydata
-        self.poly.verts[self._ind] = x,y
-        self.line.set_data(zip(*self.poly.verts))
-        self.canvas.draw_idle()
-
-
 def bbox_artist(artist, renderer, props=None, fill=True):
     """
     This is a debug function to draw a rectangle around the bounding
-    box returned by get_window_extent of an artist, to test whether
-    the artist is returning the correct bbox
+    box returned by
+    :meth:`~matplotlib.artist.Artist.get_window_extent` of an artist,
+    to test whether the artist is returning the correct bbox.
 
-    props is a dict of rectangle props with the additional property
-    'pad' that sets the padding around the bbox in points
+    *props* is a dict of rectangle props with the additional property
+    'pad' that sets the padding around the bbox in points.
     """
     if props is None: props = {}
     props = props.copy() # don't want to alter the pad externally
     pad = props.pop('pad', 4)
     pad = renderer.points_to_pixels(pad)
     bbox = artist.get_window_extent(renderer)
-    l,b,w,h = bbox.get_bounds()
+    l,b,w,h = bbox.bounds
     l-=pad/2.
     b-=pad/2.
     w+=pad
@@ -1463,6 +1193,7 @@ def bbox_artist(artist, renderer, props=None, fill=True):
                   height=h,
                   fill=fill,
                   )
+    r.set_transform(transforms.IdentityTransform())
     r.set_clip_on( False )
     r.update(props)
     r.draw(renderer)
@@ -1471,8 +1202,9 @@ def bbox_artist(artist, renderer, props=None, fill=True):
 def draw_bbox(bbox, renderer, color='k', trans=None):
     """
     This is a debug function to draw a rectangle around the bounding
-    box returned by get_window_extent of an artist, to test whether
-    the artist is returning the correct bbox
+    box returned by
+    :meth:`~matplotlib.artist.Artist.get_window_extent` of an artist,
+    to test whether the artist is returning the correct bbox.
     """
 
     l,b,w,h = bbox.get_bounds()
@@ -1487,9 +1219,6 @@ def draw_bbox(bbox, renderer, color='k', trans=None):
     r.draw(renderer)
 
 artist.kwdocd['Patch'] = patchdoc = artist.kwdoc(Patch)
-
 for k in ('Rectangle', 'Circle', 'RegularPolygon', 'Polygon', 'Wedge', 'Arrow',
-          'FancyArrow', 'YAArrow', 'CirclePolygon', 'Ellipse'):
+          'FancyArrow', 'YAArrow', 'CirclePolygon', 'Ellipse', 'Arc'):
     artist.kwdocd[k] = patchdoc
-
-

@@ -794,7 +794,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         self.figure.dpi.set(origDPI)
         self.figure.bbox.set_bounds(*origBounds)
         for a in self.figure.get_axes(): a.resize()
-        self.draw()
+
         # Now that we have rendered into the bitmap, save it
         # to the appropriate file type and clean up
         try:

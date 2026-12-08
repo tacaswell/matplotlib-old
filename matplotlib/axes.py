@@ -60,14 +60,14 @@ class Axis(Artist):
             # x is a scalar
             if not iterable(x):
                 if x<=0:
-                    print >>sys.stderr, 'log scale warning, negative data ignored'
+                    print >>sys.stderr, 'log scale warning, non-positive data ignored'
                     return 0 #todo: JDH: what should we return here?  None?
                 return log10(x)
 
             # x is a sequence
             ind = nonzero(x>0)
             if len(ind)<len(x):
-                print >>sys.stderr, 'log scale warning, negative data ignored'
+                print >>sys.stderr, 'log scale warning, non-positive data ignored'
                 x = take(x, ind)
             return log10(x)
 
@@ -75,7 +75,8 @@ class Axis(Artist):
         self._scale = 'linear'
         self._scalemap = {'linear' : identity,
                           'log' : logwarn}
-        self._gridOn = 1
+        self._gridOn = False  # off be default compat with matlab
+
         # I want to create persistent refs to the ticklines,
         # ticklabels and grid lines.  So I am creating a large number
         # of the (100) and just returning the first numTicks number of
@@ -97,9 +98,6 @@ class Axis(Artist):
         Choose the view limits and number of ticks to make nice tick labels
         """
 
-        #todo: make intelligent autoscaling in the presence of log
-        #if self._scale=='log': return
-
         vmin, vmax = self.get_view_lim()
         if self._scale=='linear':
 
@@ -115,11 +113,18 @@ class Axis(Artist):
             vmin = math.floor(scale*vmin)/scale
             vmax = math.ceil(scale*vmax)/scale
 
-            dmin, dmax = self.get_data_lim()
             self.set_view_lim(vmin, vmax)
         elif self._scale=='log':
-            vmax = math.ceil(vmax)
-            vmin = math.floor(vmin)
+            scaleFunc = self._scalemap[self._scale]
+            if vmax<=0:
+                self.set_view_lim(0.1, 1)
+                return 
+            # nearest decade up
+            vmax = 10**math.ceil(scaleFunc(vmax))
+            if vmin<=0:
+                # negative of vmax, eg, 10^-2 and 10^2
+                vmin = 10**-math.ceil(scaleFunc(vmax))
+                
             self.set_view_lim(vmin, vmax)
         else: # no other know scale
             pass
@@ -198,36 +203,38 @@ class Axis(Artist):
     def get_view_distance(self):
         """Return the distance max(viewlim) - min(viewlim)"""
         vmax, vmin = self.get_view_lim()
+        scaleFunc = self._scalemap[self._scale]
         d =  vmax-vmin
         return d
 
 
     def get_view_lim(self):
         'Return the view limits as tuple min(viewlim), max(viewlim)'
+
+        if self._scale=='log':
+            defaultScale = 0.1, 1
+        else:
+            defaultScale = -1, 1
         if self._dataLim is None:
-            if self._scale == 'linear':
-                lim = -1,1
-            else:
-                lim = 0.1,1
+            return  defaultScale
         elif self._viewLim is None:
             lim = self.get_data_lim()
-            scaleFunc = self._scalemap[self._scale]
-            if self._scale == 'log':
-                # we must make sure we return a valid 2 tuple at all costs, so
-                # we shouldn't apply log scaling in the event that one of the
-                # endpoints is out of range
-                lim0, lim1  = lim
-                if lim0<=0: lim0=0
-                else: lim0 = scaleFunc(lim0)
-                if lim1<=0: lim1=0
-                else: lim1 = scaleFunc(lim1)
-                lim = lim0, lim1
         else:
             lim =  self._viewLim
+
+        # make sure the view lim are consistent with log scaling
+        if self._scale=='log':
+            scaleFunc = self._scalemap[self._scale]
+            vmin, vmax = lim
+            if vmax<=0: return defaultScale
+            if vmin<=0:
+                # eg, 10^-2 and 10^2
+                vmin = 10**-math.ceil(scaleFunc(vmax))
+            lim = vmin, vmax
+
         assert(lim is not None)
         assert(len(lim)==2)
         assert(lim[0]!=lim[1])
-       
         return lim
     
 
@@ -256,6 +263,9 @@ class Axis(Artist):
             if numticks==0: return []
             ticklocs = linspace(vmin, vmax, numticks)
         elif self._scale == 'log':
+            scaleFunc = self._scalemap[self._scale]
+            vmin = scaleFunc(vmin)
+            vmax = scaleFunc(vmax)
             ticklocs = []
             for decadeStart in 10.0**arange(math.floor(vmin),math.ceil(vmax)):
                 ticklocs.append(decadeStart)
@@ -279,6 +289,9 @@ class Axis(Artist):
                 if iterable(v) and len(v)==0: return v
                 vmin, vmax = self.get_view_lim()
                 wmin, wmax = self.get_window_lim()
+                scaleFunc = self._scalemap[self._scale]
+                vmin = scaleFunc(vmin)
+                vmax = scaleFunc(vmax)
                 return (wmax-wmin)/(vmax-vmin)*(v-vmin)+wmin
         else:
             return self.transform_to_display(self._ticklocs)
@@ -409,6 +422,10 @@ class Axis(Artist):
         """
         if iterable(v) and len(v)==0: return v
         vmin, vmax = self.get_view_lim()
+        scaleFunc = self._scalemap[self._scale]
+        vmin = scaleFunc(vmin)
+        vmax = scaleFunc(vmax)
+
         wmin, wmax = self.get_window_lim()
         v = self._scalemap[self._scale](v)
         return (wmax-wmin)/(vmax-vmin)*(v-vmin)+wmin
@@ -421,6 +438,9 @@ class Axis(Artist):
         if iterable(v) and len(v)==0: return v
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
+        scaleFunc = self._scalemap[self._scale]
+        vd = scaleFunc(vd)
+
         #print wd, vd
         v = asarray(v)
         return abs(wd/vd)*v
@@ -432,6 +452,10 @@ class Axis(Artist):
         """
         if iterable(w) and len(w)==0: return v
         vmin, vmax = self.get_view_lim()
+        scaleFunc = self._scalemap[self._scale]
+        vmin = scaleFunc(vmin)
+        vmax = scaleFunc(vmax)
+
         wmin, wmax = self.get_window_lim()
         wd = self.get_window_distance()        
         vd = self.get_view_distance()

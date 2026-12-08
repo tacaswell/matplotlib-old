@@ -1,6 +1,6 @@
 from __future__ import division
 
-import os
+import os, sys
 
 try:  # todo: test this with default RHL8 install.
     import pygtk
@@ -235,6 +235,7 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             a.set_renderer(self.drawable)
 
 
+        
     def button_press_event(self, widget, event):
         pass
     def button_release_event(self, widget, event):
@@ -765,9 +766,11 @@ class GcfGTK(GcfBase):
         win = fig.window.window
 
     def destroy(num):
+        if not GcfBase.has_fignum(num): return 
+        figwin = GcfGTK.figs[num]
+        figwin.figure.drawable= None
         GcfBase.destroy(num)
-        if GcfGTK.get_num_figwins()==0 and ShowOn().is_mainloop_on():
-            gtk.mainquit()
+
     destroy = staticmethod(destroy)
     
 
@@ -792,6 +795,7 @@ class GcfGTK(GcfBase):
 
         def destroy(*args):
             GcfGTK.destroy(num)
+
         win.connect("destroy", lambda *args: destroy())
         toolbar = NavigationToolbar( thisFig, win)
         toolbar.show()

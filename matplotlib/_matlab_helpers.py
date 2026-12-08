@@ -32,15 +32,15 @@ class GcfBase(object):
 
     def destroy(num):
         if not GcfBase.has_fignum(num): return
-        fig = GcfBase.figs[num]
+        figwin = GcfBase.figs[num]
 
-        oldQue = GcfBase._activeQue
+        oldQue = GcfBase._activeQue[:]
         GcfBase._activeQue = []
         for f in oldQue:
-            if f != fig: GcfBase._activeQue.append(f)
+            if f != figwin: GcfBase._activeQue.append(f)
 
         del GcfBase.figs[num]
-        fig.window.destroy()
+        figwin.window.destroy()
     destroy = staticmethod(destroy)
     
     def has_fignum(num):
@@ -66,15 +66,17 @@ class GcfBase(object):
         raise NotImplementedError, 'Derveid must override'        
         
     def _get_active(self):
-        if len(self._activeQue)==0: return None
+        if len(GcfBase._activeQue)==0:
+            print 'None active'
+            return None
         else: return self._activeQue[-1]
 
     def _set_active(self, fig):
-        oldQue = self._activeQue
-        self._activeQue = []
+        oldQue = self._activeQue[:]
+        GcfBase._activeQue = []
         for f in oldQue:
-            if f != fig: self._activeQue.append(f)
-        self._activeQue.append(fig)
+            if f != fig: GcfBase._activeQue.append(f)
+        GcfBase._activeQue.append(fig)
 
 class FigureManagerBase:
     def __init__(self, figure, num):

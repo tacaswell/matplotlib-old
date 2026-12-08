@@ -13,7 +13,7 @@ s = f(t)
 nse = multiply(normal(0.0, 0.3, t.shape), s)
 
 plot(t, s+nse, 'b^')
-vlines(t, 0, s)
+vlines(t, 0, s, color='k')
 xlabel('time (s)')
 title('Comparison of model with data')
 show()

@@ -1,5 +1,4 @@
 from matplotlib.matlab import *
-from Numeric import arange, sin, pi, exp
 
 t = arange(0.0, 3.0, 0.05)
 s = sin(2*pi*t)
@@ -10,7 +9,7 @@ colors = ('b', 'g', 'r', 'c', 'm', 'y', 'k')
 axisNum = 0
 for row in range(5):
     for col in range(4):
-        s = sin(2*pi*randint(8)
+        s = sin(2*pi*t)
         axisNum += 1
         subplot(5,4,axisNum)
         style = styles[axisNum % len(styles) ]

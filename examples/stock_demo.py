@@ -6,6 +6,7 @@ import Numeric as numpy
 
 plot(d1, p1, 'bs', d2, p2, 'go')
 xlabel('Days')
+ylabel('Normalized price')
 set(gca(), 'xlim', [0, 3])
 title('INTC vs AAPL')
 show()

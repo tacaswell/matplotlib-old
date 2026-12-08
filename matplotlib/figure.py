@@ -1,221 +1,566 @@
-#TODO: fix yticks and ylabels on y zoom
 from __future__ import generators
 from __future__ import division
-
-import distutils.sysconfig
+import time
 import re, math, os, sys, time
+from copy import deepcopy
 
 import pygtk
 pygtk.require('2.0')
+import gobject
 import gtk
 from gtk import gdk
+import pango
 from Numeric import arange, array, ones, zeros, logical_and, \
-     nonzero, take, Float
+     nonzero, take, Float, transpose
 
-from utils import CmpTrue, Range, indices, iterable, \
-     is_string_like, flatten
+from gtkutils import error_msg, raise_msg_to_str
+from cbook import iterable, is_string_like, flatten, enumerate
+from mlab import linspace
 from lines import Line2D_Dispatcher, SolidLine2D, \
-     Line2D, DottedLine2D
-from colors import ColorDispatcher
-from patches import Rectangle
+     Line2D, DottedLine2D, Vline2D
+from colors import ColorDispatcher, ColormapJet
+from patches import Rectangle, Circle
+from text import AxisText
+from artist import Artist
 
-#PIXMAP_PATH = '/home/jdhunter/python/matplotlib/xpm/'
-PIXMAP_PATH = os.path.join(distutils.sysconfig.PREFIX, 'share', 'pixmaps')
-
-def _add_button_icon_pixmap(gtk_button, pixmap, orientation='left'):
-    """
-    Add pixmap to button functions borrowed from a post by Valery
-    Febvre at
-    http://www.mail-archive.com/pygtk@daa.com.au/msg03639.html
-    """
-    
-    gtk_button.realize()
-    label = gtk.Label(gtk_button.get_children()[0].get())
-    gtk_button.remove(gtk_button.get_children()[0])
-
-    if orientation is None:
-        box = gtk.HBox(spacing=0)
-        box.pack_start(pixmap, gtk.FALSE, gtk.FALSE, 0)        
-
-    if orientation in ('left', 'right'):
-        box = gtk.HBox(spacing=5)
-    elif orientation in ('top', 'bottom'):
-        box = gtk.VBox(spacing=5)
-    if orientation in ('left', 'top'):
-        box.pack_start(pixmap, gtk.FALSE, gtk.FALSE, 0)
-        box.pack_start(label, gtk.FALSE, gtk.FALSE, 0)
-    elif orientation in ('right', 'bottom'):
-        box.pack_start(label, gtk.FALSE, gtk.FALSE, 0)
-        box.pack_start(pixmap, gtk.FALSE, gtk.FALSE, 0)
-
-    hbox = gtk.HBox()
-    if box is not None:
-        hbox.pack_start(box, gtk.TRUE, gtk.FALSE, 0)
-    hbox.show_all()
-    gtk_button.add(hbox)
-
-def _add_button_icon(gtk_button, file, orientation='left'):
-    gtk_button.realize()
-    window = gtk_button.window
-    xpm, mask = gtk.create_pixmap_from_xpm(window, None, file)
-    image = gtk.Image()
-    image.set_from_pixmap(xpm, mask)
-
-    _add_button_icon_pixmap(gtk_button, image, orientation)
 
 
 def to_arrays(typecode, *args):
     ret = []
     for val in args:
         try: val.shape
-        except AttributeError: val = array(val, typecode=typecode)
+        except AttributeError:
+            if iterable(val):
+                val = array(val, typecode=typecode)
+            else:
+                val = array([val], typecode=typecode)
         ret.append(val)
+
+
     if len(ret)==1:
         return ret[0]
     else:
         return ret
 
-
-class AxisRange(Range):
-    def __init__(self, valMin=CmpTrue(), valMax=CmpTrue()):        
-
-        """
-        A Range object containing the axis limits with support for
-        labels, ticks and autoscaling
-        """
-        Range.__init__(self, valMin, valMax)
-        self._ticks = []
-        self._zeroRgx = re.compile('^(.*?)\.?0+(e[+-]\d+)?$')        
-        self._tickFmtFunc = self._tickformat
-        self._autoscale = 1
-
-        # memoizing is not used for efficientcy here, but to insure
-        # that repeated calls to autoscaling funcs with the same range
-        # will return the same answer.
-        self._memoize = {}
+    
         
-    def _get_decade_ticks(self, numTicks):
-
-        exponent = self.set_decade_range()
-        scale = 10**(-exponent)
-        d = self.get_distance()
-        step = ((scale*d)//numTicks+1)/scale
-
-        (valMin, valMax) = self.get_range()
-
-        # I add this (1e-3*d) to valMax to put a tick on valMax if
-        # it's marginally above valmax with respect to the width d of
-        # the plot
-        ticks = arange(valMin, valMax+(1e-3*d), step)
-        return ticks
-
-    def get_labels(self):
-        try: return self._labelsSet
-        except AttributeError:
-            labels =  map(self._tickFmtFunc, self.get_ticks())
-            #turn off every other label
-            for i in range(1,len(labels),2):
-                labels[i] = ''
-            return labels
-
-
-    def get_ticks(self, numTicks=10):
-        #if it's defined from the set, return it
-        try: return self._ticksSet
-        except AttributeError: pass
-
-        # if the data limits haven't been set, can't compute ticks
-        try: d = self.get_distance()
-        except RuntimeError: return []
-
-        # OK, all systems go for automated tick computation.
-        if self._autoscale:
-            return self._get_decade_ticks(numTicks)
-        else:
-            xmin, xmax = self.get_range()
-            step = (xmax-xmin)/numTicks
-            return arange(xmin, xmax+step, step)
-                    
-    def set_autoscale(self, b=1):
-        if b:
-            try: del self._ticksSet
-            except AttributeError: pass
-        self._autoscale = b
-
-    def set_decade_range(self):
-        if not self._autoscale: return
-
-        # handle the special case of flat data by making the axis
-        # range large comapred to the data range so it looks flat on a
-        # plot.
-        if self.get_distance()==0.0:
-            self._xmin -= 1
-            self._xmax += 1
         
-        (exponent, remainder) = divmod(math.log10(self.get_distance()),1)
+class Axis(Artist):
+
+    def __init__(self):
+        Artist.__init__(self)
+
+        self._left = None
+        self._right = None
+        self._bottom = None
+        self._top = None
+        self._width = None
+        self._height = None
+        self._dataLim = None  #min, max of data coords
+        self._viewLim = None  #min, max of view in data coords
+        self._axisLim = None  #min, max of win coords
+
+        self._updateAxisLines = 1
+        self._updateLabel = 1 
+        self._ticksize = 0.01  # fraction of win lim
+        self._ticklocs = None  # None unless explicity set
+        self._ticklabelStrings = None
+        
+        # strip trailing zeros from ticks
+        self._zerorgx = re.compile('^(.*?)\.?0+(e[+-]\d+)?$')        
+        
+        self._axislines = [SolidLine2D([0,0], [0,0], color='k'),
+                          SolidLine2D([0,0], [0,0], color='k')]
+        self._ticklines1 = []
+        self._ticklines2 = []
+        self._gridlines = []
+        self._ticklabels = []
+        # I want to create persistent refs to the axislines,
+        # ticklines, ticklabels and grid lines.  So I am creating a
+        # large number of the (100) and just returning the first
+        # numTicks number of them when they are requested
+        maxTicks = 100
+        self._ticklines1 = []
+        # 1 and 2 are the left/right axes (or top/bottom)
+        for i in range(maxTicks):            
+            self._ticklines1.append(SolidLine2D( [0,0], [0,0], color='k'))
+            self._ticklines2.append(SolidLine2D( [0,0], [0,0], color='k'))
+            self._gridlines.append(DottedLine2D([0,0], [0,0], color='k'))
+            self._ticklabels.append(self.default_ticklabel())
+
+
+    def autoscale_view(self):
+        """
+        Choose the view limits and number of ticks to make nice tick labels
+        """
+        vmin, vmax = self.get_view_lim()
+        if vmin==vmax:
+            vmin-=1
+            vmax+=1
+
+        (exponent, remainder) = divmod(math.log10(vmax - vmin), 1)
         if remainder < 0.84:
             exponent -= 1
         scale = 10**(-exponent)
-        xmin, xmax = self.get_min(), self.get_max()
 
-        try:
-            (valMin, valMax) =  self._memoize[(xmin, xmax)]
-        except KeyError:
-            valMin = math.floor(scale*xmin)/scale
-            valMax = math.ceil(scale*xmax)/scale
-            self._memoize[ (xmin, xmax) ] = (valMin, valMax)
-
-        self._xmin, self._xmax = valMin, valMax
-        return exponent
-
-    def set_labels(self, labels):
-        self._labelsSet = labels
-
-    def set_tick_format_func(self, func):
+        vmin = math.floor(scale*vmin)/scale
+        vmax = math.ceil(scale*vmax)/scale
+        self.set_view_lim(vmin, vmax)
+        
+    def default_ticklabel(self):
         """
-        Set the function used to do tick formatting.  func has
-        signature string = func(val)
+        Create an axis text instance with the proper attributes (but
+        no x,y,label) info
         """
-        self._tickFmtFunc = func
+        raise NotImplementedError, 'Derived must override'
+
+    def _draw(self, drawable, *args, **kwargs):
+        'Draw the axis lines, grid lines, tick lines and labels'
+        lines = []
+        self.update_axis_lines()
+        lines.extend(self._axislines)
+        lines.extend(self.get_ticklines())
+        lines.extend(self.get_gridlines())
+
+        
+        for line in lines:
+            line.draw(drawable)
+
+        for t in self.get_ticklabels():
+            t.erase()
+            t.draw(drawable)
+
+        self.update_label_position()
+        self._label.draw(drawable)
+
+    def get_ticklines(self):
+        'Return a list of tick Line2D tick instances'
+        numticks = self.get_numticks()
+        lines = self._ticklines1[:numticks]
+        lines.extend(self._ticklines2[:numticks])
+        return lines
+
+    def get_gridlines(self):
+        'Return a list of grid Line2D instances'
+        numticks = self.get_numticks()
+        lines = self._gridlines[:numticks]
+        return lines
+
+    def get_numticks(self):
+        'Return the number of ticks'
+        raise NotimplementedError, 'Derived must override'
+
+    def get_data_distance(self):
+        'Return  the distance max(datalim) - min(datalim)'
+        if self._dataLim is None:
+            raise RuntimeError, 'No data in range'
+        return self._dataLim[1] - self._dataLim[0]
+
+    def get_data_lim(self):
+        'Return the tuple min(datalim), max(datalim)'
+        if self._dataLim is None:
+            raise RuntimeError, 'No data in range'
+        return self._dataLim
+
+    def get_label(self):
+        'Return the axis label (AxisText instance)'
+        return self._label
+    
+    def get_data_extent(self):
+        "Data extent == window extent for Axis because tranfunc is identity"
+        if self._left is None:
+            raise RuntimeError, 'Extent is not set'
+        return self._left, self._right, self._width, self._height
+
+    def get_view_distance(self):
+        'Return the distance max(viewlim) - min(viewlim)'
+        if self._dataLim is None:
+            vmin, vmax = self.get_view_lim()
+            return vmax - vmin
+        if self._viewLim is None:
+            return self.get_data_distance()
+        else:
+            return self._viewLim[1] - self._viewLim[0]
+
+    def get_view_lim(self):
+        'Return the view limits as tuple min(viewlim), max(viewlim)'
+        if self._dataLim is None:
+            return -1,1
+        if self._viewLim is None:
+            return self.get_data_lim()
+        else:
+            return self._viewLim
+
+
+    def get_window_distance(self):
+        'Return the distance max(windolim) - min(windowlim)'
+        if self._left is None:
+            raise RuntimeError, 'Window range not set range'
+        wmin, wmax = self.get_window_lim()
+        return wmax - wmin
+    
+    def get_window_lim(self):
+        'Return the window limits as tuple min(winlim), max(winlim)'
+        raise NotImplementedError, 'Derived must override'
+
+    def get_label(self):
+        'Return the axis label as an AxisText instance'
+        return self._label
+
+    def get_ticklocs(self):
+        "Get the tick locations in data coordinates as a Numeric array"
+        if self._ticklocs is not None: return self._ticklocs
+        numticks = self.get_numticks()
+        if numticks==0: return []
+        vmin, vmax = self.get_view_lim()
+        d = self.get_view_distance()
+        if numticks==1: 0.5*d
+        step = d/(numticks-1)
+        # add a small offset to include endpoint
+        return arange(vmin, vmax+0.1*d, step)
+
+    def get_ticklocs_win(self):
+        "Get the tick locations in window coordinates as a Numeric array"
+        if self._ticklocs is None:
+            wmin, wmax = self.get_window_lim()
+            return linspace(wmin, wmax, self.get_numticks())
+        else:
+            return self.transform_points(self._ticklocs)
+
+    def get_ticklabels(self):
+        'Return a list of tick labels as AxisText instances'
+        return self._ticklabels[:self.get_numticks()]
+
+    def get_ticklabel_extent(self):
+        """
+        Get the extent of all the tick labels as tuple bottom, top,
+        width, height
+        """
+        bottom, top = self._top, self._bottom
+        left, right = self._right, self._left
+        for l in self.get_ticklabels():
+            l,b,w,h = l.get_window_extent()
+            r, t = l+w, b+h                        
+            if b<bottom: bottom=b
+            if t>top: top=t
+            if l<left: left = l
+            if r>right: right=r
+
+        return left, bottom, right-left, top-bottom
+
+    def pan(self, numsteps):
+        'Pan numticks (can be positive or negative)'
+        vmin, vmax = self.get_view_lim()
+        ticks =  self.get_ticklocs()
+        if len(ticks)>2:
+            step = (ticks[1]-ticks[0])*numsteps
+        else:
+            step = 0.1*(vmax-vmin)*numsteps
+        vmin += step
+        vmax += step
+        self.set_view_lim(vmin, vmax)
+        
+    def set_window_extent(self, l, b, w, h):
+        'Set the window extent as left, bottom, width, height'
+        self._left, self._right = l, l+w
+        self._bottom, self._top = b, b-h
+        self._width, self._height = w, h
+        self._updateAxisLines = 1
+        self._updateLabel = 1
+
+    def get_child_artists(self):
+        'Return a list of all Artist instances contained by Axis'
+        artists = []
+        artists.extend(self._ticklabels)
+        artists.extend(self._ticklines1)
+        artists.extend(self._ticklines2)
+        artists.extend(self._gridlines)
+        artists.extend(self._axislines)
+        artists.append(self._label)
+        return artists
+
+    def set_data_lim(self, dmin, dmax):
+        'Set the data limits to dmin, dmax'
+        self._dataLim = [dmin, dmax]
 
     def set_ticks(self, ticks):
-        self.set_autoscale(0)
-        self._ticksSet = ticks
+        'Set the locations of the tick marks from sequence ticks'
+        try: ticks.shape
+        except AttributeError: ticks = array(ticks)
+        self._ticklocs = ticks
+        if self._viewLim is None and len(self._ticklocs)>1:
+            self.set_view_lim(min(self._ticklocs), max(self._ticklocs))
 
-    def set_tick_format(self, s):
+    def set_ticklabels(self, ticklabels):
         """
-        Set the format string to do tick formatting.  s is a python
-        format string
+        Set the text values of the tick labels.  ticklabels is a
+        sequence of strings
         """
-        self._tickFmtFunc = lambda x: s % x
+        self._ticklabelStrings = ticklabels
+        # init all the tick labels with ''
+        for i in range(self.get_numticks()):
+            self._ticklabels[i].set_text('')
+        # fill with the custom tick labels
+        for s, label in zip(self._ticklabelStrings, self._ticklabels):
+            label.set_text(s)
+            
+    def set_view_lim(self, vmin, vmax):
+        'Set the view limits (data coords) to vmin, vmax'
 
-    def _tickformat(self, val):
+        self._viewLim = vmin, vmax
+        locs = self.get_ticklocs()
+        if self._ticklabelStrings is None:
+            for label, loc in zip(self._ticklabels, locs):
+                label.set_text(self.format_tickval(loc))
 
+        
+    def update_data(self, d):
+        """
+        Update the min, max of the data lim with values in min(d), max(d)
+        if min(d) or max(d) exceed the existing limits
+        """
+        if len(d)==0: return
+        mind = min(d)
+        maxd = max(d)
+        if self._dataLim is None:
+            self._dataLim = [mind, maxd]
+            return
+        if mind < self._dataLim[0]: self._dataLim[0] = mind
+        if maxd > self._dataLim[1]: self._dataLim[1] = maxd
+
+
+    def transform_points(self, v):
+        """
+        Transform v data (v can be a scalar or Numeric array) into
+        window coords
+        """
+        if iterable(v) and len(v)==0: return v
+        vmin, vmax = self.get_view_lim()
+        wmin, wmax = self.get_window_lim()
+        wd = self.get_window_distance()        
+        vd = self.get_view_distance()
+        return wd/vd*(v-vmin)+wmin
+        
+    def transform_scale(self, v):
+        """
+        Transform v scale (v can be a scalar or numpy array) into
+        window coords
+        """
+        if iterable(v) and len(v)==0: return v
+        wd = self.get_window_distance()        
+        vd = self.get_view_distance()
+        #print wd, vd
+        try: v.shape
+        except AttributeError: v = array(v)
+        return abs(wd/vd)*v
+
+    def format_tickval(self, x):
+        'Format the number x as a string'
+        d = self.get_view_distance()
         #if the number is not too big and it's an int, format it as an
         #int
-        if abs(val)<1e4 and val==int(val): return '%d' % val
+        if abs(x)<1e4 and x==int(x): return '%d' % x
+
+        # if the value is just a fraction off an int, use the int
+        if abs(x-int(x))<0.0001*d: return '%d' % int(x)
 
         # use exponential formatting for really big or small numbers,
         # else use float
-        if abs(val) < 1e-3: fmt = '%1.3e'
-        elif abs(val) > 1e4: fmt = '%1.3e'
+        if abs(x) < 1e-4: fmt = '%1.3e'
+        elif abs(x) > 1e5: fmt = '%1.3e'
         else: fmt = '%1.3f'
-        s =  fmt % val
+        s =  fmt % x
 
         # strip trailing zeros, remove '+', and handle exponential formatting
-        m = self._zeroRgx.match(s)
+        m = self._zerorgx.match(s)
         if m:
             s = m.group(1)
             if m.group(2) is not None: s += m.group(2)
         s = s.replace('+', '')
         return s
 
-    def set_range(self, range):
-        # this function turns autoscaling off as a side effect
-        self.set_autoscale(0)
-        self._xmin, self._xmax = range[0], range[1]
+    def update_label_position(self):
+        """
+        Update the position of the axis label so it doesn't conflict with
+        the tick labels
+        """
+        raise NotImplementedError, 'Derived must override'
+
+    def update_axis_lines(self):
+        """
+        Update the axis, tick and grid lines
+        """
+        raise NotImplementedError, 'Derived must override'
+
+    def zoom(self, direction):
+        "Zoom in/out on axis"
+        vmin, vmax = self.get_view_lim()
+        d = self.get_view_distance()
+        vmin += 0.1*d*direction
+        vmax -= 0.1*d*direction        
+        self.set_view_lim(vmin, vmax)
+        #self.autoscale_view()
+    
+class XAxis(Axis):
+
+    def __init__(self, *args, **kwargs):
+        Axis.__init__(self, *args, **kwargs)
+        self._label = AxisText(
+            fontsize=10,
+            verticalalignment='top',
+            horizontalalignment='center')
+
+    def default_ticklabel(self):
+        "Create a default ticklabel"
+        return  AxisText(
+            fontsize=8,
+            verticalalignment='top',
+            horizontalalignment='center')
+
+    def get_numticks(self):
+        if self._ticklocs is None:
+            if self._width is None: return 0
+            else:
+                if self._width>300: return 11
+                else: return 6
+        else: return len(self._ticklocs)
+
+    def get_window_lim(self):
+        if self._left is None:
+            raise RuntimeError, 'set_window_extent must be called first'
+        return self._left, self._right
 
 
+    def set_window_extent(self, l, b, w, h):
+
+        Axis.set_window_extent(self, l, b, w, h)
+        self.winLim = self._left, self._right
+        self._axislines[0].set_data(self.winLim, [self._bottom, self._bottom])
+        self._axislines[1].set_data(self.winLim, [self._top, self._top])
+
+
+    def update_axis_lines(self):
+        if not self._updateAxisLines: return 
+        numticks = self.get_numticks()
+        ticklocsData = self.get_ticklocs()
+        ticklocsWin = self.get_ticklocs_win()
+        ticksize = self._ticksize*self._height
+        tickLabels = map(self.format_tickval, ticklocsData)
+        for i in range(numticks):
+            self._ticklines1[i].set_data(
+                [ticklocsWin[i], ticklocsWin[i]],
+                [self._bottom, self._bottom-ticksize])
+            self._ticklines2[i].set_data(
+                [ticklocsWin[i], ticklocsWin[i]],
+                [self._top, self._top+ticksize])
+            self._gridlines[i].set_data(
+                [ticklocsWin[i], ticklocsWin[i]],
+                [self._bottom, self._top])
+            self._ticklabels[i].set_position(
+                ticklocsWin[i], self._bottom+3)
+            if self._ticklabelStrings is None:
+                self._ticklabels[i].set_text(tickLabels[i])
+
+        self._updateLabel = 1
+        self._updateAxisLines = 0
+
+    def update_label_position(self):
+        "Update the position of the axis label"
+        # this cannot be done in set_window_extent because we can't assume
+        # that children know their extent during a set extent call
+        if self._left is None:
+            raise RuntimeError, 'You must first call set_window_extent on the xaxis'
+        if not self._updateLabel: return 
+        tickBottom = 0
+        for i in range(self.get_numticks()):
+            l,b,w,h = self._ticklabels[i].get_window_extent()
+            if b>tickBottom: tickBottom = b
+
+        self._label.set_position((self._left+self._right)/2, tickBottom)
+        self._updateLabel = 0
+        
+
+        
+            
+    
+class YAxis(Axis):
+
+    def __init__(self, *args, **kwargs):
+        Axis.__init__(self, *args, **kwargs)
+        self._label = AxisText(
+            fontsize=10,
+            verticalalignment='center',
+            horizontalalignment='right',
+            rotation='vertical')        
+
+    def default_ticklabel(self):
+        "Create a default ticklabel"
+        return  AxisText(
+            fontsize=8,
+            verticalalignment='center',
+            horizontalalignment='right')
+
+    def get_numticks(self):
+        if self._ticklocs is None:
+            if self._width is None: return 0
+            else:
+                if self._height>200: return 11
+                else: return 6
+        else: return len(self._ticklocs)
+
+    def get_window_lim(self):
+        if self._top is None:
+            raise RuntimeError, 'set_window_extent must be called first'
+        return self._bottom, self._top
+
+    def set_window_extent(self, l, b, w, h):
+        Axis.set_window_extent(self, l, b, w, h)
+        
+        self.winLim = b, b-h
+        self._axislines[0].set_data([l,l], self.winLim)
+        self._axislines[1].set_data([l+w, l+w], self.winLim)
+
+    def update_axis_lines(self):
+        if not self._updateAxisLines: return 
+        numticks = self.get_numticks()
+        ticklocsData = self.get_ticklocs()
+        ticklocsWin = self.get_ticklocs_win()
+        ticksize = self._ticksize*self._width
+        tickLabels = map(self.format_tickval, ticklocsData)
+
+        for i in range(numticks):
+            self._ticklines1[i].set_data(
+                [self._left, self._left+ticksize],
+                [ticklocsWin[i], ticklocsWin[i]])
+            self._ticklines2[i].set_data(
+                [self._right, self._right-ticksize],
+                [ticklocsWin[i], ticklocsWin[i]])
+            self._gridlines[i].set_data(
+                [self._left, self._right],
+                [ticklocsWin[i], ticklocsWin[i]])
+            self._ticklabels[i].set_position(
+                self._left-3, ticklocsWin[i])
+            if self._ticklabelStrings is None:
+                self._ticklabels[i].set_text(tickLabels[i])
+
+        self._updateAxisLines = 0
+        self._updateLabel = 1
+
+    def update_label_position(self):
+        "Update the position of the axis label"
+        # this cannot be done in set_window_extent because we can't assume
+        # that children know their extent during a set extent call
+        if self._left is None:
+            raise RuntimeError, 'You must first call set_window_extent on the yaxis'
+        if not self._updateLabel: return 
+        tickLeft = self._right  # compare false on first comparison
+        for i in range(self.get_numticks()):
+            l,b,w,h = self._ticklabels[i].get_window_extent()
+            if l < tickLeft: tickLeft = l
+        self._label.set_position(tickLeft-3, (self._top+self._bottom)/2)
+        self._updateLabel = 0
+
+        
 def _process_plot_format(fmt):
     """
     Process a matlab style color/line style format string.  Return a
@@ -229,7 +574,7 @@ def _process_plot_format(fmt):
     See Line2D_Dispatcher and ColorDispatcher for more info.
 
     """
-
+    
     #print 'FMT is: %s' % fmt
     styles = Line2D_Dispatcher()
     colors = ColorDispatcher()
@@ -315,15 +660,19 @@ class _process_plot_var_args:
                 yield self._plot_3_args(remaining)
                 remaining=[]
                 continue
-            if is_string_like(args[2]):
+            if is_string_like(remaining[2]):
+                #print 'is', remaining[2]
                 yield self._plot_3_args(remaining[:3])
                 remaining=remaining[3:]
-                continue
-            yield self._plot_2_args(remaining[:2])
-            remaining=args[2:]
+            else:
+                #print 'not', remaining[2]
+                yield self._plot_2_args(remaining[:2])
+                remaining=remaining[2:]
+            #yield self._plot_2_args(remaining[:2])
+            #remaining=args[2:]
         
     
-class Axes:
+class Axes(Artist):
     """
     Emulate matlab's axes command, creating axes with
 
@@ -331,229 +680,131 @@ class Axes:
 
     where all the arguments are fractions in [0,1] which specify the
     fraction of the total figure window.  
-    
+
+    figbg is the color background of the figure
+    axisbg is the color of the axis background
     """
 
     _colors = ColorDispatcher()
-    def __init__(self, position,
-                 bg=ColorDispatcher().get('g')):
+    def __init__(self, position, figbg='w', axisbg = 'w'):
+        Artist.__init__(self)
         self._position = position
-        self._bg = bg
+        self._figbg = figbg
+        self._axisbg = axisbg
         self._gridState = 0
         self._lines = []
         self._patches = []
-        self._axText = []
+        self._text = []     # text in axis coords
         self._get_lines = _process_plot_var_args()
 
-        self._xdataRange = Range()
-        self._ydataRange = Range()
-        self._xaxisRange = AxisRange()
-        self._yaxisRange = AxisRange()
-        self._winXlim = Range()
-        self._winYlim = Range()
+        self._xaxis = XAxis()
+        self._yaxis = YAxis()
 
-        map(self._generate_axis_boilerplate, ('x', 'y'))
 
+        self._title =  AxisText(
+            x=0, y=0, text='', fontsize=11,
+            verticalalignment='bottom',
+            horizontalalignment='center')
+
+        
     def _pass_func(self, *args, **kwargs):
         pass
     
     def add_line(self, line):
         "Add a line to the list of plot lines"
-        self._xaxisRange.update(line.get_x())
-        self._yaxisRange.update(line.get_y())
-        self._xdataRange.update(line.get_x())
-        self._ydataRange.update(line.get_y())
+        self._xaxis.update_data(line.get_x())
+        self._yaxis.update_data(line.get_y())
+        line.transform_points_to_win = self.transform_points_to_win
+        line.transform_scale_to_win = self.transform_scale_to_win
+        line.clip_gc = self.clip_gc
         self._lines.append(line)
 
     def add_patch(self, patch):
         "Add a line to the list of plot lines"
-        xmin, xmax, ymin, ymax = patch.get_extent()
-        #print 'extent here', xmin, xmax, ymin, ymax
-        self._xaxisRange.update((xmin, xmax))
-        self._yaxisRange.update((ymin, ymax))
-        self._xdataRange.update((xmin, xmax))
-        self._ydataRange.update((ymin, ymax))
+        patch.transform_points_to_win = self.transform_points_to_win
+        patch.transform_scale_to_win = self.transform_scale_to_win
+        patch.clip_gc = self.clip_gc
+        l, b, w, h = patch.get_data_extent()
+        self._xaxis.update_data((l, l+w))
+        self._yaxis.update_data((b, b+h))
+
+        #patch.clip_gc = self.clip_gc
+
         self._patches.append(patch)
-
-    def autoscale(self):
-        map(lambda l: l.flush_clip(), self._lines)
-        self._xaxisRange.set_range(self._xdataRange.get_range())
-        self._yaxisRange.set_range(self._ydataRange.get_range())
-        self._xaxisRange.set_autoscale(1)
-        self._yaxisRange.set_autoscale(1)
-        self.draw()
-
-    def set_autoscale(self,b):
-        self._xaxisRange.set_autoscale(b)
-        self._yaxisRange.set_autoscale(b)
 
 
     def bar(self, x, y, width=0.8):
+        """
+        Make a bar plot with rectangles at x, x+width, 0, y
+        x and y are Numeric arrays
+
+        Return value is a list of Rectangle patch instances
+        """
+        patches = []
         for thisX,thisY in zip(x,y):
             r = Rectangle( (thisX,0), width=width, height=thisY)
             self.add_patch(r)
+            patches.append(r)
+        return patches
 
-    def configure_event(self, widget, event):
-        "Reset the window params after a configure event"
-        if widget is not None: self._widget = widget
-        if event is not None: self._event = event
 
-        win = self._widget.window
-
-        width, height = self._widget.window.get_size()
-        self._left = self._position[0] * width
-        self._bottom = (1-self._position[1]) * height
-        self._width = self._position[2] * width
-        self._height = self._position[3] * height
-        self._right = self._left + self._width
-        self._top = self._bottom - self._height
-
-        # set the new axis information
-        self._winXlim = Range(self._left, self._right)
-        self._winYlim = Range(self._bottom, self._top)        
-
-        self.draw(self._widget)
         return gtk.TRUE
 
-    def in_axes(self, xwin, ywin):
-        if xwin<self._left or xwin > self._right:
-            return 0
-        if ywin>self._bottom or ywin<self._top:
-            return 0
-        return 1
+    def clip_gc(self, gc):
+        gc.set_clip_rectangle( (self._left, self._top+1,
+                                self._width, self._height) )
 
 
-
-    def draw(self, widget=None):
-        "Draw everything (plot lines, axes, labels)"
-
-        if widget is None:
-            try: widget = self._widget
-            except AttributeError: return gtk.TRUE
-
-        self._widget = widget                
-        self._set_axis_lines()
-        widget.window.draw_rectangle(widget.get_style().white_gc, gtk.TRUE,
-                              self._left, self._top,
-                              self._width, self._height)
-        
-        self._draw_lines(widget)
-        self._draw_patches(widget)
-        self._draw_axes(widget)
-        self._draw_labels(widget)
-        
-    def clear(self, widget=None, event=None):
-        if widget is not None: self._widget = widget
-        if event is not None: self._event = event
-
-        self._xaxis = []
-        self._yaxis = []
-        self._xticks = []
-        self._yticks = []
-        self._xgrid = []
-        self._ygrid = []
+    def clear(self):
         self._lines = []
         self._patches = []
-        self.configure_event(self._widget, self._event)
-
-    def _draw_axes(self, widget):
-        "Draw the axis lines and ticks"
-        lines = flatten([self._xaxis, self._yaxis,
-                         self._xticks, self._yticks,
-                         self._xgrid, self._ygrid,
-                          ])
-        for line in lines:
-            gc = self._widget.window.new_gc()
-            line.draw(widget, gc, self.transform)
-
-    def _draw_labels(self, widget):
-        "Draw the axis and tick labels"
-        gc = widget.window.new_gc()
-        xlocs = self._transformx(self.get_xticks())
-        xlabels = self.get_xticklabels()
-
-        offset = 2
-        map(lambda a: a.erase(), self._axText)
-        self._axText = []
-
-        xlabelMax = CmpTrue()
-
-        for (loc, label) in zip(xlocs, xlabels):
-            axt = AxisText(x=loc, y=self._bottom+5,
-                           text=label, bg=self._bg,
-                           valign='top', halign='center')
-            self._axText.append(axt)
-            b,t = axt.get_bottom_top()
-            if b>xlabelMax: xlabelMax=b
-
-        ylocs = self._transformy(self.get_yticks())
-        ylabels = self.get_yticklabels()
-
-        ylabelMin = CmpTrue()
-
-        for (loc, label) in zip(ylocs, ylabels):
-            axt = AxisText(x=self._left-2, y=loc,
-                           text=label, bg=self._bg,
-                           valign='center', halign='right')
-            self._axText.append(axt)
-            l,r = axt.get_left_right()
-            if l<ylabelMin: ylabelMin=l
-            
-
-        try: label = self._xlabel
-        except AttributeError: pass
-        else:
-            self._axText.append(AxisText(x=(self._left+self._right)/2,
-                                         y=xlabelMax+2,
-                                         text=label, bg=self._bg,
-                                         valign='top', halign='center'))
-
-
-        try: label = self._title
-        except AttributeError: pass
-        else:
-            self._axText.append(AxisText(x=(self._left+self._right)/2,
-                                         y=self._top-2,
-                                         text=label, bg=self._bg,
-                                         valign='bottom', halign='center'))
-
-        map(lambda a: a.draw(widget), self._axText)
+        self._xaxis.clear()
+        self._yaxis.clear()
         
-    def _draw_lines(self, widget):
+    def _draw(self, drawable, *args, **kwargs):
+        "Draw everything (plot lines, axes, labels)"
+        gc = drawable.new_gc()
+        gc.foreground = self._colors.get(self._axisbg)
+        drawable.draw_rectangle(gc, gtk.TRUE,
+                                      self._left, self._top,
+                                      self._width, self._height)
+        
+        self._xaxis.draw(drawable)
+        self._yaxis.draw(drawable)
+        self._draw_lines(drawable)
+        self._draw_patches(drawable)
+
+        for t in self._text:
+            t.erase()
+            t.draw(drawable)
+
+        self._title.set_position(
+            x=(self._left+self._right)/2,y=self._top-10)
+        self._title.draw(drawable)
+
+            
+        
+    def _draw_lines(self, drawable):
         "Draw the plot lines"
         for line in self._lines:
-            gc = self._widget.window.new_gc()
-            gc.set_clip_rectangle( (self._left, self._top,
-                                    self._width, self._height) )
-            line.draw(widget, gc, self.transform)
+            line.draw(drawable)
 
-    def _draw_patches(self, widget):
+    def _draw_patches(self, drawable):
         "Draw the plot lines"
         for p in self._patches:
-            gc = self._widget.window.new_gc()
-            p.draw(widget, gc, self.transform, self.transform_scale)
+            p.draw(drawable)
             #print 'drew a patch!'
-            
-    def _generate_axis_boilerplate(self, c):
 
-        """ Generate the getters and setters which emulate matlab
-        style axis properties (eg, xticks, xticklabels, yticks,
-        yticklabels) to interact with the underlying AxisRange
-        objects.  
-
-        The underlying range objects are self._xaxisRange, self._xaxisRange,
-        self._zrange.
-
-        c is the char specifying the axis to gen the boilerplate for,
-        eg, 'x', 'y' 'z'
-        """        
-
-
-        for s in ('get', 'set'):
-            exec('self.%s_%cticklabels = self._%caxisRange.%s_labels' % (s,c,c,s))
-            exec('self.%s_%cticks = self._%saxisRange.%s_ticks' % (s,c,c,s))
-        exec('self.get_%clim = self._%caxisRange.get_range' % (c,c))
-
+    def get_child_artists(self):
+        artists = []
+        artists.append(self._title)
+        artists.append(self._xaxis)
+        artists.append(self._yaxis)
+        artists.extend(self._lines)
+        artists.extend(self._patches)
+        artists.extend(self._text)
+        return artists
+    
     def get_lines(self, type=Line2D):        
         """
         Get all lines of type type, where type is Line2D (all lines)
@@ -564,7 +815,7 @@ class Axes:
 
             a1.plot(t1, s1, 'gs', t1, e1, 'bo', t1, p1)
             def fmt_line(l):
-               l.set_line_width(2)
+               l.set_linewidth(2)
                l.set_size(10)
                l.set_fill(1)
             map(fmt_line, a1.get_lines(SymbolLine2D))
@@ -573,37 +824,49 @@ class Axes:
         """
         return [line for line in self._lines if isinstance(line, type)]
 
-    def get_xtick_size(self):
-        "Get the size of the xticks in pixels"
-        try: return self._xtickSizeSet
-        except AttributeError: return 5
 
-    def _get_tick_sizes_in_data_coords(self):
-        """
-        I want the tick sizes to be independent of the size of the
-        axis.  Since the axis lines and ticks are in data
-        coordinates, I compute the data coordinates of a fixed
-        tick size (admittedly, a bit backwards)
-        """
+    def get_xaxis(self):
+        "Return the XAxis instance"
+        return self._xaxis
+
+    def get_xlim(self):
+        "Get the x axis range [xmin, xmax]"
+        return self._xaxis.get_view_lim()
+
+    def get_xticklabels(self):
+        "Get the xtick labels as a list of strings"
+        return self._xaxis.get_ticklabels()
+
+    def get_xticks(self):
+        "Return the y ticks as a list of locations"
+        return self._xaxis.get_ticklocs()
+
+
+    def get_yaxis(self):
+        "Return the YAxis instance"
+        return self._yaxis
+
+    def get_ylim(self):
+        "Get the y axis range [ymin, ymax]"
+        return self._yaxis.get_view_lim()
+
+
+    def get_yticklabels(self):
+        "Get the ytick labels as a list of strings"
+        return self._yaxis.get_ticklabels()
+
+    def get_yticks(self):
+        "Return the y ticks as a list of locations"
+        return self._yaxis.get_ticklocs()
         
-        ytickSize = self.get_ytick_size()
-        dWin = self._winXlim.get_distance()
-        dData = self._xaxisRange.get_distance()
-        ytickLen = abs(dData/dWin*ytickSize)
-
-        xtickSize = self.get_xtick_size()
-        dWin = self._winYlim.get_distance()
-        dData = self._yaxisRange.get_distance()
-        xtickLen = abs(dData/dWin*xtickSize)
-        return (xtickLen, ytickLen)
-
-    def get_ytick_size(self):
-        "Get the size of the yticks in pixels"
-        try: return self._ytickSizeSet
-        except AttributeError: return 5
+    def in_axes(self, xwin, ywin):
+        if xwin<self._left or xwin > self._right:
+            return 0
+        if ywin>self._bottom or ywin<self._top:
+            return 0
+        return 1
 
 
-    
     def hlines(self, y, xmin, xmax, fmt='k-'):
         """
         plot horizontal lines at each y from xmin to xmax.  xmin or
@@ -615,8 +878,13 @@ class Axes:
         """
         (LineClass, color) = _process_plot_format(fmt)
 
-        y, xmin, xmax = to_arrays(Float, y, xmin, xmax)        
+        y = to_arrays(Float, y)
+        if not iterable(xmin):
+            xmin = xmin*ones(y.shape, y.typecode())
+        if not iterable(xmax):
+            xmax = xmax*ones(y.shape, y.typecode())
 
+        xmin, xmax = to_arrays(Float, xmin, xmax)
         if len(xmin)!=len(y):
             raise ValueError, 'xmin and y are unequal sized sequences'
         if len(xmax)!=len(y):
@@ -629,6 +897,19 @@ class Axes:
             self.add_line( line )
             lines.append(line)
         return lines
+
+
+    def panx(self, numsteps):
+        "Pan the x axis numsteps (plus pan right, minus pan left)"
+        self._xaxis.pan(numsteps)
+        xmin, xmax = self._xaxis.get_view_lim()
+        map(lambda l: l.set_xclip(xmin, xmax), self._lines)
+
+    def pany(self, numsteps):
+        "Pan the x axis numsteps (plus pan up, minus pan down)"
+        self._yaxis.pan(numsteps)
+        ymin, ymax = self._yaxis.get_view_lim()
+        map(lambda l: l.set_yclip(ymin, ymax), self._lines)
 
 
 
@@ -654,103 +935,143 @@ class Axes:
         for line in self._get_lines(args):
             self.add_line(line)
             lines.append(line)
+        self._xaxis.autoscale_view()
+        self._yaxis.autoscale_view()
         return lines
-
-    def _set_axis_lines(self):
+    
+    def scatter(self, x, y, s=None, c='b'):
         """
-        Set the location and extent of the axis lines and ticks.  The
-        resultant lines are assigned to the class attributes _xaxis,
-        _yaxis, _xticks, _yticks, each of which are lists of Line2D
-        instances.
+        Make a scatter plot of x versus y.  s is a size (in data
+        coords) and can be either a scalar or an array of the same
+        length as x or y.  c is a color and can be a single color
+        format string or an length(x) array of intensities which will
+        be mapped by the colormap jet.        
+
+        If size is None a default size will be used
         """
-        axColor = self._colors.get('k')
-        try:
-            self._xaxisRange.set_decade_range()
-        except RuntimeError: return
 
-        try:
-            self._yaxisRange.set_decade_range()
-        except RuntimeError: return
+        if is_string_like(c):
+            c = [self._colors.get(c)]*len(x)
+        elif not iterable(c):
+            c = [c]*len(x)
+        else:
+            da = gtk.DrawingArea()
+            cmap = da.get_colormap()
+            jet = ColormapJet(1000, cmap)
+            c = jet.get_colors(c)
 
-        xmin, xmax = self.get_xlim()
-        ymin, ymax = self.get_ylim()
+        if s is None:
+            s = [abs(0.015*(max(y)-min(y)))]*len(x)
+        elif not iterable(s):
+            s = [s]*len(x)
         
-        self._xaxis = [
-            SolidLine2D([xmin, xmax] , [ymin, ymin],
-                        color=axColor),
-            SolidLine2D([xmin, xmax] , [ymax, ymax],
-                        color=axColor), 
-            ]
+        if len(c)!=len(x):
+            raise ValueError, 'c and x are not equal lengths'
+        if len(s)!=len(x):
+            raise ValueError, 's and x are not equal lengths'
 
-        self._yaxis = [
-            SolidLine2D([xmin, xmin] , [ymin, ymax],
-                        color=axColor), 
-            SolidLine2D([xmax, xmax] , [ymin, ymax],
-                        color=axColor), 
-            ]
-
-
-
-        xtickLen, ytickLen = self._get_tick_sizes_in_data_coords()
-        ytick1 = array([xmin, xmin+ytickLen ], Float)
-        ytick2 = array([xmax-ytickLen, xmax], Float)
-        ygrid = array([xmin, xmax], Float)
+        patches = []
+        for thisX, thisY, thisS, thisC in zip(x,y,s,c):
+            circ = Circle( (thisX, thisY), radius=thisS)
+            #print thisC
+            circ.set_facecolor(thisC)
+            self.add_patch(circ)
+            patches.append(circ)
+        return patches
 
 
-        xtick1 = array([ymin, ymin+xtickLen], Float)
-        xtick2 = array([ymax-xtickLen, ymax], Float)
-        xgrid = array([ymin, ymax], Float)
+    def set_axis_bgcolor(self, color):
+        self._axisbg = color
 
-        xticks = self.get_xticks()
-        yticks = self.get_yticks()
-        Nx = len(xticks)
-        Ny = len(yticks)
+    def set_fig_bgcolor(self, color):
+        self._figbg = color
+                        
+    def set_size(self, width, height):
+        "Reset the window params"
+        self._left = self._position[0] * width
+        self._bottom = (1-self._position[1]) * height
+        self._width = self._position[2] * width
+        self._height = self._position[3] * height
+        self._right = self._left + self._width
+        self._top = self._bottom - self._height
 
-        self._xticks = [None]*(2*Nx)
-        self._xgrid = [None]*Nx
+        # set the new axis information
+        self._xaxis.set_window_extent(self._left, self._bottom,
+                               self._width, self._height)
+        self._yaxis.set_window_extent(self._left, self._bottom,
+                               self._width, self._height)
+
+
+    def set_title(self, label, *args, **kwargs):
+        """
+        Set the title for the xaxis
+
+        See the text docstring for information of how override and the
+        optional args work
+
+        """
         
+        self._title.set_text(label)
+        override = self._process_text_args({}, *args, **kwargs)
+        self._title.update_properties(override)
+        return self._title
 
-        for tick,i in zip(xticks, range(0, 2*Nx, 2)):
-            x = array([tick, tick], Float)
-            self._xticks[i] = SolidLine2D(x, xtick1, color=axColor)
-            self._xticks[i+1] = SolidLine2D(x, xtick2, color=axColor)
-            l = DottedLine2D(x, xgrid, color=axColor)
-            l.set_spacing(5)
-            self._xgrid[i//2]= l
 
-        self._yticks = [None]*(2*Ny)
-        self._ygrid = [None]*Ny
-        for tick,i in zip(yticks, range(0, 2*Ny, 2)):
-            y = array([tick, tick], Float)
-            self._yticks[i] = SolidLine2D(ytick1, y, color=axColor)
-            self._yticks[i+1] = SolidLine2D(ytick2, y, color=axColor)
-            l = DottedLine2D(ygrid, y, color=axColor)
-            l.set_spacing(5)
-            self._ygrid[i//2] = l
+    def set_xlabel(self, xlabel, *args, **kwargs):
+        """
+        Set the label for the xaxis
 
-    def set_background_color(self, color):
-        self._bg = color
-        #self._bg = ColorDispatcher().get('r')
-        
-    def set_title(self, label):
-        "Set the figure title"
-        self._title = label
+        See the text docstring for information of how override and the
+        optional args work
 
-    def set_xlabel(self, label):
-        "Set the label for the xaxis"
-        self._xlabel = label
+        """
+
+        label = self._xaxis.get_label()
+        label.set_text(xlabel)
+        override = self._process_text_args({}, *args, **kwargs)
+        label.update_properties(override)
+        return label
 
     def set_xlim(self, v):
         "Set the limits for the xaxis; v = [xmin, xmax]"
         xmin, xmax = v
-        self._xaxisRange.set_range([xmin, xmax])
-
+        self._xaxis.set_view_lim(xmin, xmax)
         map(lambda l: l.set_xclip(xmin, xmax), self._lines)
+        
+    def set_xticklabels(self, labels):
+        "Set the xtick labels with list of strings labels"
+        self._xaxis.set_ticklabels(labels)
+
+    def set_xticks(self, ticks):
+        "Set the x ticks with list of ticks"
+        self._xaxis.set_ticks(ticks)
+        
+
+    def set_ylabel(self, ylabel, *args, **kwargs):
+        """
+        Set the label for the yaxis
+
+        Defaults override is
+
+            override = {
+               'fontsize'            : 10,
+               'verticalalignment'   : 'center',
+               'horizontalalignment' : 'right',
+               'rotation'='vertical' : }
+
+        See the text doctstring for information of how override and
+        the optional args work
+        """
+        label = self._yaxis.get_label()
+        label.set_text(ylabel)
+        override = self._process_text_args({}, *args, **kwargs)
+        label.update_properties(override)
+        return label
 
     def set_ylim(self, v):
         "Set the limits for the xaxis; v = [ymin, ymax]"
         ymin, ymax = v
-        self._yaxisRange.set_range([ymin, ymax])
+        self._yaxis.set_view_lim(ymin, ymax)
 
         # I set the gc clip to be just outside the actual range so
         # that the flat, artifactual lines caused by the fact that the
@@ -766,82 +1087,90 @@ class Axes:
         offset = 0.05*(ymax-ymin)
         map(lambda l: l.set_yclip(ymin-offset, ymax+offset), self._lines)
 
-    def set_xtick_size(self, size):
-        "Set the size of the x ticks in pixels"
-        self._xtickSizeSet = size
 
-    def set_ylabel(self, label):
-        "Set the label for the yaxis"
-        self._ylabel = label
+    def set_yticklabels(self, labels):
+        "Set the ytick labels with list of strings labels"
+        self._yaxis.set_ticklabels(labels)
 
-    def set_ytick_size(self, size):
-        "Set the size of the y ticks in pixels"
-        self._ytickSizeSet = size
+    def set_yticks(self, ticks):
+        "Set the y ticks with list of ticks"
+        self._yaxis.set_ticks(ticks)
 
-    def transform(self, x, y):
-        """
-        A wrapper func to pass to the Line2D draw instance.  The
-        return tuple xt, yt are the x, y values tranformed into window
-        coordinates
-        """
-        return (self._transformx(x), self._transformy(y))
+    def _process_text_args(self, override, *args, **kwargs):
+        "Return an override dict.  See 'text' docstring for info"
+        
+        if len(args)>1:
+            raise ValueError, 'Only a single optional arg can be supplied to text'
+        if len(args)==1:
+            override = deepcopy(args[0])
+            if not isinstance(override, dict):
+                msg = 'The optional nonkeyword argument to text must be a dict'
+                raise TypeError, msg
 
-    def transform_win_to_data(self, xwin, ywin):
-        return (self._transform_win_to_x(xwin),
-                self._transform_win_to_y(ywin))
+        override.update(kwargs)
+        return override
     
-    def _transform_win_to_x(self, win):
+    def text(self, x, y, text, *args, **kwargs):
         """
-        win is a scalar or numpy array in window coords; transform it
-        into a same size array in x coords
+        Add text to axis at location x,y (data coords)
+        
+        args, if present, must be a single argument which is a
+        dictionary to override the default text properties
+
+        If len(args) the override dictionary will be:
+
+          'fontsize'            : 9,
+          'verticalalignment'   : 'bottom',
+          'horizontalalignment' : 'left'
+
+
+        **kwargs can in turn be used to override the override, as in
+
+          a.text(x,y,label, fontsize=12)
+        
+        will have verticalalignment=bottom and
+        horizontalalignment=left but will have a fontsize of 12
+        
+        
+        The AxisText defaults are
+            'color'               : 'k',
+            'fontname'            : 'Sans',
+            'fontsize'            : 10,
+            'fontweight'          : 'bold',
+            'fontangle'           : 'normal',
+            'horizontalalignment' : 'left'
+            'rotation'            : 'horizontal',
+            'verticalalignment'   : 'bottom',
+
         """
-        valMin, valMax = self.get_xlim()
-        winMin, winMax = self._winXlim.get_range()
-        return ((valMax-valMin)/(winMax - winMin))*(win-winMin) + valMin
+        override = {
+            'fontsize' : 9,
+            'verticalalignment' : 'bottom',
+            'horizontalalignment' : 'left'
+            }
 
-    def _transform_win_to_y(self, win):
-        """
-        win is a scalar or numpy array in window coords; transform it
-        into a same size array in y coords
-        """
+        override = self._process_text_args(override, *args, **kwargs)
+        t = AxisText(
+            x=x, y=y, text=text,
+            **override)
+        if self._drawingArea is not None:
+            t.set_drawing_area(self._drawingArea)
+        t.transform_points_to_win = self.transform_points_to_win
+        t.transform_scale_to_win = self.transform_scale_to_win
+        t.clip_gc = self.clip_gc
 
-        valMin, valMax = self.get_ylim()
-        winMin, winMax = self._winYlim.get_range()
-        return ((valMax-valMin)/(winMax - winMin))*(win-winMin) + valMin
-
-
-    def transform_scale(self, xscale, yscale):
-        return (self._transform_xscale(xscale),
-                self._transform_yscale(yscale))
-                
-
-    def _transform_xscale(self, val):
-        "Transform x scale; val is a scalar"
-        valMin, valMax = self.get_xlim()
-        winMin, winMax = self._winXlim.get_range()
-        return ((winMax - winMin)/(valMax-valMin))*val
-
-    def _transform_yscale(self, val):
-        "Transform y scale; val is a scalar"
-        valMin, valMax = self.get_ylim()
-        winMax, winMin = self._winYlim.get_range()
-        return ((winMax - winMin)/(valMax-valMin))*val
-
-    def _transformx(self, val):
-        "Transform x data (val can be a scalar or numpy array) into window coords"
-        valMin, valMax = self.get_xlim()
-        winMin, winMax = self._winXlim.get_range()
-        return ((winMax - winMin)/(valMax-valMin))*(val-valMin) + winMin
-
-    def _transformy(self, val):
-        "Transform y data (val can be a scalar or numpy array) into window coords"
-        valMin, valMax = self.get_ylim()
-        winMin, winMax = self._winYlim.get_range()
-        return ((winMax - winMin)/(valMax-valMin))*(val-valMin) + winMin
-
-
-
-    def vlines(self, x, ymin, ymax, fmt='k-'):
+        self._text.append(t)
+        return t
+    
+    def transform_points_to_win(self, x, y):
+        return (self._xaxis.transform_points(x),
+                self._yaxis.transform_points(y))
+    
+    def transform_scale_to_win(self, x, y):
+        return (self._xaxis.transform_scale(x),
+                self._yaxis.transform_scale(y))
+            
+    def vlines(self, x, ymin, ymax, color='k'):
         """
         Plot vertical lines at each x from ymin to ymax.  ymin or ymax
         can be scalars or len(x) numpy arrays.  If they are scalars,
@@ -850,23 +1179,44 @@ class Axes:
 
         Returns a list of lines that were added
         """
-        (LineClass, color) = _process_plot_format(fmt)
+        
+        if is_string_like(color):
+            color = self._colors.get(color)
 
-        x, ymin, ymax = to_arrays(Float, x, ymin, ymax)
+        x = to_arrays(Float, x)
+        if not iterable(ymin):
+            ymin = ymin*ones(x.shape, x.typecode())
+        if not iterable(ymax):
+            ymax = ymax*ones(x.shape, x.typecode())
+
+        ymin, ymax = to_arrays(Float, ymin, ymax)
 
         if len(ymin)!=len(x):
             raise ValueError, 'ymin and x are unequal sized sequences'
         if len(ymax)!=len(x):
             raise ValueError, 'ymax and x are unequal sized sequences'
 
-        lines = []
-        for (thisX, thisMin, thisMax) in zip(x,ymin,ymax):
-            line = LineClass( [thisX, thisX], [thisMin, thisMax],
-                              color=color)
-            self.add_line( line)
-            lines.append(line)
-        return lines
+        Y = transpose(array([ymin, ymax]))
+        line = Vline2D(x, Y, color=color)
+        self.add_line(line)
+        return [line]
 
+
+    def zoomx(self, numsteps):
+        """
+        Zoom in on the x xaxis numsteps (plus for zoom in, minus for zoom out)
+        """
+        self._xaxis.zoom(numsteps)
+        xmin, xmax = self._xaxis.get_view_lim()
+        map(lambda l: l.set_xclip(xmin, xmax), self._lines)
+
+    def zoomy(self, numsteps):
+        """
+        Zoom in on the x xaxis numsteps (plus for zoom in, minus for zoom out)
+        """
+        self._yaxis.zoom(numsteps)
+        ymin, ymax = self._yaxis.get_view_lim()
+        map(lambda l: l.set_yclip(ymin, ymax), self._lines)
 
 class Subplot(Axes):
     """
@@ -877,12 +1227,13 @@ class Subplot(Axes):
     where plotNum=1 is the first plot number and increasing plotNums
     fill rows first.  max(plotNum)==numRows*numCols
 
-    You can leave out the commans if numRows<=numCols<=plotNum<10, as in
+    You can leave out the commas if numRows<=numCols<=plotNum<10, as
+    in
 
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     
-    def __init__(self, *args):
+    def __init__(self, *args, **kwargs):
         if len(args)==1:
             s = str(*args)
             if len(s) != 3:
@@ -896,7 +1247,7 @@ class Subplot(Axes):
         num -= 1    # convert from matlab to python indexing ie num in range(0,total)
         if num >= total:
             raise ValueError, 'Subplot number exceeds total subplots'
-        left, right = .11, .9
+        left, right = .125, .9
         bottom, top = .11, .9
         rat = 0.2             # ratio of fig to seperator for multi row/col figs
         totWidth = right-left
@@ -912,7 +1263,7 @@ class Subplot(Axes):
         
         figBottom = top - (rowNum+1)*figH - rowNum*sepH
         figLeft = left + colNum*(figW + sepH)
-        Axes.__init__(self, [figLeft, figBottom, figW, figH])
+        Axes.__init__(self, [figLeft, figBottom, figW, figH], **kwargs)
 
         self.rowNum = rowNum
         self.colNum = colNum
@@ -933,92 +1284,6 @@ class Subplot(Axes):
         return self.colNum==self.numCols-1
 
 
-class Button_Navigation(gtk.Button):
-    def __init__(self, axes, label):
-        gtk.Button.__init__(self, label)
-        self._axes = axes
-        self._ind = range(len(self._axes))
-        self._active = [ self._axes[i] for i in self._ind ]
-
-    def set_active(self, ind):
-        self._ind = ind
-        self._active = [ self._axes[i] for i in self._ind ]
-
-class Button_XAxisLim(Button_Navigation):
-    def __init__(self, axes, label):
-        Button_Navigation.__init__(self, axes, label)
-
-    def scroll(self, widget, event):
-
-        for axis in self._active:
-            xlim = array(axis.get_xlim(), Float)
-            step = (xlim[1]-xlim[0])/10
-            if event.direction == gdk.SCROLL_UP:
-                xlim += step
-            elif event.direction == gdk.SCROLL_DOWN:
-                xlim -= step
-
-            axis.set_xlim(xlim)
-            axis.draw()
-        return gtk.TRUE
-
-class Button_YAxisLim(Button_Navigation):
-    def __init__(self, axes, label):
-        Button_Navigation.__init__(self, axes, label)
-
-    def scroll(self, widget, event):
-        for axis in self._active:
-            ylim = array(axis.get_ylim(), Float)
-            step = (ylim[1]-ylim[0])/10
-            if event.direction == gdk.SCROLL_UP:
-                ylim += step
-            elif event.direction == gdk.SCROLL_DOWN:
-                ylim -= step
-            axis.set_ylim(ylim)
-            axis.draw()
-        return gtk.TRUE
-
-class Button_XAxisScale(Button_Navigation):
-    def __init__(self, axes, label):
-        Button_Navigation.__init__(self, axes, label)
-        
-    def zoom(self, widget, event):
-        for axis in self._active:
-            xlim = array(axis.get_xlim(), Float)
-            d = (xlim[1]-xlim[0])/10
-          
-            if event.direction == gdk.SCROLL_UP:
-                sign = -1
-            elif event.direction == gdk.SCROLL_DOWN:
-                sign = 1
-            axis.set_xlim([xlim[0]-sign*d, xlim[1]+sign*d])
-            axis.draw()
-        return gtk.TRUE
-
-class Button_AxisAutoScale(Button_Navigation):
-    def __init__(self, axes, label):
-        Button_Navigation.__init__(self, axes, label)
-
-    def autoscale(self, event):
-        for axis in self._active:
-            axis.autoscale()
-        return gtk.TRUE
-
-class Button_YAxisScale(Button_Navigation):
-    def __init__(self, axes, label):
-        Button_Navigation.__init__(self, axes, label)
-
-    def zoom(self, widget, event):
-        for axis in self._active:
-            ylim = array(axis.get_ylim(), Float)
-            d = (ylim[1]-ylim[0])/10
-            if event.direction == gdk.SCROLL_UP:
-                sign = -1
-            elif event.direction == gdk.SCROLL_DOWN:
-                sign = 1            
-            axis.set_ylim([ylim[0]-sign*d, ylim[1]+sign*d])
-            axis.draw()
-        return gtk.TRUE
 
 
 class Dialog_MeasureTool(gtk.Dialog):
@@ -1054,94 +1319,300 @@ class Dialog_MeasureTool(gtk.Dialog):
         self.deltaLabel.set_text(self.deltaFmt % (dx,dy))
 
 
-class Dialog_NavigationTool(gtk.Dialog):
-    def __init__(self, axes):
-        gtk.Dialog.__init__(self)
-        self.axes = axes
-        self.set_title("Navigation tool")
+class NavigationToolbar(gtk.Toolbar):
+    
+    def __init__(self, figure, win=None):
+        """
+        figure is the Figure instance that the toolboar controls
 
-        self.vbox.set_spacing(1)
-        tooltips = gtk.Tooltips()
-        self._save_buttons = []
-
-        self._checked = {}
-        self._buttons = []
+        win, if not None, is the gtk.Window the Figure is embedded in
         
-        hbox = gtk.HBox(spacing=3)
-        self.vbox.pack_start(hbox)
-        hbox.show()
+        """
+        gtk.Toolbar.__init__(self)
+        self.win = win
+        self.figure = figure
+        iconSize = gtk.ICON_SIZE_SMALL_TOOLBAR
+        self.set_border_width(5)
+        self.set_style(gtk.TOOLBAR_ICONS)
 
-        label = gtk.Label('Axis #: ')
-        hbox.pack_start(label)
-        label.show()
+
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_GO_BACK, iconSize)
+        self.bLeft = self.append_item(
+            'Left',
+            'Pan left with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.panx,
+            -1)
+        self.bLeft.connect("scroll_event", self.panx)
+
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_GO_FORWARD, iconSize)
+        self.bRight = self.append_item(
+            'Right',
+            'Pan right with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.panx,
+            1)
+        self.bRight.connect("scroll_event", self.panx)
+
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_ZOOM_IN, iconSize)
+        self.bZoomInX = self.append_item(
+            'Zoom In X',
+            'Zoom in X (shrink the x axis limits) with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.zoomx,
+            -1)
+        self.bZoomInX.connect("scroll_event", self.zoomx)
+
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_ZOOM_OUT, iconSize)
+        self.bZoomOutX = self.append_item(
+            'Zoom Out X',
+            'Zoom Out X (expand the x axis limits) with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.zoomx,
+            1)
+        self.bZoomOutX.connect("scroll_event", self.zoomx)
+
+        self.append_space()
         
-        for (a,i) in zip(self.axes, indices):
-            label = '%d' % (i+1)
-            button = gtk.CheckButton(label)
-            button.connect('toggled', self.checked_event, label)
-            button.set_active(gtk.TRUE)
-            hbox.pack_start(button, gtk.TRUE, gtk.TRUE, 0)
-            button.show()
-            self._checked[i] = 1
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_GO_UP, iconSize)
+        self.bUp = self.append_item(
+            'Up',
+            'Pan up with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.pany,
+            1)
+        self.bUp.connect("scroll_event", self.pany)
 
 
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_GO_DOWN, iconSize)
+        self.bDown = self.append_item(
+            'Down',
+            'Pan down with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.pany,
+            -1)
+        self.bDown.connect("scroll_event", self.pany)
 
-        button = Button_XAxisLim(self.axes, "x range")
-        button.connect("scroll_event", button.scroll)
-        hbox.pack_start(button, expand=gtk.TRUE, fill=gtk.TRUE)
-        button.show()
-        tooltips.set_tip(button, "Use the wheel mouse to scroll the x axis")
-        _add_button_icon(button, os.path.join(PIXMAP_PATH, 'lrarrow.xpm'), None)
-        self._buttons.append(button)
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_ZOOM_IN, iconSize)
+        self.bZoomInY = self.append_item(
+            'Zoom In Y',
+            'Zoom in Y (shrink the y axis limits) with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.zoomy,
+            -1)
+        self.bZoomInY.connect("scroll_event", self.zoomy)
 
-        # the xscale
-        button = Button_XAxisScale(self.axes, "x zoom")
-        button.connect("scroll_event", button.zoom)
-        hbox.pack_start(button, expand=gtk.TRUE, fill=gtk.TRUE)
-        tooltips.set_tip(button, "Use the wheel mouse to zoom the x axis")
-        button.show()
-        _add_button_icon(button, os.path.join(PIXMAP_PATH, 'magnify_x.xpm'), None)
-        self._buttons.append(button)
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_ZOOM_OUT, iconSize)
+        self.bZoomOutY = self.append_item(
+            'Zoom Out Y',
+            'Zoom Out Y (expand the y axis limits) with click or wheel mouse (bidirectional)',
+            'Private',
+            iconw,
+            self.zoomy,
+            1)
+        self.bZoomOutY.connect("scroll_event", self.zoomy)
 
-        # the ylim
-        button = Button_YAxisLim(self.axes, "y range")
-        button.connect("scroll_event", button.scroll)
-        hbox.pack_start(button, expand=gtk.TRUE, fill=gtk.TRUE)
-        tooltips.set_tip(button, "Use the wheel mouse to scroll the y axis")
-        button.show()
-        _add_button_icon(button, os.path.join(PIXMAP_PATH, 'udarrow.xpm'), None)
-        self._buttons.append(button)
+        self.append_space()
 
-        # the yscale
-        button = Button_YAxisScale(self.axes, "y zoom")
-        button.connect("scroll_event", button.zoom)
-        hbox.pack_start(button, expand=gtk.TRUE, fill=gtk.TRUE)
-        tooltips.set_tip(button, "Use the wheel mouse to zoom the y axis")
-        button.show()
-        _add_button_icon(button, os.path.join(PIXMAP_PATH, 'magnify_y.xpm'), None)
-        self._buttons.append(button)
+        def draw(button):
+            # prepare the axes for a clean redraw
+            for a in figure.axes:
+                a.wash_brushes()
+            figure.draw()
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_CLEAR, iconSize)
+        b = self.append_item(
+            'Draw',
+            'Redraw the figure',
+            'Private',
+            iconw,
+            draw)
 
-        # autoscale
-        button = Button_AxisAutoScale(self.axes, "refresh")
-        button.connect("clicked", button.autoscale)
-        hbox.pack_start(button, expand=gtk.TRUE, fill=gtk.TRUE)
-        tooltips.set_tip(button, "Click to restore the default axis scaling")
-        button.show()
-        _add_button_icon(button, os.path.join(PIXMAP_PATH, 'recycle.xpm'), None)
-        self._buttons.append(button)
-        self.show()
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_SAVE, iconSize)
+        self.bSave = self.append_item(
+            'Save',
+            'Save the figure',
+            'Private',
+            iconw,
+            self.save_figure)
 
-    def checked_event(self, widget, data=None):
-        i = int(data)-1
-        val = widget.get_active()        
-        self._checked[i] = val
-
-        ind = [key for (key, val) in self._checked.items() if val]
-
-        for button in self._buttons:
-            button.set_active(ind)
+        self.append_space()
 
 
+        def destroy_clicked(button):
+            if win is not None: win.destroy()
+            else: gtk.mainquit()
+        iconw = gtk.Image()
+        iconw.set_from_stock(gtk.STOCK_QUIT, iconSize)
+        self.bQuit = self.append_item(
+            'Close',
+            'Close the figure',
+            'Private',
+            iconw,
+            destroy_clicked)
+
+        self.append_space()
+
+        self.update()
+    def make_axis_menu(self):
+
+        def toggled(item, label):
+            if item==itemAll:
+                for item in items: item.set_active(1)
+            elif item==itemInvert:
+                for item in items:
+                    item.set_active(not item.get_active())
+
+            ind = [i for i,item in enumerate(items) if item.get_active()]
+            self.set_active(ind)
+
+
+                        
+            
+        menu = gtk.Menu()
+
+        label = "All"
+        itemAll = gtk.MenuItem(label)
+        menu.append(itemAll)
+        itemAll.connect("activate", toggled, label)
+        itemAll.show()
+
+        label = "Invert"
+        itemInvert = gtk.MenuItem(label)
+        menu.append(itemInvert)
+        itemInvert.connect("activate", toggled, label)
+        itemInvert.show()
+
+        items = []
+        for i in range(len(self._axes)):
+            
+            label = "Axis %d" % (i+1)
+            item = gtk.CheckMenuItem(label)
+            menu.append(item)
+            item.connect("toggled", toggled, label)
+            item.show()
+            item.set_active(1)
+            items.append(item)
+
+        return menu
+
+    def set_active(self, ind):
+        self._ind = ind
+        self._active = [ self._axes[i] for i in self._ind ]
+        #for a in self._axes:
+        #    a.wash_brushes()
+        #self.figure.draw()
+        
+    def panx(self, button, arg):
+        try: arg.direction
+        except AttributeError: direction = arg
+        else:
+            if arg.direction == gdk.SCROLL_UP: direction=1
+            else: direction=-1
+
+        for a in self._active:
+            a.panx(direction)
+        self.figure.draw()
+        return gtk.TRUE
+
+    def pany(self, button, arg):
+        try: arg.direction
+        except AttributeError: direction = arg
+        else:
+            if arg.direction == gdk.SCROLL_UP: direction=1
+            else: direction=-1
+        for a in self._active:
+            a.pany(direction)
+        self.figure.draw()
+
+    def zoomx(self, button, arg):
+        try: arg.direction
+        except AttributeError: direction = arg
+        else:            
+            if arg.direction == gdk.SCROLL_UP: direction=1
+            else: direction=-1
+
+        for a in self._active:
+            a.zoomx(direction)
+        self.figure.draw()
+        return gtk.TRUE
+
+    def zoomy(self, button, arg):
+        try: arg.direction
+        except AttributeError: direction = arg
+        else:
+            if arg.direction == gdk.SCROLL_UP: direction=1
+            else: direction=-1
+
+        for a in self._active:
+            a.zoomy(direction)
+        self.figure.draw()
+        return gtk.TRUE
+
+    def menu_clicked(self, button):
+        if event.button==3:
+            self._axisMenu.popup(None, None, None, 0, 0)
+
+
+    def save_figure(self, button):
+                
+        def print_ok(button):
+            fname = fs.get_filename()
+            self.lastDir = os.path.dirname(fname)
+            fs.destroy()
+            try: self.figure.print_figure(fname)
+            except IOError, msg:                
+                err = '\n'.join(map(str, msg))
+                msg = 'Failed to save %s: Error msg was\n\n%s' % (
+                    fname, err)
+            
+        fs = gtk.FileSelection(title='Save the figure')
+        if self.win is not None:
+            fs.set_transient_for(self.win)
+        try: self.lastDir
+        except AttributeError: pass
+        else: fs.set_filename(self.lastDir + os.sep)
+
+        fs.ok_button.connect("clicked", print_ok)
+        fs.cancel_button.connect("clicked", lambda b: fs.destroy())
+        fs.show()
+
+
+    def update(self):
+        self._axes = self.figure.get_axes()
+        self.set_active(range(len(self._axes)))
+        if len(self._axes)>1:
+
+            try: self.omenu
+            except AttributeError:
+                self.omenu = gtk.OptionMenu()
+                self.omenu.set_border_width(3)
+                self.omenu.show()
+                self.insert_widget(
+                    self.omenu,
+                    'Select axes that controls affect',
+                    'Private', 0)
+                
+            # set up the axis menu
+            menu = self.make_axis_menu()
+            self.omenu.set_menu(menu)
+        self.set_active(range(len(self._axes)))
     
     
 class Figure(gtk.DrawingArea):
@@ -1149,12 +1620,12 @@ class Figure(gtk.DrawingArea):
         gtk.DrawingArea.__init__(self)
         self.axes = []
         self._lastDir = os.getcwd()
-        self._create_context_menu()
         self.set_size_request(size[0], size[1])
 
         #self.connect('focus_in_event', self.focus_in_event)
         self.connect('expose_event', self.expose_event)
         self.connect('configure_event', self.configure_event)
+        self.connect('realize', self.realize)
         self.connect('motion_notify_event', self.motion_notify_event)
         self.connect('button_press_event', self.button_press_event)
         self.connect('button_release_event', self.button_release_event)
@@ -1168,11 +1639,22 @@ class Figure(gtk.DrawingArea):
                         gdk.POINTER_MOTION_MASK )
         
 
+        self.inExpose = 0
         self.isConfigured=0
-        
+        self.isRealized=0
+        self.printQued = []
+        self.drawingArea = None
+        self.drawable = None
+        self.count = 0
     def add_axis(self, a):
+
         self.axes.append(a)
-         
+        if self.isRealized:
+            a.set_drawing_area(self.drawingArea)
+            a.set_fig_bgcolor(self.grey)
+            a.set_size(self.width, self.height)
+
+
     def button_press_event(self, widget, event):
         win = widget.window
 
@@ -1182,11 +1664,6 @@ class Figure(gtk.DrawingArea):
                 self._in_x, self._in_y = \
                             a.transform_win_to_data(event.x, event.y)
                 break
-        
-        elif event.button==3:
-            # right click brings up the context menu
-            self._context_menu.popup(None, None, None, 0, 0)
-                
         return gtk.TRUE
 
     def button_release_event(self, widget, event):
@@ -1215,237 +1692,125 @@ class Figure(gtk.DrawingArea):
 
         return gtk.TRUE
 
-    def clear(self, widget=None, event=None):
-        if widget is not None: self._widget = widget
-        if event is not None: self._event = event
+    def clear(self):
         self.axes = []
-        self.configure_event(self._widget, self._event)
+        self.draw()
         
-            
     def configure_event(self, widget, event):
-        if widget is not None: self._widget = widget
-        if event is not None: self._event = event
-        cmap = self._widget.get_colormap()
-        self.width, self.height = self._widget.window.get_size()
+        self.drawingArea = widget
+        self.drawable = self.drawingArea.window
+
+        cmap = self.drawingArea.get_colormap()
+        self.width, self.height = self.drawable.get_size()
         self.grey = cmap.alloc_color(197*255,202*255,197*255)
         self.black = cmap.alloc_color(0,0,0)
-        for axis in self.axes:
-            axis.set_background_color(self.grey)
-            axis.configure_event(self._widget, self._event)
-        self.draw(self._widget)
+        for a in self.axes:
+            a.set_fig_bgcolor(self.grey)
+            a.set_size(self.width, self.height)
+
         self.isConfigured=1
+        if self.isConfigured and self.isRealized:
+            self.draw()
         return gtk.TRUE
-
-    def _create_measure_dialog(self, *args):
-        self.measureDialog = Dialog_MeasureTool()
-        #(l,t)  = self._win.get_position()
-        #(w,h) = self._win.get_size()
-        #(dw, dh) = self.measureDialog.get_size()
-        #self.measureDialog.move(l+w+10, t)
         
+    def draw(self, drawable=None, *args, **kwargs):
+        if drawable is None: drawable=self.drawable
+        if drawable is None: return 
+        if not self.isRealized: return 
+        
+        gc = drawable.new_gc()
 
-    def _create_navigation_dialog(self, *args):
-        "Build the axis navigation dialog box"
-        self.navigationDialog = Dialog_NavigationTool(self.axes)
-        #(l,t)  = self._win.get_position()
-        #(w,h) = self._win.get_size()
-        #(dw, dh) = self.navigationDialog.get_size()
-        #print (l,t,w,h,dw,dh)
-        #self.navigationDialog.move(l, t+h+dh)
-        #print 'NPos: ', self.navigationDialog.get_position()
-
-    def _create_print_dialog(self, *args):
-                
-        def print_ok(event):
-            fname = self._filew.get_filename()
-            self._filew.destroy()
-            self.print_figure(fname)
-
-        def print_cancel(event):
-            self._filew.destroy()
-            
-        self._filew = gtk.FileSelection(title='Save the figure')
-        self._filew.set_filename(self._lastDir + os.sep)
-        self._filew.connect("destroy", lambda w: self._filew.destroy())
-
-        self._filew.ok_button.connect("clicked", print_ok)
-        self._filew.cancel_button.connect("clicked", print_cancel)
-        self._filew.show()
-
-    def draw(self, widget):
-        if widget is not None: self._widget = widget
-
-        win = self._widget.window
-        gc = win.new_gc()
+        if self.inExpose:
+            # override the clip
+            gc.set_clip_rectangle((0, 0, self.width, self.height))
+        #colors = ('r', 'b', 'g', 'y')
         gc.foreground = self.grey
-        
-        widget.window.draw_rectangle(gc, gtk.TRUE,
-                                     0, 0, self.width, self.height)
-        for axis in self.axes:
-             axis.draw(self._widget)
-        
+        #gc.foreground = ColorDispatcher().get(colors[self.count])
+        drawable.draw_rectangle(gc, 1, 0, 0, self.width, self.height)
 
-    def expose_event(self, widget=None, event=None):
-        #print dir(event), dir(widget)
-        if widget is not None: self._widget = widget
-        if event is not None: self._event = event
+        for a in self.axes:
+            a.wash_brushes()
+            a.draw(drawable)
+        self.count += 1        
 
-        if not self.isConfigured:
-            self.configure_event(self._widget, self._event)
-
-        self.draw(self._widget)
-
-        win = self._widget.window
-        width, height = win.get_size()
-        self.pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8,
-                                     width, height)
-        self.pixbuf.get_from_drawable(win, win.get_colormap (),
-                                      0, 0, 0, 0, width, height)
-
+    def expose_event(self, widget, event):
+        if self.isConfigured and self.isRealized:
+            self.inExpose = 1
+            for a in self.axes:
+                a.wash_brushes()
+            self.draw()
+            self.inExpose = 0
         return gtk.TRUE
 
     def focus_in_event(self, widget, event):
-        pass
-        win = widget.window
-        width, height = win.get_size()
-        self.pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8,
-                                     width, height)
-        self.pixbuf.get_from_drawable(win, win.get_colormap (),
-                                      0, 0, 0, 0, width, height)
+        return gtk.TRUE
 
     def get_axes(self):
         return self.axes
 
-    def _create_context_menu(self):
-        self._context_menu = gtk.Menu()
-
-        label = "Show navigation tool"
-        menu_items = gtk.MenuItem(label)
-        self._context_menu.append(menu_items)
-        menu_items.connect("activate", self. _create_navigation_dialog, label)
-        menu_items.show()
-
-        label = "Show measure tool"
-        menu_items = gtk.MenuItem(label)
-        self._context_menu.append(menu_items)
-        menu_items.connect("activate", self._create_measure_dialog, label)
-        menu_items.show()
-
-        label = "Save Figure"
-        menu_items = gtk.MenuItem(label)
-        self._context_menu.append(menu_items)
-        menu_items.connect("activate", self._create_print_dialog, label)
-        menu_items.show()
-
-
-    def print_figure(self, filename):
+    def print_figure(self, filename, size=(800,600)):
         "Print figure to filename; png only"
-        self.pixbuf.save(filename, "png")
 
 
-
-
-class AxisText:
-    "Handles storing and drawing of text in windows coordinates"
-    def __init__(self, x, y, text,
-                 fg=ColorDispatcher().get('k'),
-                 bg=ColorDispatcher().get('w'),
-                 valign='bottom',
-                 halign='left',
-                 font=gtk.load_font(
-#        "-b&h-lucidatypewriter-bold-r-normal-sans-14-100-100-100-m-80-iso8859-1"
-#        "-*-helvetica-medium-r-normal--*-*-*-*-*-*-*-*"
-#        "-*-times-medium-r-normal--*-*-*-*-*-*-*-*"
-#        "-*-times-bold-r-normal--*-*-*-*-*-*-*-*"
-         "-*-times-bold-r-normal--14-100-100-100-*-*-*-*"
-        )
-                 ):
-#        "-b&h-lucidatypewriter-bold-r-normal-sans-14-100-100-100-m-80-iso8859-1")
-        
-        self._x, self._y = x, y
-        self._fg, self._bg = fg, bg
-        self._text = text
-        self._valign, self._halign = valign, halign
-        self._font = font
-
-        #Pango:  (0, 2048, 15360, 8192) (0, 0, 15360, 13312)
-
-
-    def draw(self, widget=None):
-
-        # store the widget if it's there, otherwise use stored widget if possible or just ignore
-        if widget is None:
-            try: widget = self._widget
-            except AttributeError: return gtk.TRUE
-        self._widget = widget                
-        gc = widget.window.new_gc()
-        gc.foreground = self._fg
-
-        if 0:
-            layout = widget.create_pango_layout(self._text)
-            #layout.set_font_description(self._font)
-            ink_rect, logical_rect = layout.get_pixel_extents()
-            self._width = ink_rect[2]/1000
-            self._height = ink_rect[3]/1000
-
-            print 'GC.Font: ', gc.font
-            print 'Pango: "%s"' % self._text, self._width, self._height
-            print 'Font : "%s"' % self._text, \
-                  gc.font.string_width(self._text), gc.font.string_height(self._text)        
-            print dir(gc)
-        ox, oy = self._compute_offsets()
-        widget.window.draw_text(self._font, gc,
-                                self._x+ox, self._y+oy, self._text)
-        self._widget = widget
-
-    def erase(self):
-        try: self._widget
-        except AttributeError: return
-        
-        gc = self._widget.window.new_gc()
-        gc.foreground = self._bg
-        ox, oy = self._compute_offsets()
-        self._widget.window.draw_text(self._font, gc, self._x+ox,
-                                      self._y+oy, self._text)
-
-
-    def set_text(self, text):
-        self.erase()
-        self._text = text
-        self._draw()
-
-
-    def _compute_offsets(self):
-        'Return the (x,y) offsets to comensate for the alignment specifications'
-
-        if self._halign=='center':
-            offsetx = -self._font.string_width(self._text)/2
-        elif self._halign=='right':
-            offsetx = -self._font.string_width(self._text)
+        root, ext = os.path.splitext(filename)
+        ext = ext.lower()[1:]
+        if ext=='png': type = 'png'
+        elif ext in ('jpg', 'jpeg'): type = 'jpeg'
         else:
-            offsetx = 0
+            error_msg('Can only save to formats png or jpeg')            
+            return
 
-        if self._valign=='center':
-            offsety = self._font.string_height(self._text)/2
-        elif self._valign=='top':
-            offsety = self._font.string_height(self._text)
+        if not self.isRealized:
+            self.printQued.append((filename, size))
+            return
+        for a in self.axes:
+            a.wash_brushes()
+        width, height = size
+        pixmap = gtk.gdk.Pixmap(self.drawable, width, height)
+        gc = self.drawable.new_gc()
+        gc.foreground = ColorDispatcher().get('w')
+        
+        pixmap.draw_rectangle(gc, gtk.TRUE, 0, 0, width, height)
+        for axis in self.axes:
+             axis.set_size(width, height)
+
+        for axis in self.axes:
+             axis.draw(pixmap)
+             
+        pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8, width, height)
+        pixbuf.get_from_drawable(pixmap, self.drawable.get_colormap(),
+                                 0, 0, 0, 0, width, height)
+
+        try: pixbuf.save(filename, type)
+        except gobject.GError, msg:
+            self.configure_event(self.drawingArea, 'configure')
+            self.draw()
+            msg = raise_msg_to_str(msg)
+            # note the error must be displayed here because trapping
+            # the error on a call or print_figure may not work because
+            # printing can be qued and called from realize
+            error_msg('Could not save figure to %s\n\n%s' % (
+                filename, msg))
         else:
-            offsety = 0
+            self.configure_event(self.drawingArea, 'configure')
+            for a in self.axes:
+                a.wash_brushes()
+            self.draw()
 
-        return (offsetx, offsety)
+    def realize(self, widget):
+        if widget is None: return 
+        for a in self.axes:
+            a.set_drawing_area(widget)
+        self.isRealized=1
 
-    def get_left_right(self):
-        "get the left, right boundaries of the text in in win coords"
-        ox,oy = self._compute_offsets()
-        return self._x + ox, self._x + ox + \
-               self._font.string_width(self._text)
+        for fname, size in self.printQued:
+            self.print_figure(fname, size)
+        self.printQued = []
 
-    def get_bottom_top(self):
-        "get the  bottom, top boundaries of the text in win coords"
-        ox,oy = self._compute_offsets()
-        return self._y + oy, self._y + oy - \
-               self._font.string_height(self._text)
 
+    def is_realized(self):
+        return self.isRealized
+    
 if __name__=='__main__':
     import _simple_demo
     _simple_demo.subplot_demo()

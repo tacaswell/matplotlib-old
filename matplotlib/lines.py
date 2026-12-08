@@ -12,26 +12,32 @@ import gtk
 from gtk import gdk
 import Numeric as numpy
 
-from matplotlib.utils import is_string_like
-from matplotlib.colors import ColorDispatcher
+from cbook import is_string_like
+from colors import ColorDispatcher
+from artist import Artist
 
 
-def _identity_transform(x,y):
-    return x,y
-
-
-class Line2D:
+class Line2D(Artist):
     
     def __init__(self, x, y,
                  lineWidth=1, 
                  color=ColorDispatcher().get('b')):
-
+        Artist.__init__(self)
         #convert sequences to numeric arrays
+
+
+        self._linewidth = lineWidth
+        if is_string_like(color):
+            color = ColorDispatcher().get(color)
+        self._color = color
+        self.verticalOffset = None
+        
+        self.set_data(x, y)
+
+    def set_data(self, x, y):
         try: x.shape
         except AttributeError: self._x = numpy.array(x, numpy.Float)
         else: self._x = x
-
-        self.verticalOffset = None
         
         try: y.shape
         except AttributeError: self._y = numpy.array(y, numpy.Float)
@@ -41,12 +47,7 @@ class Line2D:
             self._x = numpy.resize(self._x, (len(x),))
         if len(self._y.shape)>1 and self._y.shape[1]==1:
             self._y = numpy.resize(self._y, (len(y),))
-        if self._x.shape != self._y.shape:
-            errs = 'x and y must have the same shape.'
-            errs += '\nx.shape = %s, y.shape=%s' % (self._x.shape, self._y.shape)
-            raise ValueError, errs
-        self._lineWidth = lineWidth
-        self._color = color
+
         self._xsorted = self._is_sorted(self._x)
 
     def set_vertical_offset(self, voff):
@@ -54,14 +55,10 @@ class Line2D:
         
     def _is_sorted(self, x):
         "return true if x is sorted"
+        if len(x)<2: return 1
         return numpy.alltrue(x[1:]-x[0:-1]>=0)
     
-    def draw(self, widget, gc, transfunc=_identity_transform):
-        
-        gc.foreground = self._color
-        gc.line_width = self._lineWidth
-
-
+    def _get_numeric_clipped_data_in_range(self):
         # if the x or y clip is set, only plot the points in the clipping region
         try: self._xc, self._yc
         except AttributeError: x, y = self._x, self._y
@@ -72,14 +69,22 @@ class Line2D:
             #print self.verticalOffset, y.typecode()
             y = y + self.verticalOffset
             
-        (self._xt, self._yt) = transfunc(x, y)
-        self._draw(self._xt, self._yt, widget, gc)
+        return x, y
 
-    def _draw(self, *args):
-        raise TypeError, 'Line2D is a pure base class.  ' + \
+    def _draw(self, drawable, *args, **kwargs):
+        gc = drawable.new_gc()
+        gc.foreground = self._color
+        gc.line_width = self._linewidth
+        self.clip_gc(gc)
+        
+        x, y = self._get_numeric_clipped_data_in_range()
+        if len(x)==0: return 
+        xt, yt = self.transform_points_to_win(x, y)
+        self._derived_draw(drawable, gc, xt, yt)
+
+    def _derived_draw(self, drawable, gc, x, y):
+        raise NotImplementedError, 'Line2D is a pure base class.  ' + \
               'You must instantiate a derived class'
-
-
 
     def flush_clip(self):
         delList = ['_xmin', '_xmax', '_ymin', '_ymax', '_xc', '_yc']
@@ -94,18 +99,30 @@ class Line2D:
         return self._y
 
 
-    def get_line_width(self):
-        return self._lineWidth
+    def get_linewidth(self):
+        return self._linewidth
 
     def get_color(self):
         return self._color
 
+    def get_data_extent(self):
+        """
+        Return the bounding box as left, bottom, width, height in
+        window coords
+        """
+        x, y = self._get_numeric_clipped_data_in_range()
+        minx, maxx = min(x), max(x)
+        miny, maxy = min(y), max(y)
+        return minx, maxy, maxx-minx, maxy-miny
+        
     def _set_clip(self):
 
         try: self._xmin, self._xmax
         except AttributeError: indx = numpy.arange(len(self._x))
         else:
-            if self._xsorted:
+            if len(self._x)==1:
+                indx = 0
+            elif self._xsorted:
                 # for really long signals, if we know they are sorted
                 # on x we can save a lot of time using search sorted
                 # since the alternative approach requires 3 O(len(x) ) ops
@@ -127,7 +144,8 @@ class Line2D:
         # If you must have both x and y data clipping, and can live
         # with the artifacts for high gain y clipping, , do 'if 1'
         # instead of isinstance.
-        if not isinstance(self, ConnectedLine2D):
+        if ( self._yc.shape==self._xc.shape and 
+             not isinstance(self, ConnectedLine2D) ):
             try: self._ymin, self._ymax
             except AttributeError: indy = numpy.arange(len(self._yc))
             else: indy = numpy.nonzero(
@@ -144,8 +162,8 @@ class Line2D:
             color = ColorDispatcher().get(color)
         self._color = color
 
-    def set_line_width(self, w):
-        self._lineWidth = w
+    def set_linewidth(self, w):
+        self._linewidth = w
 
     def set_xclip(self, xmin, xmax):
         self._xmin, self._xmax = xmin, xmax
@@ -167,19 +185,19 @@ class SolidLine2D(ConnectedLine2D):
     def __init__(self, x, y, *args, **kargs):
         Line2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
-        widget.window.draw_lines(gc, zip(xt,yt))
+    def _derived_draw(self, drawable, gc, xt, yt):
+        drawable.draw_lines(gc, zip(xt,yt))
 
 
 class DashedLine2D(ConnectedLine2D):
     def __init__(self, x, y, *args, **kargs):
         Line2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         gc.line_style = gdk.LINE_ON_OFF_DASH
         gc.cap_style =  gdk.CAP_BUTT
         gc.join_style = gdk.JOIN_MITER
-        widget.window.draw_lines(gc, zip(xt, yt) )
+        drawable.draw_lines(gc, zip(xt, yt) )
 
 class DashDotLine2D(ConnectedLine2D):
     def __init__(self, x, y, *args, **kargs):
@@ -193,12 +211,12 @@ class DottedLine2D(ConnectedLine2D):
         Line2D.__init__(self, x, y, *args, **kargs)
         self._spacing = 2
         
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         gc.line_style = gdk.LINE_ON_OFF_DASH
         gc.cap_style =  gdk.CAP_BUTT
         gc.join_style = gdk.JOIN_ROUND
         gc.set_dashes(0,[1,self._spacing])
-        widget.window.draw_lines(gc, zip(xt, yt) )
+        drawable.draw_lines(gc, zip(xt, yt) )
 
     def set_spacing(self, spacing):
         self._spacing = spacing
@@ -211,9 +229,6 @@ class SymbolLine2D(Line2D):
         self._symbolSize = symbolSize
         self._symbolFill = symbolFill
     
-    def _draw(self, *args):
-        raise TypeError, 'SymbolLine2D is a pure base class.  You must instantiate a derived class'
-
     def set_fill(self, fill):
         self._symbolFill = fill
 
@@ -226,7 +241,23 @@ class SymbolLine2D(Line2D):
     def get_size(self):
         return self._symbolSize
 
-    
+class Vline2D(SymbolLine2D):
+    """
+    A special vertical line symbol.  The y values are len(x) x 2 and
+    give ymin, ymax for the vertical line
+    """
+    def __init__(self, x, y,
+                 *args, **kargs):
+        SymbolLine2D.__init__(self, x, y,
+                              *args, **kargs)
+
+    def _derived_draw(self, drawable, gc, xt, yt):
+        for (x,y) in zip(xt, yt):
+            drawable.draw_line(gc, x, y[0], x, y[1])
+
+    def get_y(self):
+        return numpy.reshape(self._y, (2*len(self._x),))
+
 
 class CircleLine2D(SymbolLine2D):
     def __init__(self, x, y,
@@ -234,10 +265,10 @@ class CircleLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y,
                               *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2
         for (x,y) in zip(xt, yt):
-            widget.window.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
+            drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
                             self._symbolSize, self._symbolSize,
                             0, 360*64)
 
@@ -252,10 +283,10 @@ class PointLine2D(SymbolLine2D):
                               symbolFill=symbolFill,
                               *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2
         for (x,y) in zip(xt, yt):
-            widget.window.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
+            drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
                             self._symbolSize, self._symbolSize,
                             0, 360*64)
 
@@ -266,9 +297,9 @@ class PixelLine2D(SymbolLine2D):
         SymbolLine2D.__init__(self, x, y,
                               *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         for (x,y) in zip(xt, yt):
-            widget.window.draw_point(gc, x, y)
+            drawable.draw_point(gc, x, y)
 
 
 #Note I am not making triangles are squares with patches because I
@@ -277,10 +308,10 @@ class SquareLine2D(SymbolLine2D):
     def __init__(self, x, y, *args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2        
         for (x,y) in zip(xt, yt):            
-            widget.window.draw_rectangle(gc, self._symbolFill,
+            drawable.draw_rectangle(gc, self._symbolFill,
                                          x-offset, y-offset,
                                          self._symbolSize, self._symbolSize) 
 
@@ -289,10 +320,10 @@ class TriangleUpLine2D(SymbolLine2D):
     def __init__(self, x, y, *args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2        
         for (x,y) in zip(xt, yt):            
-            widget.window.draw_polygon(gc, self._symbolFill,
+            drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x, y-offset),
                                   (x-offset, y+offset),
                                   (x+offset, y+offset)
@@ -304,10 +335,10 @@ class TriangleDownLine2D(SymbolLine2D):
     def __init__(self, x, y,*args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2        
         for (x,y) in zip(xt, yt):            
-            widget.window.draw_polygon(gc, self._symbolFill,
+            drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x, y+offset),
                                   (x-offset, y-offset),
                                   (x+offset, y-offset)
@@ -318,10 +349,10 @@ class TriangleLeftLine2D(SymbolLine2D):
     def __init__(self, x, y,*args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2        
         for (x,y) in zip(xt, yt):            
-            widget.window.draw_polygon(gc, self._symbolFill,
+            drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x-offset, y),
                                   (x+offset, y-offset),
                                   (x+offset, y+offset)
@@ -332,10 +363,10 @@ class TriangleRightLine2D(SymbolLine2D):
     def __init__(self, x, y,*args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2        
         for (x,y) in zip(xt, yt):            
-            widget.window.draw_polygon(gc, self._symbolFill,
+            drawable.draw_polygon(gc, self._symbolFill,
                                 ( (x+offset, y),
                                   (x-offset, y-offset),
                                   (x-offset, y+offset)
@@ -345,11 +376,11 @@ class PlusLine2D(SymbolLine2D):
     def __init__(self, x, y,*args, **kargs):
         SymbolLine2D.__init__(self, x, y, *args, **kargs)
 
-    def _draw(self, xt, yt, widget, gc):
+    def _derived_draw(self, drawable, gc, xt, yt):
         offset = self._symbolSize/2
         for (x,y) in zip(xt, yt):
-            widget.window.draw_line(gc, x-offset, y, x+offset, y)
-            widget.window.draw_line(gc, x, y-offset, x, y+offset)
+            drawable.draw_line(gc, x-offset, y, x+offset, y)
+            drawable.draw_line(gc, x, y-offset, x, y+offset)
     
 
 
@@ -357,7 +388,8 @@ class Line2D_Dispatcher(dict):
     _dispatcher =  {'-' : SolidLine2D,
                     '--' : DashedLine2D, 
                     '-.' : DashDotLine2D, 
-                    ':' : DottedLine2D, 
+                    ':' : DottedLine2D,
+                    '|' : Vline2D,
                     '.' : PointLine2D,
                     ',' : PixelLine2D, 
                     'o' : CircleLine2D, 

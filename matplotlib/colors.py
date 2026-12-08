@@ -7,7 +7,7 @@ import gtk
 from gtk import gdk
 import Numeric as numpy
 
-from matplotlib.utils import is_string_like
+from cbook import is_string_like
 
 class ColorDispatcher:
     __shared_state = {}  # borg
@@ -44,6 +44,9 @@ class ColorDispatcher:
         Get a color by arg if arg is a char in the colors dict, or by
         integer index using a ring buffer if arg is an int
         """
+
+        if isinstance(arg,gtk.gdk.Color):
+            return arg
         if is_string_like(arg):
             color =  self._colors.get(arg)
             if color is None:

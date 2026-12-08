@@ -1,8 +1,0 @@
-from matplotlib.matlab import *
-from Numeric import arange, sin, pi
-
-t = arange(0.0, 1.0, 0.01)
-s = sin(2*pi*t)
-
-plot(t,s,':')
-show()

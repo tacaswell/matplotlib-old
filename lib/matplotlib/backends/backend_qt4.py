@@ -122,8 +122,13 @@ class FigureCanvasQT( QtGui.QWidget, FigureCanvasBase ):
                 QtCore.Qt.Key_Alt : 'alt',
                 QtCore.Qt.Key_Return : 'enter'
                }
-    # left 1, middle 2, right 3
-    buttond = {1:1, 2:3, 4:2}
+    # map Qt button codes to MouseEvent's ones:
+    buttond = {QtCore.Qt.LeftButton  : 1,
+               QtCore.Qt.MidButton   : 2,
+               QtCore.Qt.RightButton : 3,
+               # QtCore.Qt.XButton1 : None,
+               # QtCore.Qt.XButton2 : None,
+               }
     def __init__( self, figure ):
         if DEBUG: print 'FigureCanvasQt: ', figure
         _create_qApp()
@@ -138,8 +143,17 @@ class FigureCanvasQT( QtGui.QWidget, FigureCanvasBase ):
         w,h = self.get_width_height()
         self.resize( w, h )
 
+        # JDH: Note the commented out code below does not work as
+        # expected, because according to Pierre Raybaut, The reason is
+        # that PyQt fails (silently) to call a method of this object
+        # just before detroying it. Using a lambda function will work,
+        # exactly the same as using a function (which is not bound to
+        # the object to be destroyed).
+        #
+        #QtCore.QObject.connect(self, QtCore.SIGNAL('destroyed()'),
+        #    self.close_event)
         QtCore.QObject.connect(self, QtCore.SIGNAL('destroyed()'),
-            self.close_event)
+                               lambda: self.close_event())
 
     def __timerEvent(self, event):
         # hide until we can test and fix
@@ -156,9 +170,10 @@ class FigureCanvasQT( QtGui.QWidget, FigureCanvasBase ):
         x = event.pos().x()
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height - event.pos().y()
-        button = self.buttond[event.button()]
-        FigureCanvasBase.button_press_event( self, x, y, button )
-        if DEBUG: print 'button pressed:', event.button()
+        button = self.buttond.get(event.button())
+        if button is not None: # only three buttons supported by MouseEvent
+            FigureCanvasBase.button_press_event( self, x, y, button )
+        if DEBUG: print('button pressed:', event.button())
 
     def mouseMoveEvent( self, event ):
         x = event.x()
@@ -171,9 +186,10 @@ class FigureCanvasQT( QtGui.QWidget, FigureCanvasBase ):
         x = event.x()
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height - event.y()
-        button = self.buttond[event.button()]
-        FigureCanvasBase.button_release_event( self, x, y, button )
-        if DEBUG: print 'button released'
+        button = self.buttond.get(event.button())
+        if button is not None: # only three buttons supported by MouseEvent
+            FigureCanvasBase.button_release_event( self, x, y, button )
+        if DEBUG: print('button released')
 
     def wheelEvent( self, event ):
         x = event.x()
@@ -309,7 +325,9 @@ class FigureManagerQT( FigureManagerBase ):
         # requested size:
         cs = canvas.sizeHint()
         sbs = self.window.statusBar().sizeHint()
-        self.window.resize(cs.width(), cs.height()+tbs_height+sbs.height())
+        self._status_and_tool_height = tbs_height+sbs.height()
+        height = cs.height() + self._status_and_tool_height
+        self.window.resize(cs.width(), height)
 
         self.window.setCentralWidget(self.canvas)
 
@@ -355,12 +373,14 @@ class FigureManagerQT( FigureManagerBase ):
 
     def resize(self, width, height):
         'set the canvas size in pixels'
-        self.window.resize(width, height)
+        self.window.resize(width, height + self._status_and_tool_height)
 
     def show(self):
         self.window.show()
 
     def destroy( self, *args ):
+        # check for qApp first, as PySide deletes it in its atexit handler
+        if QtGui.QApplication.instance() is None: return
         if self.window._destroying: return
         self.window._destroying = True
         QtCore.QObject.disconnect( self.window, QtCore.SIGNAL( 'destroyed()' ),

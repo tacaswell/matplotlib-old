@@ -50,7 +50,7 @@ class DraggableLegend(DraggableOffsetBox):
                                     use_blit=use_blit)
 
     def artist_picker(self, legend, evt):
-        return self.legend.legendPatch.contains(evt)
+        return self.legend.contains(evt)
 
     def finalize_offset(self):
         loc_in_canvas = self.get_loc_in_canvas()
@@ -535,7 +535,7 @@ in the normalized axes coordinate.
 
         It first checks if the *orig_handle* itself is a key in the
         *legend_hanler_map* and return the associated value.
-        Otherwised, it checks for each of the classes in its
+        Otherwise, it checks for each of the classes in its
         method-resolution-order. If no matching key is found, it
         returns None.
         """
@@ -556,7 +556,7 @@ in the normalized axes coordinate.
 
     def _init_legend_box(self, handles, labels):
         """
-        Initiallize the legend_box. The legend_box is an instance of
+        Initialize the legend_box. The legend_box is an instance of
         the OffsetBox, which is packed with legend handles and
         texts. Once packed, their location is calculated during the
         drawing time.
@@ -924,6 +924,8 @@ in the normalized axes coordinate.
 
         return ox, oy
 
+    def contains(self, event):
+        return self.legendPatch.contains(event)
 
     def draggable(self, state=None, use_blit=False, update="loc"):
         """

@@ -129,12 +129,27 @@ FT2Image::draw_bitmap(FT_Bitmap*  bitmap,
     FT_Int x_start = MAX(0, -x);
     FT_Int y_offset = y1 - MAX(0, -y);
 
-    for (FT_Int i = y1; i < y2; ++i)
-    {
-        unsigned char* dst = _buffer + (i * image_width + x1);
-        unsigned char* src = bitmap->buffer + (((i - y_offset) * bitmap->pitch) + x_start);
-        for (FT_Int j = x1; j < x2; ++j, ++dst, ++src)
-            *dst |= *src;
+    if (bitmap->pixel_mode == FT_PIXEL_MODE_GRAY) {
+        for (FT_Int i = y1; i < y2; ++i)
+        {
+            unsigned char* dst = _buffer + (i * image_width + x1);
+            unsigned char* src = bitmap->buffer + (((i - y_offset) * bitmap->pitch) + x_start);
+            for (FT_Int j = x1; j < x2; ++j, ++dst, ++src)
+                *dst |= *src;
+        }
+    } else if (bitmap->pixel_mode == FT_PIXEL_MODE_MONO) {
+        for (FT_Int i = y1; i < y2; ++i)
+        {
+            unsigned char* dst = _buffer + (i * image_width + x1);
+            unsigned char* src = bitmap->buffer + ((i - y_offset) * bitmap->pitch);
+            for (FT_Int j = x1; j < x2; ++j, ++dst) {
+                int x = (j - x1 + x_start);
+                int val = *(src + (x >> 3)) & (1 << (7 - (x & 0x7)));
+                *dst = val ? 255 : *dst;
+            }
+        }
+    } else {
+        throw Py::Exception("Unknown pixel mode");
     }
 
     _isDirty = true;
@@ -521,6 +536,7 @@ FT2Font::get_path()
     for (n = 0; n < outline.n_contours; n++)
     {
         int  last;  // index of last point in contour
+        bool starts_with_last;
 
         last  = outline.contours[n];
         limit = outline.points + last;
@@ -539,13 +555,22 @@ FT2Font::get_path()
         {
             throw Py::RuntimeError("A contour cannot start with a cubic control point");
         }
+        else if (tag == FT_CURVE_TAG_CONIC)
+        {
+            starts_with_last = true;
+        } else {
+            starts_with_last = false;
+        }
 
         count++;
 
         while (point < limit)
         {
-            point++;
-            tags++;
+            if (!starts_with_last) {
+                point++;
+                tags++;
+            }
+            starts_with_last = false;
 
             tag = FT_CURVE_TAG(tags[0]);
             switch (tag)
@@ -641,7 +666,8 @@ FT2Font::get_path()
     first = 0;
     for (n = 0; n < outline.n_contours; n++)
     {
-        int  last;  // index of last point in contour
+        int last;  // index of last point in contour
+        bool starts_with_last;
 
         last  = outline.contours[n];
         limit = outline.points + last;
@@ -655,16 +681,29 @@ FT2Font::get_path()
         tags  = outline.tags  + first;
         tag   = FT_CURVE_TAG(tags[0]);
 
-        double x = conv(v_start.x);
-        double y = flip_y ? -conv(v_start.y) : conv(v_start.y);
+        double x, y;
+        if (tag != FT_CURVE_TAG_ON)
+        {
+            x = conv(v_last.x);
+            y = flip_y ? -conv(v_last.y) : conv(v_last.y);
+            starts_with_last = true;
+        } else {
+            x = conv(v_start.x);
+            y = flip_y ? -conv(v_start.y) : conv(v_start.y);
+            starts_with_last = false;
+        }
+
         *(outpoints++) = x;
         *(outpoints++) = y;
         *(outcodes++) = MOVETO;
 
         while (point < limit)
         {
-            point++;
-            tags++;
+            if (!starts_with_last) {
+                point++;
+                tags++;
+            }
+            starts_with_last = false;
 
             tag = FT_CURVE_TAG(tags[0]);
             switch (tag)
@@ -831,28 +870,24 @@ FT2Font::FT2Font(std::string facefile) :
     {
         std::ostringstream s;
         s << "Could not load facefile " << facefile << "; Unknown_File_Format" << std::endl;
-        ob_refcnt--;
         throw Py::RuntimeError(s.str());
     }
     else if (error == FT_Err_Cannot_Open_Resource)
     {
         std::ostringstream s;
         s << "Could not open facefile " << facefile << "; Cannot_Open_Resource" << std::endl;
-        ob_refcnt--;
         throw Py::RuntimeError(s.str());
     }
     else if (error == FT_Err_Invalid_File_Format)
     {
         std::ostringstream s;
         s << "Could not open facefile " << facefile << "; Invalid_File_Format" << std::endl;
-        ob_refcnt--;
         throw Py::RuntimeError(s.str());
     }
     else if (error)
     {
         std::ostringstream s;
         s << "Could not open facefile " << facefile << "; freetype error code " << error << std::endl;
-        ob_refcnt--;
         throw Py::RuntimeError(s.str());
     }
 
@@ -869,7 +904,6 @@ FT2Font::FT2Font(std::string facefile) :
     {
         std::ostringstream s;
         s << "Could not set the fontsize for facefile  " << facefile << std::endl;
-        ob_refcnt--;
         throw Py::RuntimeError(s.str());
     }
 
@@ -1434,11 +1468,17 @@ char FT2Font::draw_glyphs_to_bitmap__doc__[] =
     "The bitmap size will be automatically set to include the glyphs\n"
     ;
 Py::Object
-FT2Font::draw_glyphs_to_bitmap(const Py::Tuple & args)
+FT2Font::draw_glyphs_to_bitmap(const Py::Tuple &args, const Py::Dict &kwargs)
 {
 
     _VERBOSE("FT2Font::draw_glyphs_to_bitmap");
     args.verify_length(0);
+
+    long antialiased = 1;
+    if (kwargs.hasKey("antialiased"))
+    {
+        antialiased = Py::Long(kwargs["antialiased"]);
+    }
 
     FT_BBox string_bbox = compute_string_bbox();
     size_t width = (string_bbox.xMax - string_bbox.xMin) / 64 + 2;
@@ -1453,11 +1493,11 @@ FT2Font::draw_glyphs_to_bitmap(const Py::Tuple & args)
         FT_BBox bbox;
         FT_Glyph_Get_CBox(glyphs[n], ft_glyph_bbox_pixels, &bbox);
 
-        error = FT_Glyph_To_Bitmap(&glyphs[n],
-                                   ft_render_mode_normal,
-                                   0,
-                                   1
-                                  );
+        error = FT_Glyph_To_Bitmap(
+            &glyphs[n],
+            antialiased ? FT_RENDER_MODE_NORMAL : FT_RENDER_MODE_MONO,
+            0,
+            1);
         if (error)
         {
             throw Py::RuntimeError("Could not convert glyph to bitmap");
@@ -1483,11 +1523,16 @@ char FT2Font::get_xys__doc__[] =
     "Get the xy locations of the current glyphs\n"
     ;
 Py::Object
-FT2Font::get_xys(const Py::Tuple & args)
+FT2Font::get_xys(const Py::Tuple &args, const Py::Dict &kwargs)
 {
-
     _VERBOSE("FT2Font::get_xys");
     args.verify_length(0);
+
+    long antialiased = 1;
+    if (kwargs.hasKey("antialiased"))
+    {
+        antialiased = Py::Long(kwargs["antialiased"]);
+    }
 
     FT_BBox string_bbox = compute_string_bbox();
     Py::Tuple xys(glyphs.size());
@@ -1498,11 +1543,11 @@ FT2Font::get_xys(const Py::Tuple & args)
         FT_BBox bbox;
         FT_Glyph_Get_CBox(glyphs[n], ft_glyph_bbox_pixels, &bbox);
 
-        error = FT_Glyph_To_Bitmap(&glyphs[n],
-                                   ft_render_mode_normal,
-                                   0,
-                                   1
-                                  );
+        error = FT_Glyph_To_Bitmap(
+            &glyphs[n],
+            antialiased ? FT_RENDER_MODE_NORMAL : FT_RENDER_MODE_MONO,
+            0,
+            1);
         if (error)
         {
             throw Py::RuntimeError("Could not convert glyph to bitmap");
@@ -1539,7 +1584,7 @@ char FT2Font::draw_glyph_to_bitmap__doc__[] =
     "a glyph returned by load_char\n";
 
 Py::Object
-FT2Font::draw_glyph_to_bitmap(const Py::Tuple & args)
+FT2Font::draw_glyph_to_bitmap(const Py::Tuple &args, const Py::Dict &kwargs)
 {
     _VERBOSE("FT2Font::draw_glyph_to_bitmap");
     args.verify_length(4);
@@ -1564,16 +1609,23 @@ FT2Font::draw_glyph_to_bitmap(const Py::Tuple & args)
     }
     Glyph* glyph = static_cast<Glyph*>(args[3].ptr());
 
+    long antialiased = 1;
+    if (kwargs.hasKey("antialiased"))
+    {
+        antialiased = Py::Long(kwargs["antialiased"]);
+    }
+
     if ((size_t)glyph->glyphInd >= glyphs.size())
     {
         throw Py::ValueError("glyph num is out of range");
     }
 
-    error = FT_Glyph_To_Bitmap(&glyphs[glyph->glyphInd],
-                               ft_render_mode_normal,
-                               &sub_offset,  //no additional translation
-                               1   //destroy image;
-                              );
+    error = FT_Glyph_To_Bitmap(
+        &glyphs[glyph->glyphInd],
+        antialiased ? FT_RENDER_MODE_NORMAL : FT_RENDER_MODE_MONO,
+        &sub_offset,  // additional translation
+        1   //destroy image
+        );
     if (error)
     {
         throw Py::RuntimeError("Could not convert glyph to bitmap");
@@ -2104,11 +2156,11 @@ FT2Font::init_type()
 
     add_varargs_method("clear", &FT2Font::clear,
                        FT2Font::clear__doc__);
-    add_varargs_method("draw_glyph_to_bitmap", &FT2Font::draw_glyph_to_bitmap,
+    add_keyword_method("draw_glyph_to_bitmap", &FT2Font::draw_glyph_to_bitmap,
                        FT2Font::draw_glyph_to_bitmap__doc__);
-    add_varargs_method("draw_glyphs_to_bitmap", &FT2Font::draw_glyphs_to_bitmap,
+    add_keyword_method("draw_glyphs_to_bitmap", &FT2Font::draw_glyphs_to_bitmap,
                        FT2Font::draw_glyphs_to_bitmap__doc__);
-    add_varargs_method("get_xys", &FT2Font::get_xys,
+    add_keyword_method("get_xys", &FT2Font::get_xys,
                        FT2Font::get_xys__doc__);
 
     add_varargs_method("get_num_glyphs", &FT2Font::get_num_glyphs,
@@ -2268,6 +2320,16 @@ initft2font(void)
     if (error)
     {
         throw Py::RuntimeError("Could not find initialize the freetype2 library");
+    }
+
+    {
+        FT_Int major, minor, patch;
+        char version_string[64];
+
+        FT_Library_Version(_ft2Library, &major, &minor, &patch);
+        sprintf(version_string, "%d.%d.%d", major, minor, patch);
+
+        d["__freetype_version__"] = Py::String(version_string);
     }
 }
 

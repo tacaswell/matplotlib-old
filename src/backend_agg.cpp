@@ -251,7 +251,7 @@ RendererAgg::RendererAgg(unsigned int width, unsigned int height, double dpi,
   alphaMaskRenderingBuffer = new agg::rendering_buffer;
   alphaMaskRenderingBuffer->attach(alphaBuffer, width, height, stride);
   alphaMask = new alpha_mask_type(*alphaMaskRenderingBuffer);
-  //jdh
+
   pixfmtAlphaMask = new agg::pixfmt_gray8(*alphaMaskRenderingBuffer);
   rendererBaseAlphaMask = new renderer_base_alpha_mask_type(*pixfmtAlphaMask);
   rendererAlphaMask = new renderer_alpha_mask_type(*rendererBaseAlphaMask);
@@ -440,7 +440,6 @@ RendererAgg::draw_rectangle(const Py::Tuple & args) {
 
   GCAgg gc = GCAgg(args[0], dpi);
   facepair_t face = _get_rgba_face(args[1], gc.alpha);
-
 
   double l = Py::Float( args[2] );
   double b = Py::Float( args[3] );
@@ -1003,7 +1002,7 @@ void RendererAgg::DrawQuadMesh(int meshWidth, int meshHeight, void* colors_void,
 	  for(k = firstRow; k <= lastRow; k++)
 	    {
 	      numCol = inPolygon(k, xs, ys, col);
-	      
+
 	      if (numCol >= 2) rendererBase->copy_hline(col[0], k, col[1] - 1, color);
 	      if (numCol == 4) rendererBase->copy_hline(col[2], k, col[3] - 1, color);
 	    }
@@ -2022,7 +2021,6 @@ RendererAgg::draw_markers(const Py::Tuple& args) {
     delete [] fillCache;
   delete [] strokeCache;
 
-  //jdh
   _VERBOSE("RendererAgg::_draw_markers_cache done");
   return Py::Object();
 
@@ -2107,7 +2105,7 @@ public:
 
     do {
       *dst = _color;
-      dst->a = src->v;
+      dst->a = ((unsigned int)_color.a * (unsigned int)src->v) >> 8;
       ++src;
       ++dst;
     } while (--len);
@@ -2137,9 +2135,25 @@ RendererAgg::draw_text_image(const Py::Tuple& args) {
 
   args.verify_length(5);
 
-  FT2Image *image = static_cast<FT2Image*>(args[0].ptr());
-  if (!image->get_buffer())
-    return Py::Object();
+  const unsigned char* buffer = NULL;
+  int width, height;
+  Py::Object image_obj = args[0];
+  PyArrayObject* image_array = NULL;
+  if (PyArray_Check(image_obj.ptr())) {
+    image_array = (PyArrayObject*)PyArray_FromObject(image_obj.ptr(), PyArray_UBYTE, 2, 2);
+    if (!image_array)
+      throw Py::ValueError("First argument to draw_text_image must be a FT2Font.Image object or a Nx2 uint8 numpy array.");
+    buffer = (unsigned char *)PyArray_DATA(image_array);
+    width = PyArray_DIM(image_array, 1);
+    height = PyArray_DIM(image_array, 0);
+  } else {
+    FT2Image *image = static_cast<FT2Image*>(args[0].ptr());
+    if (!image->get_buffer())
+      throw Py::ValueError("First argument to draw_text_image must be a FT2Font.Image object or a Nx2 uint8 numpy array.");
+    buffer = image->get_buffer();
+    width = image->get_width();
+    height = image->get_height();
+  }
 
   int x(0),y(0);
   try {
@@ -2148,6 +2162,8 @@ RendererAgg::draw_text_image(const Py::Tuple& args) {
   }
   catch (Py::TypeError) {
     //x,y out of range; todo issue warning?
+    if (image_array)
+      Py_XDECREF(image_array);
     return Py::Object();
   }
 
@@ -2157,22 +2173,19 @@ RendererAgg::draw_text_image(const Py::Tuple& args) {
 
   set_clipbox_rasterizer(gc.cliprect);
 
-  const unsigned char* const buffer = image->get_buffer();
-  agg::rendering_buffer srcbuf
-    ((agg::int8u*)buffer, image->get_width(),
-     image->get_height(), image->get_width());
+  agg::rendering_buffer srcbuf((agg::int8u*)buffer, width, height, width);
   agg::pixfmt_gray8 pixf_img(srcbuf);
 
   agg::trans_affine mtx;
-  mtx *= agg::trans_affine_translation(0, -(int)image->get_height());
+  mtx *= agg::trans_affine_translation(0, -(int)height);
   mtx *= agg::trans_affine_rotation(-angle * agg::pi / 180.0);
   mtx *= agg::trans_affine_translation(x, y);
 
   agg::path_storage rect;
   rect.move_to(0, 0);
-  rect.line_to(image->get_width(), 0);
-  rect.line_to(image->get_width(), image->get_height());
-  rect.line_to(0, image->get_height());
+  rect.line_to(width, 0);
+  rect.line_to(width, height);
+  rect.line_to(0, height);
   rect.line_to(0, 0);
   agg::conv_transform<agg::path_storage> rect2(rect, mtx);
 
@@ -2185,6 +2198,7 @@ RendererAgg::draw_text_image(const Py::Tuple& args) {
   agg::span_allocator<agg::gray8> gray_span_allocator;
   image_span_gen_type image_span_generator(gray_span_allocator,
 					   srcbuf, 0, interpolator, filter);
+
   span_gen_type output_span_generator(&image_span_generator, gc.color);
   renderer_type ri(*rendererBase, output_span_generator);
   //agg::rasterizer_scanline_aa<> rasterizer;
@@ -2196,6 +2210,8 @@ RendererAgg::draw_text_image(const Py::Tuple& args) {
   theRasterizer->add_path(rect2);
   agg::render_scanlines(*theRasterizer, *slineP8, ri);
 
+  if (image_array)
+    Py_XDECREF(image_array);
 
   return Py::Object();
 }
@@ -2244,17 +2260,21 @@ RendererAgg::write_rgba(const Py::Tuple& args) {
 static void write_png_data(png_structp png_ptr, png_bytep data, png_size_t length) {
   PyObject* py_file_obj = (PyObject*)png_get_io_ptr(png_ptr);
   PyObject* write_method = PyObject_GetAttrString(py_file_obj, "write");
-  PyObject_CallFunction(write_method, "s#", data, length);
-
-  // MGDTODO: Check NULL on failure
+  PyObject* result = NULL;
+  if (write_method)
+    result = PyObject_CallFunction(write_method, "s#", data, length);
+  Py_XDECREF(write_method);
+  Py_XDECREF(result);
 }
 
 static void flush_png_data(png_structp png_ptr) {
   PyObject* py_file_obj = (PyObject*)png_get_io_ptr(png_ptr);
   PyObject* flush_method = PyObject_GetAttrString(py_file_obj, "flush");
-  if (flush_method) {
-    PyObject_CallFunction(flush_method, "");
-  }
+  PyObject* result = NULL;
+  if (flush_method)
+    result = PyObject_CallFunction(flush_method, "");
+  Py_XDECREF(flush_method);
+  Py_XDECREF(result);
 }
 
 // this code is heavily adapted from the paint license, which is in
@@ -2276,11 +2296,12 @@ RendererAgg::write_png(const Py::Tuple& args)
       throw Py::RuntimeError( Printf("Could not open file %s", file_name).str() );
   }
   else {
-    if ((fp = PyFile_AsFile(py_fileobj.ptr())) == NULL) {
-      PyObject* write_method = PyObject_GetAttrString(py_fileobj.ptr(), "write");
-      if (!(write_method && PyCallable_Check(write_method)))
-	throw Py::TypeError("Object does not appear to be a path or a Python file-like object");
+    PyObject* write_method = PyObject_GetAttrString(py_fileobj.ptr(), "write");
+    if (!(write_method && PyCallable_Check(write_method))) {
+      Py_XDECREF(write_method);
+      throw Py::TypeError("Object does not appear to be a path or a Python file-like object");
     }
+    Py_XDECREF(write_method);
   }
 
   png_bytep *row_pointers = NULL;

@@ -2,10 +2,11 @@ from __future__ import division
 
 import os, codecs, base64, tempfile, urllib, gzip
 
+from matplotlib import agg
 from matplotlib import verbose, __version__, rcParams
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase
-from matplotlib.cbook import is_string_like, is_writable_file_like
+from matplotlib.cbook import is_string_like, is_writable_file_like, maxdict
 from matplotlib.colors import rgb2hex
 from matplotlib.figure import Figure
 from matplotlib.font_manager import findfont, FontProperties
@@ -27,6 +28,7 @@ def new_figure_manager(num, *args, **kwargs):
 _capstyle_d = {'projecting' : 'square', 'butt' : 'butt', 'round': 'round',}
 class RendererSVG(RendererBase):
     FONT_SCALE = 100.0
+    fontd = maxdict(50)
 
     def __init__(self, width, height, svgwriter, basename=None):
         self.width=width
@@ -41,7 +43,6 @@ class RendererSVG(RendererBase):
         self._clipd = {}
         self._char_defs = {}
         self.mathtext_parser = MathTextParser('SVG')
-        self.fontd = {}
         svgwriter.write(svgProlog%(width,height,width,height))
 
     def _draw_svg_element(self, element, details, gc, rgbFace):
@@ -60,7 +61,10 @@ class RendererSVG(RendererBase):
         font = self.fontd.get(key)
         if font is None:
             fname = findfont(prop)
-            font = FT2Font(str(fname))
+            font = self.fontd.get(fname)
+            if font is None:
+                font = FT2Font(str(fname))
+                self.fontd[fname] = font
             self.fontd[key] = font
         font.clear()
         size = prop.get_size_in_points()
@@ -133,6 +137,38 @@ class RendererSVG(RendererBase):
 
     def close_group(self, s):
         self._svgwriter.write('</g>\n')
+
+    def draw_path(self, gc, rgbFace, path):
+        cmd = []
+
+        while 1:
+            code, xp, yp = path.vertex()
+            yp = self.height - yp
+
+            if code == agg.path_cmd_stop:
+                cmd.append('z') # Hack, path_cmd_end_poly not found
+                break
+            elif code == agg.path_cmd_move_to:
+                cmd.append('M%g %g' % (xp, yp))
+            elif code == agg.path_cmd_line_to:
+                cmd.append('L%g %g' % (xp, yp))
+            elif code == agg.path_cmd_curve3:
+                verts = [xp, yp]
+                verts.extent(path.vertex()[1:])
+                verts[-1] = self.height - verts[-1]
+                cmd.append('Q%g %g %g %g' % tuple(verts))
+            elif code == agg.path_cmd_curve4:
+                verts = [xp, yp]
+                verts.extend(path.vertex()[1:])
+                verts[-1] = self.height - verts[-1]
+                verts.extend(path.vertex()[1:])
+                verts[-1] = self.height - verts[-1]
+                cmd.append('C%g %g %g %g %g %g'%tuple(verts))
+            elif code == agg.path_cmd_end_poly:
+                cmd.append('z')
+
+        path_data = "".join(cmd)
+        self._draw_svg_element("path", 'd="%s"' % path_data, gc, rgbFace)
 
     def draw_arc(self, gc, rgbFace, x, y, width, height, angle1, angle2, rotation):
         """
@@ -245,12 +281,12 @@ class RendererSVG(RendererBase):
         font = self._get_font(prop)
         font.set_text(s, 0.0, flags=LOAD_NO_HINTING)
         y -= font.get_descent() / 64.0
-        
+
         fontsize = prop.get_size_in_points()
         color = rgb2hex(gc.get_rgb())
 
         if rcParams['svg.embed_char_paths']:
-            svg = ['<g style="fill: %s" transform="' % color]
+            svg = ['<g style="fill: %s; opacity: %s" transform="' % (color, gc.get_alpha())]
             if angle != 0:
                 svg.append('translate(%s,%s)rotate(%1.1f)' % (x,y,-angle))
             elif x != 0 or y != 0:
@@ -281,7 +317,7 @@ class RendererSVG(RendererBase):
                     svg.append(' transform="translate(%s)"' %
                                (currx * (self.FONT_SCALE / fontsize)))
                 svg.append('/>\n')
-                currx += (glyph.linearHoriAdvance / 65536.0)
+                currx += (glyph.linearHoriAdvance / 65536.0) / (self.FONT_SCALE / fontsize)
             svg.append('</g>\n')
             svg = ''.join(svg)
         else:
@@ -289,7 +325,8 @@ class RendererSVG(RendererBase):
             fontfamily = font.family_name
             fontstyle = prop.get_style()
 
-            style = 'font-size: %f; font-family: %s; font-style: %s; fill: %s;'%(fontsize, fontfamily,fontstyle, color)
+            style = ('font-size: %f; font-family: %s; font-style: %s; fill: %s; opacity: %s' %
+                     (fontsize, fontfamily,fontstyle, color, gc.get_alpha()))
             if angle!=0:
                 transform = 'transform="translate(%s,%s) rotate(%1.1f) translate(%s,%s)"' % (x,y,-angle,-x,-y)
                 # Inkscape doesn't support rotate(angle x y)
@@ -386,7 +423,7 @@ class RendererSVG(RendererBase):
             for font, fontsize, thetext, new_x, new_y_mtc, metrics in svg_glyphs:
                 new_y = - new_y_mtc
                 style = "font-size: %f; font-family: %s" % (fontsize, font.family_name)
-                
+
                 svg.append('<tspan style="%s"' % style)
                 xadvance = metrics.advance
                 svg.append(' textLength="%s"' % xadvance)
@@ -468,7 +505,7 @@ class FigureCanvasSVG(FigureCanvasBase):
         else:
             raise ValueError("filename must be a path or a file-like object")
         return self._print_svg(filename, svgwriter, fh_to_close)
-            
+
     def print_svgz(self, filename, *args, **kwargs):
         if is_string_like(filename):
             gzipwriter = gzip.GzipFile(filename, 'w')
@@ -479,7 +516,7 @@ class FigureCanvasSVG(FigureCanvasBase):
         else:
             raise ValueError("filename must be a path or a file-like object")
         return self._print_svg(filename, svgwriter, fh_to_close)
-    
+
     def _print_svg(self, filename, svgwriter, fh_to_close=None):
         self.figure.dpi.set(72)
         width, height = self.figure.get_size_inches()
@@ -490,10 +527,10 @@ class FigureCanvasSVG(FigureCanvasBase):
         renderer.finish()
         if fh_to_close is not None:
             svgwriter.close()
-        
+
     def get_default_filetype(self):
         return 'svg'
-        
+
 class FigureManagerSVG(FigureManagerBase):
     pass
 

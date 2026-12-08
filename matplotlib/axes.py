@@ -648,7 +648,9 @@ class Axes(Artist):
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
-            renderer.draw_image(l, b, im, origin)
+            ox = l
+            oy = self.figure.bbox.height()-(b+h)
+            renderer.draw_image(ox, oy, im, origin)
             
 
         if self.axison:

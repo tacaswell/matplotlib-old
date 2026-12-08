@@ -597,9 +597,13 @@ class LogLocator(Locator):
             ticklocs.append(decadeStart)
             ticklocs.extend( arange(2,10)*decadeStart )
             ticklocs.append(10*decadeStart)
+
+            
         ticklocs = array(ticklocs)
         ind = nonzero(logical_and(ticklocs>=10.0**vmin ,
                                   ticklocs<=10.0**vmax))
+
+        
         ticklocs = take(ticklocs,ind)
         return ticklocs
 

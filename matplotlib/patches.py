@@ -118,7 +118,7 @@ class Rectangle(Patch):
                      
         Patch.__init__(self, **kwargs)
 
-        self.xy  = array(xy, typecode=Float)
+        self.xy  = array(xy, Float)
         self.width, self.height = width, height
 
     def get_verts(self):
@@ -163,7 +163,7 @@ class Rectangle(Patch):
         self.height = h
 
     def set_bounds(self, l, b, w, h):
-        self.xy = array([l,b], typecode=Float)
+        self.xy = array([float(l),float(b)])
         self.width = w
         self.height = h
 

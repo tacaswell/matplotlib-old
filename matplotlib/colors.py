@@ -26,9 +26,8 @@ the color using an html hex string, as in
 or you can pass an R,G,B tuple, where each of R,G,B are in the range
 [0,1].
 """
-from __future__ import division
 from numerix import MLab, array, arange, take, put, Float, Int, where, \
-     zeros, asarray, sort, searchsorted, sometrue, ravel
+     zeros, asarray, sort, searchsorted, sometrue, ravel, divide
 from types import IntType, FloatType
 from cbook import True, False, enumerate, is_string_like, iterable
 
@@ -135,6 +134,7 @@ def makeMappingArray(N, data):
     shape = adata.shape
     if len(shape) != 2 and shape[1] != 3:
         raise ValueError("data must be nx3 format")
+
     x  = adata[:,0]
     y0 = adata[:,1]
     y1 = adata[:,2]
@@ -146,10 +146,12 @@ def makeMappingArray(N, data):
            "data mapping points must have x in increasing order")
     # begin generation of lookup table
     x = x * (N-1)
-    lut = zeros((N,), typecode=Float)
+    lut = zeros((N,), Float)
     xind = arange(float(N))
-    ind = searchsorted(x, xind)[1:-1]    
-    lut[1:-1] = ((xind[1:-1] - take(x,ind-1))/(take(x,ind)-take(x,ind-1))
+    ind = searchsorted(x, xind)[1:-1]
+    
+    lut[1:-1] = ( divide(xind[1:-1] - take(x,ind-1),
+                         take(x,ind)-take(x,ind-1) )
                 *(take(y0,ind)-take(y1,ind-1)) + take(y1,ind-1))
     lut[0] = y1[0]
     lut[-1] = y0[-1]
@@ -213,7 +215,7 @@ class LinearSegmentedColormap(Colormap):
         xa = where(xa>1.,1.,xa)
         xa = where(xa<0.,0.,xa)
         xa = (xa *(self.N-1)).astype(Int)
-        rgba = zeros(xa.shape+(4,), typecode=Float)
+        rgba = zeros(xa.shape+(4,), Float)
         rgba[...,0] = take(self._red_lut, xa)
         rgba[...,1] = take(self._green_lut, xa)
         rgba[...,2] = take(self._blue_lut, xa)
@@ -260,7 +262,7 @@ class normalize:
         else:
             val = where(val<vmin, vmin, val)
             val = where(val>vmax, vmax, val)
-            result = (val-vmin)/(vmax-vmin)
+            result = divide(val-vmin, vmax-vmin)
         if vtype == 'scalar':
             result = result[0]
         return result

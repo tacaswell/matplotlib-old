@@ -104,7 +104,7 @@ def detrend_linear(x):
     # I'm going to regress x on xx=range(len(x)) and return x -
     # (b*xx+a).  Now that I have polyfit working, I could convert the
     # code here, but if it ain't broke, don't fix it!
-    xx = arange(len(x), typecode=x.typecode())
+    xx = arange(len(x), x.typecode())
     X = transpose(array([xx]+[x]))
     C = cov(X)
     b = C[0,1]/C[0,0]
@@ -573,12 +573,17 @@ def hist(y, bins=10, normed=0):
     If normed is False, return the counts in the first element of the
     return tuple.  If normed is True, return the probability density
     n/(len(y)*dbin)
-    
+
+    If y has rank>1, it will be raveled
     Credits: the Numeric 22 documentation
 
+    
 
     """
-    if not iterable(bins):
+    y = asarray(y)
+    if len(y.shape)>1: y = ravel(y)
+
+    if not iterable(bins):       
         ymin, ymax = min(y), max(y)
         if ymin==ymax:
             ymin -= 0.5
@@ -613,10 +618,10 @@ def levypdf(x, gamma, alpha):
    dx = x[1]-x[0]
 
    Nyq = 1/(2*dx)
-   f = 1/(N*dx)*arange(-N/2, N/2, typecode=Float)
+   f = 1/(N*dx)*arange(-N/2, N/2, Float)
 
-   ind = concatenate([arange(N/2, N, typecode=Int),
-                      arange(N/2,typecode=Int)])
+   ind = concatenate([arange(N/2, N, Int),
+                      arange(N/2,Int)])
    df = f[1]-f[0]
    cfl = exp(-gamma*absolute(2*pi*f)**alpha)
 

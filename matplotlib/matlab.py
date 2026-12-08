@@ -612,6 +612,7 @@ def csd(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
 
 
 def draw():
+    'redraw the current figure'
     get_current_fig_manager().canvas.draw()
     
 def figtext(*args, **kwargs):    

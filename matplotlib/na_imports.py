@@ -1,14 +1,17 @@
 """Imports from numarray for numerix, the numarray/Numeric interchangeability
 module.  These array functions are used when numarray is chosen.
 """
+
+from numarray.linear_algebra.mlab import *
 from numarray import *
 import numarray.linear_algebra as LinearAlgebra
 import numarray.linear_algebra.mlab as MLab
 from numarray.linear_algebra import inverse, eigenvectors
-from numarray.linear_algebra.mlab import *
 from numarray.convolve import convolve
 from numarray.fft import fft
 import numarray.random_array as RandomArray
+
+from numarray.numeric import nonzero
 
 class _TypeNamespace:
     """Numeric compatible type aliases for use with extension functions."""
@@ -66,6 +69,9 @@ def Matrix(data, typecode=None, copy=1, savespace=0):
         a.shape = (1,) + a.shape
     a.__class__ = _Matrix
     return a
+
+
+
 
 def _main():
         m = Matrix( [[1,2,3],[11,12,13],[21,22,23]])

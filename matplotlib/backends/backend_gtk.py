@@ -2,12 +2,19 @@ from __future__ import division
 
 import os, sys, math
 
-try:  # todo: test this with default RHL8 install.
+try:
     import pygtk
+except:
+    print sys.exc_info()[1]
+    print >>sys.stderr, 'PyGTK version 1.99.16 or greater is required to run the GTK/GTKAgg Matplotlib backend'
+    raise SystemExit
+
+try:
     pygtk.require('2.0')
 except:
     print sys.exc_info()[1]
-    print >>sys.stderr, 'matplotlib requires pygtk-1.99.16 or greater -- trying anyway.  Please hold on'
+    print >>sys.stderr, 'PyGTK version 1.99.16 or greater is required to run the GTK/GTKAgg Matplotlib backend'
+    print >>sys.stderr, 'Trying anyway.  Please hold on'
 
 
 import gobject

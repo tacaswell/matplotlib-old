@@ -74,6 +74,14 @@ def segment_hits(cx, cy, x, y, radius):
     return np.concatenate((points,lines))
 
 class Line2D(Artist):
+    """
+    A line - the line can have both a solid linestyle connecting all
+    the vertices, and a marker at each vertex.  Additionally, the
+    drawing of the solid line is influenced by the drawstyle, eg one
+    can create "stepped" lines in various styles.
+
+
+    """
     lineStyles = _lineStyles =  { # hidden names deprecated
         '-'          : '_draw_solid',
         '--'         : '_draw_dashed',
@@ -178,6 +186,11 @@ class Line2D(Artist):
         The kwargs are :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        See :meth:`set_linestyle` for a decription of the line styles,
+        :meth:`set_marker` for a description of the markers, and
+        :meth:`set_drawstyle` for a description of the draw styles.
+
         """
         Artist.__init__(self)
 
@@ -300,7 +313,7 @@ class Line2D(Artist):
         'return the pick radius used for containment tests'
         return self.pickradius
 
-    def set_pickradius(self,d):
+    def setpickradius(self,d):
         """Sets the pick radius used for containment tests
 
         ACCEPTS: float distance in points
@@ -440,6 +453,7 @@ class Line2D(Artist):
             join = self._solidjoinstyle
         gc.set_joinstyle(join)
         gc.set_capstyle(cap)
+        gc.set_snap(self.get_snap())
 
         funcname = self._lineStyles.get(self._linestyle, '_draw_nothing')
         if funcname != '_draw_nothing':
@@ -589,10 +603,26 @@ class Line2D(Artist):
 
     def set_linestyle(self, linestyle):
         """
-        Set the linestyle of the line
+        Set the linestyle of the line (also accepts drawstyles)
+
+
+        ================    =================
+        linestyle           description
+        ================    =================
+        '-'                 solid
+        '--'                dashed
+        '-.'                dash_dot
+        ':'                 dotted
+        'None'              draw nothing
+        ' '                 draw nothing
+        ''                  draw nothing
+        ================    =================
 
         'steps' is equivalent to 'steps-pre' and is maintained for
         backward-compatibility.
+
+        .. seealso::
+            :meth:`set_drawstyle`
 
         ACCEPTS: [ '-' | '--' | '-.' | ':' | 'None' | ' ' | '' ] and
         any drawstyle in combination with a linestyle, e.g. 'steps--'.
@@ -621,6 +651,46 @@ class Line2D(Artist):
     def set_marker(self, marker):
         """
         Set the line marker
+
+        ========== ==========================
+        marker     description
+        ========== ==========================
+        '.'        point
+        ','        pixel
+        'o'        circle
+        'v'        triangle_down
+        '^'        triangle_up
+        '<'        triangle_left
+        '>'        triangle_right
+        '1'        tri_down
+        '2'        tri_up
+        '3'        tri_left
+        '4'        tri_right
+        's'        square
+        'p'        pentagon
+        '*'        star
+        'h'        hexagon1
+        'H'        hexagon2
+        '+'        plus
+        'x'        x
+        'D'        diamond
+        'd'        thin_diamond
+        '|'        vline
+        '_'        hline
+        TICKLEFT   tickleft
+        TICKRIGHT  tickright
+        TICKUP     tickup
+        TICKDOWN   tickdown
+        CARETLEFT  caretleft
+        CARETRIGHT caretright
+        CARETUP    caretup
+        CARETDOWN  caretdown
+        'None'     nothing
+        ' '        nothing
+        ''         nothing
+        ========== ==========================
+
+
 
         ACCEPTS: [ '+' | '*' | ',' | '.' | '1' | '2' | '3' | '4'
                  | '<' | '>' | 'D' | 'H' | '^' | '_' | 'd'
@@ -776,6 +846,7 @@ class Line2D(Artist):
     def _draw_point(self, renderer, gc, path, path_trans):
         w = renderer.points_to_pixels(self._markersize) * \
             self._point_size_reduction * 0.5
+        gc.set_snap(renderer.points_to_pixels(self._markersize) > 3.0)
         rgbFace = self._get_rgb_face()
         transform = Affine2D().scale(w)
         renderer.draw_markers(
@@ -785,6 +856,7 @@ class Line2D(Artist):
     _draw_pixel_transform = Affine2D().translate(-0.5, -0.5)
     def _draw_pixel(self, renderer, gc, path, path_trans):
         rgbFace = self._get_rgb_face()
+        gc.set_snap(False)
         renderer.draw_markers(gc, Path.unit_rectangle(),
                               self._draw_pixel_transform,
                               path, path_trans, rgbFace)
@@ -792,6 +864,7 @@ class Line2D(Artist):
 
     def _draw_circle(self, renderer, gc, path, path_trans):
         w = renderer.points_to_pixels(self._markersize) * 0.5
+        gc.set_snap(renderer.points_to_pixels(self._markersize) > 3.0)
         rgbFace = self._get_rgb_face()
         transform = Affine2D().scale(w, w)
         renderer.draw_markers(
@@ -801,6 +874,7 @@ class Line2D(Artist):
 
     _triangle_path = Path([[0.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [0.0, 1.0]])
     def _draw_triangle_up(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset, offset)
         rgbFace = self._get_rgb_face()
@@ -809,6 +883,7 @@ class Line2D(Artist):
 
 
     def _draw_triangle_down(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset, -offset)
         rgbFace = self._get_rgb_face()
@@ -817,6 +892,7 @@ class Line2D(Artist):
 
 
     def _draw_triangle_left(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset, offset).rotate_deg(90)
         rgbFace = self._get_rgb_face()
@@ -825,6 +901,7 @@ class Line2D(Artist):
 
 
     def _draw_triangle_right(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset, offset).rotate_deg(-90)
         rgbFace = self._get_rgb_face()
@@ -833,6 +910,7 @@ class Line2D(Artist):
 
 
     def _draw_square(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 2.0)
         side = renderer.points_to_pixels(self._markersize)
         transform = Affine2D().translate(-0.5, -0.5).scale(side)
         rgbFace = self._get_rgb_face()
@@ -841,6 +919,7 @@ class Line2D(Artist):
 
 
     def _draw_diamond(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         side = renderer.points_to_pixels(self._markersize)
         transform = Affine2D().translate(-0.5, -0.5).rotate_deg(45).scale(side)
         rgbFace = self._get_rgb_face()
@@ -849,6 +928,7 @@ class Line2D(Artist):
 
 
     def _draw_thin_diamond(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = renderer.points_to_pixels(self._markersize)
         transform = Affine2D().translate(-0.5, -0.5) \
             .rotate_deg(45).scale(offset * 0.6, offset)
@@ -858,6 +938,7 @@ class Line2D(Artist):
 
 
     def _draw_pentagon(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5 * renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         rgbFace = self._get_rgb_face()
@@ -865,6 +946,7 @@ class Line2D(Artist):
                               path, path_trans, rgbFace)
 
     def _draw_star(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5 * renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         rgbFace = self._get_rgb_face()
@@ -874,6 +956,7 @@ class Line2D(Artist):
 
 
     def _draw_hexagon1(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5 * renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         rgbFace = self._get_rgb_face()
@@ -882,6 +965,7 @@ class Line2D(Artist):
 
 
     def _draw_hexagon2(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5 * renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(30)
         rgbFace = self._get_rgb_face()
@@ -891,6 +975,7 @@ class Line2D(Artist):
 
     _line_marker_path = Path([[0.0, -1.0], [0.0, 1.0]])
     def _draw_vline(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         renderer.draw_markers(gc, self._line_marker_path, transform,
@@ -898,6 +983,7 @@ class Line2D(Artist):
 
 
     def _draw_hline(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(90)
         renderer.draw_markers(gc, self._line_marker_path, transform,
@@ -906,6 +992,7 @@ class Line2D(Artist):
 
     _tickhoriz_path = Path([[0.0, 0.0], [1.0, 0.0]])
     def _draw_tickleft(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = renderer.points_to_pixels(self._markersize)
         marker_transform = Affine2D().scale(-offset, 1.0)
         renderer.draw_markers(gc, self._tickhoriz_path, marker_transform,
@@ -913,6 +1000,7 @@ class Line2D(Artist):
 
 
     def _draw_tickright(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = renderer.points_to_pixels(self._markersize)
         marker_transform = Affine2D().scale(offset, 1.0)
         renderer.draw_markers(gc, self._tickhoriz_path, marker_transform,
@@ -921,6 +1009,7 @@ class Line2D(Artist):
 
     _tickvert_path = Path([[-0.0, 0.0], [-0.0, 1.0]])
     def _draw_tickup(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = renderer.points_to_pixels(self._markersize)
         marker_transform = Affine2D().scale(1.0, offset)
         renderer.draw_markers(gc, self._tickvert_path, marker_transform,
@@ -928,6 +1017,7 @@ class Line2D(Artist):
 
 
     def _draw_tickdown(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 1.0)
         offset = renderer.points_to_pixels(self._markersize)
         marker_transform = Affine2D().scale(1.0, -offset)
         renderer.draw_markers(gc, self._tickvert_path, marker_transform,
@@ -939,6 +1029,7 @@ class Line2D(Artist):
                       [Path.MOVETO, Path.LINETO,
                        Path.MOVETO, Path.LINETO])
     def _draw_plus(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         renderer.draw_markers(gc, self._plus_path, transform,
@@ -952,6 +1043,7 @@ class Line2D(Artist):
                       Path.MOVETO, Path.LINETO,
                       Path.MOVETO, Path.LINETO])
     def _draw_tri_down(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         renderer.draw_markers(gc, self._tri_path, transform,
@@ -959,6 +1051,7 @@ class Line2D(Artist):
 
 
     def _draw_tri_up(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(180)
         renderer.draw_markers(gc, self._tri_path, transform,
@@ -966,6 +1059,7 @@ class Line2D(Artist):
 
 
     def _draw_tri_left(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(90)
         renderer.draw_markers(gc, self._tri_path, transform,
@@ -973,6 +1067,7 @@ class Line2D(Artist):
 
 
     def _draw_tri_right(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 5.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(270)
         renderer.draw_markers(gc, self._tri_path, transform,
@@ -981,6 +1076,7 @@ class Line2D(Artist):
 
     _caret_path = Path([[-1.0, 1.5], [0.0, 0.0], [1.0, 1.5]])
     def _draw_caretdown(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         renderer.draw_markers(gc, self._caret_path, transform,
@@ -988,6 +1084,7 @@ class Line2D(Artist):
 
 
     def _draw_caretup(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(180)
         renderer.draw_markers(gc, self._caret_path, transform,
@@ -995,6 +1092,7 @@ class Line2D(Artist):
 
 
     def _draw_caretleft(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(270)
         renderer.draw_markers(gc, self._caret_path, transform,
@@ -1002,6 +1100,7 @@ class Line2D(Artist):
 
 
     def _draw_caretright(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset).rotate_deg(90)
         renderer.draw_markers(gc, self._caret_path, transform,
@@ -1013,6 +1112,7 @@ class Line2D(Artist):
                    [Path.MOVETO, Path.LINETO,
                     Path.MOVETO, Path.LINETO])
     def _draw_x(self, renderer, gc, path, path_trans):
+        gc.set_snap(renderer.points_to_pixels(self._markersize) >= 3.0)
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         transform = Affine2D().scale(offset)
         renderer.draw_markers(gc, self._x_path, transform,

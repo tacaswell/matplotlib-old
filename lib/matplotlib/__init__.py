@@ -89,9 +89,9 @@ host of others.
 """
 from __future__ import generators
 
-__version__  = '0.98.4'
-__revision__ = '$Revision: 6536 $'
-__date__     = '$Date: 2008-12-09 20:59:04 -0500 (Tue, 09 Dec 2008) $'
+__version__  = '0.98.5'
+__revision__ = '$Revision: 6573 $'
+__date__     = '$Date: 2008-12-11 22:04:53 -0500 (Thu, 11 Dec 2008) $'
 
 import os, re, shutil, subprocess, sys, warnings
 import distutils.sysconfig
@@ -262,7 +262,7 @@ def checkdep_dvipng():
         line = s.stdout.readlines()[1]
         v = line.split()[-1]
         return v
-    except (IndexError, ValueError):
+    except (IndexError, ValueError, OSError):
         return None
 
 def checkdep_ghostscript():
@@ -275,7 +275,7 @@ def checkdep_ghostscript():
                              stderr=subprocess.PIPE)
         v = s.stdout.read()[:-1]
         return v
-    except (IndexError, ValueError):
+    except (IndexError, ValueError, OSError):
         return None
 
 def checkdep_tex():
@@ -287,7 +287,7 @@ def checkdep_tex():
         match = re.search(pattern, line)
         v = match.group(0)
         return v
-    except (IndexError, ValueError, AttributeError):
+    except (IndexError, ValueError, AttributeError, OSError):
         return None
 
 def checkdep_pdftops():
@@ -298,7 +298,7 @@ def checkdep_pdftops():
             if 'version' in line:
                 v = line.split()[-1]
         return v
-    except (IndexError, ValueError, UnboundLocalError):
+    except (IndexError, ValueError, UnboundLocalError, OSError):
         return None
 
 def compare_versions(a, b):

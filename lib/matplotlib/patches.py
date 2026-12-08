@@ -9,7 +9,6 @@ import matplotlib.cbook as cbook
 import matplotlib.artist as artist
 import matplotlib.colors as colors
 import matplotlib.transforms as transforms
-import matplotlib.artist as artist
 from matplotlib.path import Path
 
 # these are not available for the object inspector until after the
@@ -279,6 +278,7 @@ class Patch(artist.Artist):
         self._set_gc_clip(gc)
         gc.set_capstyle('projecting')
         gc.set_url(self._url)
+        gc.set_snap(self._snap)
 
         if (not self.fill or self._facecolor is None or
             (cbook.is_string_like(self._facecolor) and self._facecolor.lower()=='none')):
@@ -1436,7 +1436,6 @@ def _pprint_styles(_styles, leadingspace=2):
         #adding quotes for now to work around tex bug treating '-' as itemize
         _table.append([cls.__name__, "'%s'"%name, argstr])
 
-
     return _pprint_table(_table)
 
 
@@ -1506,7 +1505,7 @@ class BoxStyle(_Style):
 
            BoxStyle("Round, pad=0.2")
 
-    The following boxstyle classes are defined.
+    Following boxstyle classes are defined.
 
     %(AvailableBoxstyles)s
 
@@ -1522,6 +1521,7 @@ class BoxStyle(_Style):
     the fancy box).  *mutation_aspect* determines the aspect-ratio of
     the mutation.
 
+    .. plot:: mpl_examples/pylab_examples/fancybox_demo2.py
     """
 
     _style_list = {}
@@ -2170,7 +2170,7 @@ class FancyBboxPatch(Patch):
 from matplotlib.bezier import split_bezier_intersecting_with_closedpath
 from matplotlib.bezier import get_intersection, inside_circle, get_parallels
 from matplotlib.bezier import make_wedged_bezier2
-from matplotlib.bezier import split_path_inout, inside_circle, get_cos_sin
+from matplotlib.bezier import split_path_inout, get_cos_sin
 
 
 class ConnectionStyle(_Style):
@@ -2207,7 +2207,7 @@ class ConnectionStyle(_Style):
     connected. *patchA* (or *patchB*) is given, the returned path is
     clipped so that it start (or end) from the boundary of the
     patch. The path is further shrunk by *shrinkA* (or *shrinkB*)
-    which is given in points.  
+    which is given in points.
 
     """
 
@@ -2549,6 +2549,7 @@ class ArrowStyle(_Style):
     A arrowstyle object can be either created as::
 
            ArrowStyle.Fancy(head_length=.4, head_width=.4, tail_width=.4)
+
     or::
 
            ArrowStyle("Fancy", head_length=.4, head_width=.4, tail_width=.4)
@@ -2574,6 +2575,8 @@ class ArrowStyle(_Style):
     stroked. This is meant to be used to correct the location of the
     head so that it does not overshoot the destination point, but not all
     classes support it.
+
+    .. plot:: mpl_examples/pylab_examples/fancyarrow_demo.py
     """
 
 
@@ -2648,7 +2651,7 @@ class ArrowStyle(_Style):
                 # call transmute method with squeezed height.
                 path_mutated, closed = self.transmute(path_shrinked, linewidth,
                                                       mutation_size)
-                vertices, codes = path_mutate.vertices, path_mutate.codes
+                vertices, codes = path_mutated.vertices, path_mutated.codes
                 # Restore the height
                 vertices[:,1] = vertices[:,1] * aspect_ratio
                 return Path(vertices, codes), closed
@@ -2911,8 +2914,6 @@ class ArrowStyle(_Style):
                 scaleB = mutation_size
             else:
                 scaleB = self.scaleB
-
-            from matplotlib.bezier import get_cos_sin
 
             vertices_list, codes_list = [], []
 
@@ -3294,12 +3295,6 @@ class FancyArrowPatch(Patch):
     __init__.__doc__ = cbook.dedent(__init__.__doc__) % kwdoc
     del kwdoc
 
-    def list_available_arrowstyles(cls):
-        return _list_available_arrowstyles(cls._fancy_arrow_transmuters)
-
-    def list_available_connectionstyles(cls):
-        return _list_available_connectionstyles(cls._connectors)
-
     def set_positions(self, posA, posB):
         """ set the begin end end positions of the connecting
         path. Use current vlaue if None.
@@ -3369,7 +3364,7 @@ class FancyArrowPatch(Patch):
 
         Old attrs simply are forgotten.
 
-        Without argument (or with arrowstyle=None), return 
+        Without argument (or with arrowstyle=None), return
         available box styles as a list of strings.
         """
 

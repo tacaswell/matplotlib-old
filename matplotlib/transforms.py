@@ -244,7 +244,8 @@ class Bound1D:
         self._min = RWRef(minval)
         self._max = RWRef(maxval)
         self._isPos = isPos
-        if self.defined(): assert(self._max.get()>=self._min.get())
+        self._defined = False
+        #if self.defined(): assert(self._max.get()>=self._min.get())
         
     def bounds(self):
         'Return the min, max of the bounds'
@@ -252,7 +253,11 @@ class Bound1D:
 
     def defined(self):
         'return true if both endpoints defined'
-        return self._min.get() is not None and self._max.get() is not None
+        if self._defined: return True
+
+        self._defined = (self._min.get() is not None and
+                         self._max.get() is not None)
+        return self._defined
 
     def get_refmin(self):
         return self._min
@@ -327,11 +332,15 @@ class Bound1D:
     def set_min(self, vmin):
         if self._isPos and vmin<=0: return
         self._min.set(vmin)
+        if vmin is None:
+            self._defined = False
 
     def set_max(self, vmax):
         'set the max to vmax'
         if self._isPos and vmax<=0: return
         self._max.set(vmax)
+        if vmax is None:
+            self._defined = False
 
 
     def scale(self, s):
@@ -446,8 +455,10 @@ class Bound2D:
     def get_bounds(self):
         left = self.x.min()
         bottom = self.y.min()
-        width = self.x.interval()
-        height = self.y.interval()
+        right = self.x.max()
+        top = self.y.max()
+        width = right-left
+        height = top-bottom
         return left, bottom, width, height
 
     def overlap(self, bound):
@@ -561,23 +572,57 @@ class Transform:
         scale = (maxin-minin)/self._boundout.interval()
         return  self.ifunc(scale*x)
         
-        
-    def positions(self, x):
-        'Transform the positions in x.'
-        if not self._boundin.defined() or not self._boundout.defined():
-            raise RuntimeError('You must first define the boundaries of the transform')
-        x = iterable_to_array(x)
+
+    def position_scale(self, pos, scale, isScalarOrArray=False):
+        """
+        Transform scalar position and scale
+
+        Doing both together reduces duplication of function calls, eg,
+        for a x position and width if both use same transform
+
+        set isScalarOrArray to True if you know x is a scalar or array
+        for performace
+
+        """
+
+        if not isScalarOrArray:
+            pos = iterable_to_array(pos)
+            scale = iterable_to_array(scale)
+        minin, maxin = self._boundin.bounds()
+        minout, maxout = self._boundout.bounds()
+        if self.func != identity:
+            minin = self.func(minin)
+            maxin = self.func(maxin)
+            pos = self.func(pos)
+            scale = self.func(scale)
+        m = (maxout-minout)/(maxin-minin)
+        pos =  m*(pos-minin) + minout
+        scale = m*scale
+        return pos, scale
+
+    def positions(self, x, isScalarOrArray=False):
+        """
+        Transform the positions in x.
+
+        set isScalarOrArray to True if you know x is a scalar or array
+        for performace
+        """
+        if not isScalarOrArray: x = iterable_to_array(x)
         minin, maxin = self._boundin.bounds()
         if self.func != identity:
             minin, maxin = self.func(minin), self.func(maxin)
         scale = self._boundout.interval()/(maxin-minin)
         return  scale*(self.func(x)-minin) + self._boundout.min()
     
-    def scale(self, s):
-        'Transform the scale in s'
-        if not self._boundin.defined() or not self._boundout.defined():
-            raise RuntimeError('You must first define the boundaries of the transform')
-        s = iterable_to_array(s)
+    def scale(self, s, isScalarOrArray=False):
+        """
+        Transform the scale in s
+
+        set isScalarOrArray to True if you know x is a scalar or array
+        for performace
+
+        """
+        if not isScalarOrArray: s = iterable_to_array(s)
         minin, maxin = self._boundin.bounds()
         if self.func != identity:
             minin, maxin = self.func(minin), self.func(maxin)

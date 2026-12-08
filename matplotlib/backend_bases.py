@@ -34,14 +34,12 @@ def arg_to_rgb(arg):
     used
     """
 
-    def looks_like_rgb():
-        try: float(arg[2])
-        except: return 0
-        else: return 1
 
+    # see if it looks like rgb.  If so, just return arg
+    try: float(arg[2])
+    except: pass
+    else: return arg
 
-    if looks_like_rgb():
-        return arg
 
     try: float(arg)
     except: 
@@ -212,13 +210,20 @@ class GraphicsContextBase:
         """
         self._dashes = dash_offset, dash_list
     
-    def set_foreground(self, fg):
+    def set_foreground(self, fg, isRGB=None):
         """
         Set the foreground color.  fg can be a matlab format string, a
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
+
+        The GraphicsContext converts colors to rgb internally.  If you
+        know the color is rgb already, you can set isRGB to True to
+        avoid the performace hit of the conversion
         """
-        self._rgb = arg_to_rgb(fg)
+        if isRGB:
+            self._rgb = fg
+        else:
+            self._rgb = arg_to_rgb(fg)
 
     def set_graylevel(self, frac):
         """
@@ -521,6 +526,21 @@ class AxisTextBase(Artist):
         "Bye bye"
         self.erase()
 
+    def copy_properties(self, text):
+        text._x = self._x
+        text._y = self._y
+        text._text = self._text
+        text._color = self._color,
+        text._verticalalignment = self._verticalalignment
+        text._horizontalalignment = self._horizontalalignment
+        text._fontname = self._fontname
+        text._fontsize = self._fontsize
+        text._fontweight = self._fontweight
+        text._fontangle = self._fontangle
+        text._rotation = self._rotation
+        text.transx = self.transx 
+        text.transy = self.transy
+        
 class FigureBase:
     def __init__(self, figsize, dpi, facecolor=0.75, edgecolor='k'):
         """

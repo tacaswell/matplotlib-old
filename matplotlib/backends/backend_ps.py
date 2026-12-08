@@ -381,7 +381,6 @@ class FontManager:
         #print keys
 
     def _get_afm_filenames(self):
-        print 'get afm'
         paths = [get_data_path()]
         if os.environ.has_key('AFMPATH'):
             afmpath = os.environ['AFMPATH']

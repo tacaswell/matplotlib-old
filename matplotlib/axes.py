@@ -103,7 +103,7 @@ import math, re, sys
 
 import MLab
 from Numeric import arange, array, asarray, ones, zeros, \
-     nonzero, take, Float, transpose, log10
+     nonzero, take, Float, transpose, log10, reshape, PyObject
 
 from cbook import iterable, is_string_like, flatten, enumerate, True, False
 from transforms import Bound1D, Bound2D, Transform, bound2d_all,\
@@ -1027,7 +1027,7 @@ class Legend(Artist):
         textleft = left+ self.HANDLELEN+self.HANDLETEXTSEP
         self._texts = self._get_texts(labels, textleft, upper)
         self._handles = self._get_handles(handles, self._texts)
-
+        
         left, top = self._texts[-1].get_position()
         HEIGHT = self._approx_text_height()
         bottom = top-HEIGHT
@@ -1272,7 +1272,7 @@ class Axes(Artist):
 
     def add_patch(self, patch):
         "Add a line to the list of plot lines"
-        
+        pass
 
 
     def bar(self, x, y, width=0.8, color='b',
@@ -1285,9 +1285,24 @@ class Axes(Artist):
 
         xerr and yerr, if not None, will be used to generate errorbars
         on the bar chart
+
+        color can be a matplotlib color string or tuple, or it can be
+        a len(x) list of matplotlib color strings or tuples
         """
+        x = asarray(x)
+        y = asarray(y)
         patches = []
-        for thisX,thisY in zip(x,y):
+        #if color looks like a color string or RGB tuple, then repeat
+        #it by len(x)
+        if (is_string_like(color) or
+            (iterable(color) and len(color)==3 and len(x)!=3) ) :
+            colors = [color]*len(x)
+        elif iterable(color) and len(color)==len(x):
+            colors = color
+        else:
+            raise ValueError('color must be a color string or an RGB tuple or a len(x) list of colors')
+            
+        for thisX,thisY, color in zip(x,y, colors):
             r = Rectangle(
                 self.dpi, self.bbox,
                 xy=(thisX,0), width=width, height=thisY,
@@ -1299,8 +1314,11 @@ class Axes(Artist):
             self._patches.append(r)
             patches.append(r)
 
-        self.xaxis.datalim.update(x)
+        self.xaxis.datalim.update(x-width)
+        self.xaxis.datalim.update(x+width)
         self.yaxis.datalim.update(y)
+        self.yaxis.datalim.update([0])
+
 
         if xerr is not None or yerr is not None:
             l1, l2 = self.errorbar(x+width/2, y, yerr=yerr, xerr=xerr,
@@ -1321,8 +1339,26 @@ class Axes(Artist):
         # TODO: figure out what you want clear to do in relation to axes
         self._lines = []
         self._patches = []
+
+        xlabel = self.xaxis.get_label()
+        xlabel.set_text('')
+
+        ylabel = self.yaxis.get_label()
+        ylabel.set_text('')
+
+        self._title.set_text('')
+        
         self.wash_brushes()
 
+        for tick in self.xaxis.get_ticks():
+            tick.label.set_text('')
+            tick.label.wash_brushes()
+            
+        for tick in self.yaxis.get_ticks():
+            tick.label.set_text('')
+            tick.label.wash_brushes()
+
+        
     def cohere(self, x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
                window=mlab.window_hanning, noverlap=0):
         """
@@ -1397,6 +1433,25 @@ class Axes(Artist):
 
         return pxy, freqs
 
+    def convert_text(self, func):
+        """
+        Convert all text instances using func.  Used for converting
+        between backends
+        """
+        self._text = [func(t) for t in self._text]
+        self._title = func(self._title)
+        self.xaxis._label = func(self.xaxis._label)
+        self.yaxis._label = func(self.yaxis._label)
+
+        if hasattr(self, '_legend'):
+            self._legend._texts = [func(t) for t in self._legend._texts]
+            
+        for tick in self.xaxis.get_ticks():
+            tick.label = func(tick.label)
+
+        for tick in self.yaxis.get_ticks():
+            tick.label = func(tick.label)
+
 
         
     def _draw(self, drawable, *args, **kwargs):
@@ -1411,8 +1466,7 @@ class Axes(Artist):
             self.xaxis.draw(drawable)
             self.yaxis.draw(drawable)
 
-            
-                      
+
         for p in self._patches:
             p.draw(drawable)
 
@@ -1535,6 +1589,8 @@ class Axes(Artist):
     def get_axis_bgcolor(self):
         'Return the axis background color'
         return self._axisbg
+
+
 
     def get_child_artists(self):
         artists = [self._title, self._axesPatch, self.xaxis, self.yaxis]
@@ -1818,6 +1874,11 @@ class Axes(Artist):
         cmax = MLab.max(MLab.max(C))
 
         patches = []
+        #cvec = reshape(C, (Nx*Ny, ))
+        #colors = array(cmap.get_colors(cvec, cmin, cmax), typecode=PyObject)
+        #print colors.shape, Nx, Ny, Nx*Ny
+        #C = reshape(colors, (Nx, Ny, 3))
+        
         for i in range(Nx-1):
             for j in range(Ny-1):
                 c = C[i,j]
@@ -2004,7 +2065,7 @@ class Axes(Artist):
         more info    
         """
         self.set_yscale('log')
-        l = selfplot(*args, **kwargs)
+        l = self.plot(*args, **kwargs)
         return l
 
 
@@ -2110,6 +2171,7 @@ class Axes(Artist):
     def set_yticks(self, ticks):
         "Set the y ticks with list of ticks"
         self.yaxis.set_ticks(ticks)
+
 
     
     def text(self, x, y, text, fontdict=None, **kwargs):

@@ -21,6 +21,12 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.20  2003/12/30 20:29:07  jdh2358
+# changed interactive interface
+#
+# Revision 1.19  2003/12/30 17:26:14  jodonoghue
+# Fixed bugs 866967 (ShowOn.set(1) not working in interactive mode) and 866969 (Dynamic update not possible with backend_wx)
+#
 # Revision 1.18  2003/12/15 15:43:52  jdh2358
 # fixed install path problem
 #
@@ -78,7 +84,6 @@ KNOWN BUGS -
    that you use a TrueType font.
  - Pcolor demo puts chart slightly outside bounding box (approx 1-2 pixels
    to the bottom left)
- - embedding_in_wx example does not perform clipping of y axis data
  - Outputting to bitmap more than 300dpi results in some text being incorrectly
    scaled. Seems to be a wxPython bug on Windows or font point sizes > 60, as
    font size is correctly calculated.
@@ -86,24 +91,15 @@ KNOWN BUGS -
  - TIFF output not supported on wxGTK. This is a wxGTK issue
  - Text is not anti-aliased on wxGTK. This is probably a platform
    configuration issue.
+ - If a second call is made to show(), no figure is generated (#866965)
  
 Not implemented:
  - Printing
 
 Fixed this release:
- - Implemented double-buffered drawing
- - GraphicsContextWx now inherits from wxMemoryDC (consequence of double
-   buffered drawing)
- - Implemented save to JPEG, Windows BMP, PNG, TIF, PCX, XPM formats
- - Incorrect initial figure window placement on some Unix platforms
- - Mouse wheel (subject to known bug) works in Windows
- - Toolbar button presses cause multiple events on Windows platform
- - Width of figure frame now correct in Windows
- - Figures now respond correctly to resize events
- - Sets self._reset = False in AxisTextWx.__set_font() as per info
-   from JDH in axes.py
- - figtext.py now works correctly - text attributes retained correctly
-
+ - Bug #866967: Interactive operation issues fixed [JDH]
+ - Bug #866969: Dynamic update does not function with backend_wx [JOD]
+ 
 Examples which work on this release:
  ---------------------------------------------------------------
                          | Windows 2000    |  Linux            |
@@ -115,8 +111,9 @@ Examples which work on this release:
  - barchart_demo.py      |     OK          |     OK            |
  - color_demo.py         |     OK          |     OK            |
  - csd_demo.py           |     OK          |     OK            |
- - dynamic_demo.py       |     N/A (2)     |     N/A (2)       |
- - embedding_in_gtk.py   |     N/A (2)     |     N/A (2)       |
+ - dynamic_demo.py       |     N/A         |     N/A           |
+ - dynamic_demo_wx.py    |     TBE         |     OK            |
+ - embedding_in_gtk.py   |     N/A         |     N/A           |
  - embedding_in_wx.py    |     OK          |     OK            |
  - errorbar_demo.py      |     OK          |     OK            |
  - figtext.py            |     OK          |     OK            |
@@ -149,18 +146,36 @@ Examples which work on this release:
        but wxPython equivalent should be written.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.18 2003/12/15 15:43:52 jdh2358 Exp $'
-# Debug level
-_DEBUG = 4
+cvs_id = '$Id: backend_wx.py,v 1.20 2003/12/30 20:29:07 jdh2358 Exp $'
+
+import sys, os, os.path, math
+
+# Debugging settings here...
+# Debug level set here. If the debug level is less than 5, information
+# messages (progressively more info for lower value) are printed. In addition,
+# traceback is performed, and pdb activated, for all uncaught exceptions in
+# this case
+_DEBUG = 5
 _DEBUG_lvls = {1 : 'Low ', 2 : 'Med ', 3 : 'High', 4 : 'Error' }
 
 def DEBUG_MSG(string, lvl=3, o=None):
     if lvl >= _DEBUG:
         cls = o.__class__
         print >>sys.stderr, "%s - %s in %s" % (_DEBUG_lvls[lvl], string, cls)
- 
 
-import sys, os, os.path, math
+def debug_on_error(type, value, tb):
+    """Code due to Thomas Heller - published in Python Cookbook (O'Reilley)"""
+    if hasattr(sys, 'ps1') or not sys.stderr.isatty():
+        # Call standard exception hook
+        sys.__excepthook__(type, value, tb)
+    else:
+        import traceback, pdb
+        traceback.print_exception(type, value, tb)
+        print
+        pdb.pm()
+
+if _DEBUG < 5:
+    sys.excepthook = debug_on_error
 
 try:
     from wxPython.wx import *
@@ -170,6 +185,7 @@ except:
 
 
 
+import matplotlib
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureBase, AxisTextBase, FigureManagerBase, _process_text_args, \
 	 error_msg, arg_to_rgb
@@ -179,6 +195,7 @@ from matplotlib.transforms import Transform, Bound1D, Bound2D
 from matplotlib import get_data_path
 
 wxapp = wxPySimpleApp()
+wxapp.SetExitOnFrameDelete(False)
 wxInitAllImageHandlers()
 
 # the true dots per inch on the screen; should be display dependent
@@ -583,7 +600,19 @@ class FigureWx(FigureBase, wxPanel):
         # render the figure text
         for t in self._text:
             t.draw(drawable)
-    
+            
+    def gui_repaint(self):
+        """
+        Performs update of the displayed image on the GUI canvas
+        
+        MUST NOT be called during a Paint event
+        """
+        drawDC=wxClientDC(self)
+        drawDC.BeginDrawing()
+        drawDC.Clear()
+        drawDC.DrawBitmap(self.bitmap, 0, 0)
+        drawDC.EndDrawing()        
+        
     def print_figure(self, filename, dpi=150):
         """
         Render the figure to hardcopy using self.drawable as the
@@ -755,11 +784,7 @@ class FigureWx(FigureBase, wxPanel):
         self._update_renderer()
         if self._isRealized:
             self.draw()
-            drawDC=wxClientDC(self)
-            drawDC.BeginDrawing()
-            drawDC.Clear()
-            drawDC.DrawBitmap(self.bitmap, 0, 0)
-            drawDC.EndDrawing()        
+            self.gui_repaint()  
         evt.Skip()
         
     def _onRightButtonDown(self, evt):
@@ -949,43 +974,18 @@ class AxisTextWx(AxisTextBase):
 #
 ########################################################################
 
-class ShowOn:
-    """
-    Manage whether frames are shown or not.
-    
-    This is a helper class to show() and draw_if_interactive()
-    """
-    show = 0
 
-    def set(self, on):
-        DEBUG_MSG("set()", 1, self)
-        # show all the fig wins
-        
-        if not ShowOn.show:
-            for figwin in Gcf.get_all_fig_managers():
-                figwin.figure.realize()
-                figwin.frame.Show()
-            
-        ShowOn.show = on
-    
-    def get(self):
-        DEBUG_MSG("get()", 1, self)
-        return ShowOn.show
-
-    def realize_windows(self):
-        DEBUG_MSG("realize()", 1, self)
-        self.set(1)
-        wxapp.MainLoop()
 
 def draw_if_interactive():
     """
     This should be overriden in a windowing environment if drawing
     should be done in interactive python mode
     """
-    if ShowOn().get():
-        current_fig = Gcf().get_current_figwin().figure
-        current_fig.draw()
-        current_fig.queue_draw()
+    if matplotlib.is_interactive():
+        figManager = Gcf.get_active()
+        if figManager is not None:
+            figManager.figure.draw()
+            figManager.figure.gui_repaint()
 
 def show():
     """
@@ -999,16 +999,24 @@ def show():
     into the backend at this point. If there is a need I will look
     into this in a later release.
     """
-    ShowOn().realize_windows()
+    DEBUG_MSG("show()", 3, None)
+    for figwin in Gcf.get_all_fig_managers():
+        figwin.frame.Show()
+        figwin.figure.realize()
+        figwin.figure.draw()
+    if not matplotlib.is_interactive(): wxapp.MainLoop()
+
 
 def new_figure_manager(num, figsize, dpi):
     """
     Create a new figure manager instance
     """
+    DEBUG_MSG("new_figure_manager()", 3, None)
     frame = FigureFrameWx(figsize, dpi, num)
     figmgr = frame.get_figure_manager()
-    if ShowOn().get():
-        fig.draw(RendererWx(fig))
+    if matplotlib.is_interactive():
+        figmgr.figure.realize()
+        figmgr.frame.Show()
     return figmgr
 
 class FigureFrameWx(wxFrame):
@@ -1022,6 +1030,7 @@ class FigureFrameWx(wxFrame):
         wxFrame.__init__(self, parent=None, id=-1, pos=pos,
                           title="Figure %d" % num)
         DEBUG_MSG("__init__()", 1, self)
+        self.num = num
         self.fig = FigureWx(self, -1, figsize, dpi)
         self.SetStatusBar(StatusBarWx(self))
         self.sizer = wxBoxSizer(wxVERTICAL)
@@ -1050,7 +1059,8 @@ class FigureFrameWx(wxFrame):
         return self.figmgr
         
     def _onClose(self, evt):
-        self.Destroy()
+		Gcf.destroy(self.num)
+        #self.Destroy()
         
     def GetToolBar(self):
         """Override wxFrame::GetToolBar as we don't have managed toolbar"""
@@ -1088,6 +1098,9 @@ class FigureManagerWx(FigureManagerBase):
         if a not in self.axes.values():
             error_msg_wx('Axes is not in current figure')
         FigureManagerBase.set_current_axes(self, a)
+        
+    def destroy(self, *args):
+        self.frame.Destroy()
 
 # Identifiers for toolbar controls - images_wx contains bitmaps for the images
 # used in the controls. wxWindows does not provide any stock images, so I've
@@ -1436,6 +1449,8 @@ class NavigationToolbarWx(wxToolBar):
         
     def _onClose(self, evt):
         self.GetParent().Destroy()
+
+        
 
 class StatusBarWx(wxStatusBar):
     """

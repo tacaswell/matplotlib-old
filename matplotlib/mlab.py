@@ -60,7 +60,7 @@ from Numeric import *
 from LinearAlgebra import inverse, eigenvectors
 from FFT import fft
 from Matrix import Matrix
-from cbook import iterable
+from cbook import iterable, True, False
 
 
 def mean(x, dim=None):
@@ -133,7 +133,7 @@ def psd(x, NFFT=256, Fs=2, detrend=detrend_none,
     
 
     Returns the tuple Pxx, freqs
-    
+
     Refs:
       Bendat & Piersol -- Random Data: Analysis and Measurement
         Procedures, John Wiley & Sons (1986)
@@ -164,15 +164,16 @@ def psd(x, NFFT=256, Fs=2, detrend=detrend_none,
         thisX = x[ind[i]:ind[i]+NFFT]
         thisX = windowVals*detrend(thisX)
         fx = absolute(fft(thisX))**2
-        Pxx[:,i] = fx[:numFreqs]
+        Pxx[:,i] = divide(fx[:numFreqs], norm(windowVals)**2)
 
     # Scale the spectrum by the norm of the window to compensate for
     # windowing loss; see Bendat & Piersol Sec 11.5.2
-    if n>1: Pxx = mean(Pxx,1)
-    Pxx = divide(Pxx, norm(windowVals)**2)
+    if n>1:
+       Pxx = mean(Pxx,1)
 
     freqs = Fs/NFFT*arange(numFreqs)
     Pxx.shape = len(freqs),
+
     return Pxx, freqs
 
 def csd(x, y, NFFT=256, Fs=2, detrend=detrend_none,
@@ -190,6 +191,8 @@ def csd(x, y, NFFT=256, Fs=2, detrend=detrend_none,
     NFFT must be a power of 2
 
     Returns the tuple Pxy, freqs
+
+    
 
     Refs:
       Bendat & Piersol -- Random Data: Analysis and Measurement
@@ -259,9 +262,9 @@ def cohere(x, y, NFFT=256, Fs=2, detrend=detrend_none,
     
     if len(x)<2*NFFT:
        print >>sys.stderr, 'Coherence is calculated by averaging over NFFT length segments.  Your signal is too short for your choice of NFFT'
-    Pxx,f = psd(x, NFFT, Fs, detrend, window, noverlap)
-    Pyy,f = psd(y, NFFT, Fs, detrend, window, noverlap)
-    Pxy,f = csd(x, y, NFFT, Fs, detrend, window, noverlap)
+    Pxx, f = psd(x, NFFT, Fs, detrend, window, noverlap)
+    Pyy, f = psd(y, NFFT, Fs, detrend, window, noverlap)
+    Pxy, f = csd(x, y, NFFT, Fs, detrend, window, noverlap)
 
     Cxy = divide(absolute(Pxy)**2, Pxx*Pyy)
     Cxy.shape = len(f),
@@ -392,8 +395,9 @@ def donothing_callback(*args):
 
 def cohere_pairs( X, ij, NFFT=256, Fs=2, detrend=detrend_none,
                   window=window_hanning, noverlap=0,
-                  preferSpeedOverMemory=1,
-                  progressCallback=donothing_callback):
+                  preferSpeedOverMemory=True,
+                  progressCallback=donothing_callback,
+                  returnPxx=False):
 
     """
     Cxy, Phase, freqs = cohere_pairs( X, ij, ...)
@@ -457,11 +461,6 @@ def cohere_pairs( X, ij, NFFT=256, Fs=2, detrend=detrend_none,
     results for a given pair.
 
     """
-
-    
-    if NFFT % 2:
-        raise ValueError, 'NFFT must be a power of 2'
-
     numRows, numCols = X.shape
 
     # zero pad if X is too short
@@ -508,7 +507,7 @@ def cohere_pairs( X, ij, NFFT=256, Fs=2, detrend=detrend_none,
         if preferSpeedOverMemory:
             FFTConjSlices[iCol] = conjugate(Slices)
         Pxx[iCol] = divide(mean(absolute(Slices)**2), normVal)
-    del slices, ind, windowVals    
+    del Slices, ind, windowVals    
 
     # compute the coherences and phases for all pairs using the
     # cached FFTs
@@ -531,7 +530,10 @@ def cohere_pairs( X, ij, NFFT=256, Fs=2, detrend=detrend_none,
         Phase[(i,j)] =  arctan2(Pxy.imag, Pxy.real)
 
     freqs = Fs/NFFT*arange(numFreqs)
-    return Cxy, Phase, freqs
+    if returnPxx:
+       return Cxy, Phase, freqs, Pxx
+    else:
+       return Cxy, Phase, freqs
 
 
 
@@ -953,8 +955,8 @@ def meshgrid(x,y):
          7   7   7
   """
   
-    x = asarray(x)
-    y = asarray(y)
+    x = array(x)
+    y = array(y)
     numRows, numCols = len(y), len(x)  # yes, reversed
     x.shape = 1, numCols
     X = repeat(x, numRows)
@@ -962,7 +964,8 @@ def meshgrid(x,y):
     y.shape = numRows,1
     Y = repeat(y, numCols, 1)
     return X, Y
- 
+
+
 
 def rk4(derivs, y0, t):
     """
@@ -1023,3 +1026,52 @@ def rk4(derivs, y0, t):
     return yout
 
 
+
+
+def specgram(x, NFFT=256, Fs=2, detrend=detrend_none,
+             window=window_hanning, noverlap=128):
+    """
+    Compute a spectrogram of data in x.  Data are split into NFFT
+    length segements and the PSD of each section is computed.  The
+    windowing function window is applied to each segment, and the
+    amount of overlap of each segment is specified with noverlap
+
+    See pdf for more info.
+
+    The returned times are the midpoints of the intervals over which
+    the ffts are calculated
+    """
+
+    assert(NFFT>noverlap)
+    if log(NFFT)/log(2) != int(log(NFFT)/log(2)):
+       raise ValueError, 'NFFT must be a power of 2'
+
+    # zero pad x up to NFFT if it is shorter than NFFT
+    if len(x)<NFFT:
+        n = len(x)
+        x = resize(x, (NFFT,))
+        x[n:] = 0
+    
+
+    # for real x, ignore the negative frequencies
+    if x.typecode()==Complex: numFreqs = NFFT
+    else: numFreqs = NFFT//2+1
+        
+    windowVals = window(ones((NFFT,),x.typecode()))
+    step = NFFT-noverlap
+    ind = arange(0,len(x)-NFFT+1,step)
+    n = len(ind)
+    Pxx = zeros((numFreqs,n), Float)
+    # do the ffts of the slices
+
+    for i in range(n):
+        thisX = x[ind[i]:ind[i]+NFFT]
+        thisX = windowVals*detrend(thisX)
+        fx = absolute(fft(thisX))**2
+        # Scale the spectrum by the norm of the window to compensate for
+        # windowing loss; see Bendat & Piersol Sec 11.5.2
+        Pxx[:,i] = divide(fx[:numFreqs], norm(windowVals)**2)
+    t = 1/Fs*(ind+NFFT/2)
+    freqs = Fs/NFFT*arange(numFreqs)
+
+    return Pxx, freqs, t

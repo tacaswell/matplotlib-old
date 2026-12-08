@@ -94,5 +94,4 @@ class Artist:
         for artist in self.get_child_artists():
             artist.wash_brushes()
 
-            
 

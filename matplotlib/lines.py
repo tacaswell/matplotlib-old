@@ -95,6 +95,9 @@ class Line2D(Artist):
         x, y = self._get_numeric_clipped_data_in_range()
         x = self.transx.positions(x)
         y = self.transy.positions(y)
+        if self.verticalOffset is not None:
+            y += self.transOffset.positions(self.verticalOffset)
+
         left = min(x)
         bottom = min(y)
         width = max(x) - left
@@ -124,8 +127,13 @@ class Line2D(Artist):
         'b is a boolean that sets whether data clipping is on'
         self._useDataClipping = b
         
-    def set_vertical_offset(self, voff):
+    def set_vertical_offset(self, voff, transOffset=None):
         self.verticalOffset = voff
+        if transOffset is not None:
+            self.transOffset = transOffset
+        else:
+            self.transOffset = self.transy
+            
         
     def _is_sorted(self, x):
         "return true if x is sorted"
@@ -139,19 +147,20 @@ class Line2D(Artist):
         except AttributeError: x, y = self._x, self._y
         else: x, y = self._xc, self._yc
 
-        if self.verticalOffset is not None:
-            #print self.verticalOffset, y.typecode()
-            y = y + self.verticalOffset
             
         return x, y
 
     def _draw(self, drawable, *args, **kwargs):
         
         x, y = self._get_numeric_clipped_data_in_range()
+
         if len(x)==0: return 
 
         xt = self.transx.positions(x)
         yt = self.transy.positions(y)
+        if self.verticalOffset is not None:
+            yt += self.transOffset.positions(self.verticalOffset)
+
 
         gc = drawable.new_gc()
         gc.set_foreground(self._color)

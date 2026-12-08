@@ -150,3 +150,28 @@ def get_data_path():
         if os.path.isdir(path): return path
     raise RuntimeError('Could not find the matplotlib data files')
     
+
+
+major, minor1, minor2, s, tmp = sys.version_info
+if major<2 or (major==2 and minor1<3):
+    True = 1
+    False = 0
+else:
+    True = True
+    False = False
+
+_interactive = False
+
+def interactive(b):
+    """
+    Set interactive mode to boolean b.
+
+    If b is True, then draw after every plotting command, eg, after xlabel
+    """
+    global _interactive
+    _interactive = b
+
+def is_interactive():
+    'Return true if plot mode is interactive'
+    return _interactive
+    

@@ -201,7 +201,9 @@ def plotting():
     pass
 
 
-def _get_current_fig_manager():
+
+
+def get_current_fig_manager():
     figManager = _matlab_helpers.Gcf.get_active()
     if figManager is None:
         gcf()  # creates an active figure as a side effect
@@ -284,7 +286,7 @@ def axes(*args, **kwargs):
     arg = args[0]
 
     if isinstance(arg, Axes):
-        _get_current_fig_manager().set_current_axes(arg)
+        get_current_fig_manager().set_current_axes(arg)
         return arg
     else:
         if len(args)==2:
@@ -293,7 +295,7 @@ def axes(*args, **kwargs):
             rect = arg
             bg = kwargs.get('axisbg', 'w')
         #print 'rect', arg
-        ret =  _get_current_fig_manager().add_axes(rect, bg)
+        ret =  get_current_fig_manager().add_axes(rect, bg)
         return ret
 
 
@@ -481,7 +483,7 @@ def gca():
       a.set_xlim([0,10])          # does the same
     """
 
-    return _get_current_fig_manager().get_current_axis()
+    return get_current_fig_manager().get_current_axis()
         
 def gcf():
     "Return a handle to the current figure"
@@ -899,7 +901,7 @@ def subplot(*args, **kwargs):
     subplot(211, axisbg='y')
     """
     try:
-        _get_current_fig_manager().add_subplot(*args, **kwargs)
+        get_current_fig_manager().add_subplot(*args, **kwargs)
         a =  gca()
     except ValueError, msg:
         msg = raise_msg_to_str(msg)

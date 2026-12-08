@@ -15,6 +15,7 @@ import gtk
 from gtk import gdk
 import pango
 
+import matplotlib
 from Numeric import array, Int16
 
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate, True, False
@@ -22,7 +23,11 @@ from matplotlib.transforms import Transform, Bound1D, Bound2D
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      AxisTextBase, FigureBase, FigureManagerBase, _process_text_args
 from matplotlib._matlab_helpers import Gcf
-from matplotlib.artist import Artist
+from matplotlib.artist import Artist, DPI
+
+# enable ps save from gtk backend
+from backend_ps import FigurePS, GraphicsContextPS, RendererPS, AxisTextPS
+from copy import deepcopy
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
@@ -85,8 +90,6 @@ class RendererGTK(RendererBase):
 
 
     def draw_lines(self, gc, x, y):
-        # todo: change signature to draw_lines(self, gc, x, y)
-        # todo: this is darn ineffiencient!
         y = self.height - y.astype(Int16)
         x = x.astype(Int16)
         self.gdkDrawable.draw_lines(gc.gdkGC, zip(x,y))
@@ -130,14 +133,30 @@ class RendererGTK(RendererBase):
 
 
         needEdge=True
-        if faceColor is not None:            
-            rgb = gc.get_rgb()  #cache color
+
+        # this is a hack.  high res pcolor was mindnumbingly slow and
+        # I found some bottlenecks here in the profiler. I am trying
+        # to do some speedups by avoiding the proper function calls
+        # and using protected attributes in their place.  Work on
+        # improving this!
+        if faceColor is not None:
+            # cache color; using protected attribute for performace.
+            # me = bad, bad
+            oldRGB = gc._rgb  
+            oldFG = gc.gdkGC.foreground
+
+            
             gc.set_foreground(faceColor)
             self.gdkDrawable.draw_rectangle(gc.gdkGC, True, x, y, w, h)
-            if gc.get_rgb()==rgb: needEdge = False 
-            gc.set_foreground(rgb)  # restore color
+            if gc._rgb==oldRGB: needEdge = False 
+
+            # restore old colors
+            gc._rgb = oldRGB
+            gc.gdkGC.foreground = oldFG
+
         if needEdge:
             self.gdkDrawable.draw_rectangle(gc.gdkGC, False, x, y, w, h)
+
     def new_gc(self):
         return GraphicsContextGTK(self.gdkDrawable.new_gc(), self)
 
@@ -174,12 +193,13 @@ class GraphicsContextGTK(GraphicsContextBase):
         GraphicsContextBase.set_dashes(self, dash_offset, dash_list)
         dpi = self.drawable.dpi.get()
         if dash_list is not None:
-            dashes = dash_list*dpi/72.0
+            dashes = dash_list*(dpi/72.0)
             self.gdkGC.line_style = gdk.LINE_ON_OFF_DASH
             dl = [int(math.ceil(val)) for val in dash_list]
             self.gdkGC.set_dashes(dash_offset, dl)
         else:
             self.gdkGC.line_style = gdk.LINE_SOLID
+
     def set_foreground(self, fg):
         """
         Set the foreground color.  fg can be a matlab format string, a
@@ -269,6 +289,11 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         self.grey = ( 0.7, 0.7, 0.7)
         self._drawingArea = None
         self._drawable = None
+        self._doplot = True    # if False don't plot, just print
+        self._pixmap = None
+
+    def set_do_plot(self, b):
+        self._doplot = b
 
     def add_axis(self, a):
         FigureBase.add_axis(self, a)
@@ -308,7 +333,7 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
         self._update_renderer(widget)
             
-        if self._isConfigured and self._isRealized:
+        if self._isConfigured and self._isRealized and self._doplot:
             self.draw()
 
         self._isConfigured = True
@@ -323,7 +348,8 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
         gc = drawable.new_gc()
 
-        width, height = self.bbox.x.interval(), self.bbox.y.interval()
+        width, height = int(self.bbox.x.interval()), int(self.bbox.y.interval())
+
         pixmap = RendererGTK(gtk.gdk.Pixmap(
             self.drawable.gdkDrawable,
             width, height), self.dpi)
@@ -343,14 +369,23 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             
         drawable.gdkDrawable.draw_drawable(
             gc.gdkGC, pixmap.gdkDrawable, 0, 0, 0, 0, width, height)
-
+        self._pixmap = pixmap
+        self._gc = gc
 
     def expose_event(self, widget, event):
         if self._isConfigured and self._isRealized:
             self._inExpose = True
             for a in self.axes:
                 a.wash_brushes()
-            self.draw()
+
+            if self._doplot:
+                if self._pixmap is not None:
+                    r = event.area
+                    # redraw from pixmap
+                    self.drawable.gdkDrawable.draw_drawable(
+                        self._gc.gdkGC, self._pixmap.gdkDrawable,
+                        r.x, r.y, r.x, r.y, r.width, r.height)
+                else: self.draw()
             self._inExpose = False
         return gtk.TRUE
 
@@ -358,8 +393,11 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         return gtk.TRUE
 
 
+
+        
     def print_figure(self, filename, dpi=150):
         root, ext = os.path.splitext(filename)
+        
         ext = ext.lower()[1:]
         if not len(ext):
             filename = filename + '.png'
@@ -367,12 +405,40 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         
         if ext=='png': type = 'png'
         elif ext in ('jpg', 'jpeg'): type = 'jpeg'
+        elif ext == 'ps': pass
         else:
-            error_msg_gtk('Can only save to formats png or jpeg')            
+            error_msg_gtk('Can only save to formats PNG, JPEG, or PS')            
             return
 
         if not self._isRealized:
             self._printQued.append((filename, dpi))
+            return
+
+
+        if ext=='ps':
+            def get_ps_text(t):
+                pstext = AxisTextPS(self.dpi, self.bbox)
+                t.copy_properties(pstext)
+                return pstext
+
+            def get_gtk_text(t):
+                gtktext = AxisTextGTK(self.dpi, self.bbox)
+                t.copy_properties(gtktext)
+                return gtktext
+
+            fig = FigurePS(self.figsize, 72)
+            for a in self.axes:
+                a.convert_text(get_ps_text)
+                fig.add_axis(a)
+
+            fig._text = [get_ps_text(t) for t in self._text]
+            fig.print_figure(filename, 72)
+
+            # now restore the text in self
+            for a in self.axes:
+                a.convert_text(get_gtk_text)
+                a.set_child_attr('_drawingArea', self._drawingArea)
+            
             return
 
         origBounds = self.bbox.get_bounds()
@@ -415,7 +481,7 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             self.bbox.set_bounds(*origBounds)
             self.dpi.set(origDPI)
             self.configure_event(self._drawingArea, 'configure')
-            self.draw()
+            if self._doplot: self.draw()
             msg = raise_msg_to_str(msg)
             # note the error must be displayed here because trapping
             # the error on a call or print_figure may not work because
@@ -426,20 +492,22 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
             # successful draw, reset
             self.bbox.set_bounds(*origBounds)
             self.dpi.set(origDPI)
-            self.configure_event(self._drawingArea, 'configure')
-            self.draw()
+            if self._doplot:
+                self.configure_event(self._drawingArea, 'configure')
+                self.draw()
 
     
     def _update_renderer(self, widget):
+        if self._drawingArea is not None: return 
         self._drawingArea = widget
         colorManager.set_drawing_area(widget)
         self.drawable = RendererGTK(widget.window, self.dpi)
         for a in self.axes:
-            a.set_renderer(self.drawable)
+            #a.set_renderer(self.drawable)
             a.set_child_attr('_drawingArea', widget)
 
         for t in self._text:
-            t.set_renderer(self.drawable)
+            #t.set_renderer(self.drawable)
             t.set_child_attr('_drawingArea', widget)
 
     def realize(self, widget):
@@ -683,7 +751,7 @@ class AxisTextGTK(AxisTextBase):
 
 
 
-        
+    
     def get_window_extent(self):
         if self._reset or self.dpi.get() != self._lastDPI:
             self._set_font()
@@ -730,44 +798,12 @@ class AxisTextGTK(AxisTextBase):
         return 1
 
 
-class ShowOn:
-    show = 0
-    _mainloopOn = 0
-    __sharedState = {}
-
-    def __init__(self):
-        self.__dict__= self.__sharedState
-
-    def set(self, on):
-        # show all the fig wins
-        
-        if not self.show:
-            for manager in Gcf.get_all_fig_managers():
-                manager.window.show()
-                manager.figure.draw()
-            
-        self.show = on
-
-    def get(self):
-        return self.show
-
-    def enter_mainloop(self):
-        self.set(1)
-        self._mainloopOn = 1
-        gtk.mainloop()
-
-    def is_mainloop_on(self):
-        return self._mainloopOn
-
-
-
 def draw_if_interactive():
-    if ShowOn().get():
+    if matplotlib.is_interactive():
         figManager =  Gcf.get_active()
         if figManager is not None:
-            fig = figManager.figure
-        fig.draw()
-        fig.queue_draw()
+            figManager.figure.draw()
+            #fig.queue_draw()
 
 
 def show():
@@ -776,8 +812,29 @@ def show():
 
     This should be the last line of your script
     """
-    ShowOn().enter_mainloop()
 
+    for manager in Gcf.get_all_fig_managers():
+        manager.window.show()
+        
+    gtk.mainloop()
+
+
+def _quit_after_print_xvfb(*args):
+
+    for manager in Gcf.get_all_fig_managers():
+        if len(manager.figure._printQued): break
+    else: gtk.mainquit()
+
+def show_xvfb():
+    """
+    Print the pending figures only then quit, no screen draw
+    """
+    for manager in Gcf.get_all_fig_managers():
+        manager.figure.set_do_plot(False)
+        manager.window.show()
+        
+    gtk.idle_add(_quit_after_print_xvfb)
+    gtk.mainloop()                
 
 def new_figure_manager(num, figsize, dpi):
     """
@@ -806,7 +863,7 @@ def new_figure_manager(num, figsize, dpi):
     def destroy(*args): Gcf.destroy(num)
     win.connect("destroy", destroy)
 
-    if ShowOn().get():
+    if matplotlib.is_interactive():
         win.show()
 
     return figManager
@@ -836,7 +893,7 @@ class FigureManagerGTK(FigureManagerBase):
 
     def destroy(self, *args):
         self.window.destroy()
-        if Gcf.get_num_fig_managers()==0 and ShowOn().is_mainloop_on():
+        if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
             gtk.mainquit()
 
 
@@ -1012,6 +1069,7 @@ class NavigationToolbar(gtk.Toolbar):
         self.append_space()
 
         self.update()
+
     def make_axis_menu(self):
 
         def toggled(item, label):

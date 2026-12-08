@@ -115,10 +115,19 @@ class Rectangle(Patch):
 
         # I'm not using get_window_extent here to save the function
         # calls since pcolor is slow enough
-        l  = self.transx.positions(self.xy[0])
-        b  = self.transy.positions(self.xy[1])
-        w  = self.transw.scale(self.width)
-        h  = self.transh.scale(self.height)
+        if self.transx==self.transw:
+            l, w = self.transx.position_scale(
+                self.xy[0], self.width, isScalarOrArray=True)
+        else:
+            l  = self.transx.positions(self.xy[0], isScalarOrArray=True)
+            w  = self.transw.scale(self.width, isScalarOrArray=True)
+
+        if self.transy==self.transh:
+            b, h = self.transy.position_scale(
+                self.xy[1], self.height, isScalarOrArray=True)
+        else:
+            b  = self.transy.positions(self.xy[1], isScalarOrArray=True)
+            h  = self.transh.scale(self.height, isScalarOrArray=True)
         
         if not self.fill:
             faceColor = None

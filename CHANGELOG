@@ -1,4 +1,60 @@
-New entries should be added at the top
+2005-11-16 Changed the default default linewidth in rc to 1.0
+
+2005-11-16 Replaced agg_to_gtk_drawable with pure pygtk pixbuf code in
+           backend_gtkagg.  When the equivalent is doe for blit, the
+           agg extension code will no longer be needed
+
+2005-11-15 Fixed a colorup/colordown reversal bug in finance.py --
+           Thanks Gilles
+
+2005-11-15 New entries should be added at the top 2005-08-14 Applied
+           Jouni K Steppanen's boxplot patch SF patch#1349997 - JDH
+
+2005-11-08 Added Nicolas' irregularly spaced image patch
+
+2005-11-08 Deprecated HorizontalSpanSelector and replaced with
+           SpanSelection that takes a third arg, direction.  The
+           new SpanSelector supports horizontal and vertical span
+           selection, and the appropriate min/max is returned. - CM
+
+2005-11-16 Added a maxdict item to cbook to prevent caches from
+           growing w/o bounds
+
+2005-11-09 added axisbelow attr for Axes to determine whether ticks and such
+	 are above or below the actors
+
+2005-11-08 Added lineprops dialog for gtk
+
+2005-11-03 Added FIFOBuffer class to mlab to support real time feeds
+           and examples/fifo_buffer.py
+
+2005-11-01 Contributed Nickolas Young's patch for afm mathtext to
+           support mathtext based upon the standard postscript Symbol
+           font when ps.usetex = True.
+
+2005-10-26 Added support for scatter legends - thanks John Gill
+
+2005-10-20 Fixed image clipping bug that made some tex labels
+           disappear.  Closes bug - JDH
+
+2005-10-14 Removed aqrt from dvipng 1.6 alpha channel mask.  Where did
+           that come from?
+
+2005-10-14 Added width kwarg to hist function
+
+2005-10-10 Replaced all instances of os.rename with shutil.move
+
+2005-10-05 Added Michael Brady's ydate patch
+
+2005-10-04 Added rkern's texmanager patch
+
+2005-09-25 contour.py modified to use a single ContourSet class
+           that handles filled contours, line contours, and labels;
+           added keyword arg (clip_ends) to contourf.
+           Colorbar modified to work with new ContourSet object;
+           if the ContourSet has lines rather than polygons, the
+           colorbar will follow suit. Fixed a bug introduced in
+           0.84, in which contourf(...,colors=...) was broken - EF
 
 2005-09-14 Added a new 'resize_event' which triggers a callback with a
            backend_bases.ResizeEvent object - JDH

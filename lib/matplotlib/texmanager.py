@@ -60,7 +60,7 @@ class TexManager:
         print >> sys.stderr, """\
 WARNING: found a TeX cache dir in the deprecated location "%s".
   Moving it to the new default location "%s"."""%(oldcache, texcache)
-        os.rename(oldcache, texcache)
+        shutil.move(oldcache, texcache)
 
     dvipngVersion = None
 
@@ -77,6 +77,11 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         return md5.md5(tex).hexdigest()
         
     def get_tex_command(self, tex, fname):
+
+        fontcmd = {'sans-serif' : r'{\sffamily %s}',
+                   'monospace'  : r'{\ttfamily %s}'}.get(
+            rcParams['font.family'], r'{\rmfamily %s}')
+        tex = fontcmd % tex
         fh = file(fname, 'w')
         if rcParams['text.tex.engine'] == 'latex':
             s = r"""\documentclass{article}
@@ -124,7 +129,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         # if not in TEXMFOUTPUT.  So check for existence in current
         # dir and move it if necessary and then cleanup
         if os.path.exists(dvibase):
-            os.rename(dvibase, dvifile)
+            shutil.move(dvibase, dvifile)
             for fname in glob.glob(prefix+'*'):
                 os.remove(fname)
         return dvifile
@@ -138,7 +143,8 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 
         self.get_dvipng_version()  # raises if dvipng is not up-to-date
         #print 'makepng', prefix, dvifile, pngfile
-        command = 'dvipng -bg Transparent -fg "rgb 0.0 0.0 0.0" -D %d -T tight -o "%s" "%s"'% (dpi, pngfile, dvifile)
+        #command = 'dvipng -bg Transparent -fg "rgb 0.0 0.0 0.0" -D %d -T tight -o "%s" "%s"'% (dpi, pngfile, dvifile)
+        command = 'dvipng -bg Transparent -D %d -T tight -o "%s" "%s"'% (dpi, pngfile, dvifile)        
 
         #assume white bg
         #command = "dvipng -bg 'rgb 1.0 1.0 1.0' -fg 'rgb 0.0 0.0 0.0' -D %d -T tight -o %s %s"% (dpi, pngfile, dvifile)
@@ -268,6 +274,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         """
         Return tex string as an rgba array
         """
+
         # dvipng assumes a constant background, whereas we want to
         # overlay these rasters with antialiasing over arbitrary
         # backgrounds that may have other figure elements under them.
@@ -295,30 +302,32 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         r,g,b = rgb
         key = tex, dpi, tuple(rgb)
         Z = self.arrayd.get(key)
-
+        
         if Z is None:
             # force=True to skip cacheing while debugging
             pngfile = self.make_png(tex, dpi, force=False) 
             X = readpng(pngfile)
-
             vers = self.get_dvipng_version()
+            #print 'dvipng version', vers
             if vers<'1.6':
+                # hack the alpha channel as described in comment above
                 alpha = sqrt(1-X[:,:,0])
             else:
-                # 1.6 has the alpha channel right
-                alpha = sqrt(X[:,:,-1])
+                # dvipng 1.6 and above handles the alpha channel
+                # properly [JDH: for some reason I had square root in
+                # here which isn't correct
+                #alpha = sqrt(X[:,:,-1])
+                alpha = X[:,:,-1]
             
-            #from matplotlib.mlab import prctile
-            #print 'ptile', prctile(ravel(X[:,:,0])), prctile(ravel(X[:,:,-1]))
 
             Z = zeros(X.shape, Float)
             Z[:,:,0] = r
             Z[:,:,1] = g
             Z[:,:,2] = b
             Z[:,:,3] = alpha
-            #im = fromarray(Z, 1)
                
             self.arrayd[key] = Z
+
         return Z
 
     def get_dvipng_version(self):

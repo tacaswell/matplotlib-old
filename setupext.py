@@ -37,6 +37,7 @@ basedir = {
     'win32'  : ['win32_static',],
     'linux2' : ['/usr/local', '/usr',],
     'linux'  : ['/usr/local', '/usr',],
+    'cygwin' : ['/usr/local', '/usr',],
     # Charles Moad recommends not putting in /usr/X11R6 for darwin
     # because freetype in this dir is too old for mpl
     'darwin' : ['/sw/lib/freetype2', '/sw/lib/freetype219', '/usr/local',
@@ -45,6 +46,8 @@ basedir = {
     'freebsd5' : ['/usr/local', '/usr'],
     'freebsd6' : ['/usr/local', '/usr'],    
     'sunos5' : [os.getenv('MPLIB_BASE') or '/usr/local',],
+    'gnukfreebsd5' : ['/usr/local', '/usr'],
+    'gnukfreebsd6' : ['/usr/local', '/usr'],
 }
 
 import sys, os, stat
@@ -74,7 +77,8 @@ BUILT_GDK       = False
 AGG_VERSION = 'agg23'
 
 # for nonstandard installation/build with --prefix variable
-numarray_inc_dirs = ['']
+numeric_inc_dirs = []
+numarray_inc_dirs = []
 
 class CleanUpFile:
     """CleanUpFile deletes the specified filename when self is destroyed."""
@@ -102,6 +106,7 @@ def add_base_flags(module):
     libdirs = [os.path.join(p, 'lib')     for p in basedir[sys.platform]
                if os.path.exists(p)]
     module.include_dirs.extend(incdirs)
+    module.include_dirs.append('.')    
     module.library_dirs.extend(libdirs)
 
 
@@ -169,6 +174,16 @@ def add_pygtk_flags(module):
         module.include_dirs.extend(
             ['win32_static/include/pygtk-2.0',
              'C:/GTK/include',
+             'C:/GTK/include/gobject',
+             'C:/GTK/include/gmodule',                          
+             'C:/GTK/include/glib',
+             'C:/GTK/include/pango',                          
+             'C:/GTK/include/atk',
+             'C:/GTK/include/X11',                          
+             'C:/GTK/include/cairo',             
+             'C:/GTK/include/gdk',
+             'C:/GTK/include/gdk-pixbuf',
+             'C:/GTK/include/gtk',                          
              ])
 
     add_base_flags(module)
@@ -560,8 +575,8 @@ def build_agg(ext_modules, packages, numerix):
         deps.append('src/_nc_backend_agg.cpp')
         module = Extension(
             'matplotlib.backends._nc_backend_agg',
-            deps
-            ,
+            deps,
+            include_dirs=numeric_inc_dirs,
             )
         module.extra_compile_args.append('-DNUMERIC=1')
 
@@ -606,8 +621,8 @@ def build_image(ext_modules, packages, numerix):
 
         module = Extension(
             'matplotlib._nc_image',
-            deps
-            ,
+            deps,
+            include_dirs=numeric_inc_dirs,
             )
         module.extra_compile_args.append('-DNUMERIC=1')
         add_agg_flags(module)
@@ -663,7 +678,7 @@ def build_transforms(ext_modules, packages, numerix):
                              ['src/_nc_transforms.cpp',
                               'src/mplutils.cpp'] + cxx,
                              libraries = ['stdc++', 'm'],
-                             include_dirs = ['src', '.'],
+                             include_dirs = ['src', '.']+numeric_inc_dirs,
                              )
         module.extra_compile_args.append("-DNUMERIC=1")
         add_base_flags(module)
@@ -707,6 +722,7 @@ def build_contour(ext_modules, packages, numerix):
             'matplotlib._nc_cntr',
             [ 'src/_nc_cntr.c'],
             #libraries = ['stdc++'],
+            include_dirs=numeric_inc_dirs,
             )
         module.extra_compile_args.append('-DNUMERIC=1')
         add_base_flags(module)
@@ -738,6 +754,7 @@ def build_gdk(ext_modules, packages, numerix):
             'matplotlib.backends._nc_backend_gdk',
             ['src/_nc_backend_gdk.c', ],
             libraries = [],
+            include_dirs=numeric_inc_dirs,            
             )
         module.extra_compile_args.append('-DNUMERIC=1')
         add_base_flags(module)

@@ -143,11 +143,11 @@ the exception of those in mlab.py provided by matplotlib.
 from __future__ import generators
 
 
-__version__  = '0.84'
-__revision__ = '$Revision: 1.81 $'
-__date__     = '$Date: 2005/09/19 13:58:03 $'
+__version__  = '0.85'
+__revision__ = '$Revision: 1.83 $'
+__date__     = '$Date: 2005/11/16 17:18:43 $'
 
-import sys, os, warnings
+import sys, os, warnings, shutil
 import distutils.sysconfig
 
 if not hasattr(sys, 'argv'):  # for modpython
@@ -667,13 +667,21 @@ defaultParams = {
     'polaraxes.grid'         : [True, validate_bool],   # display polar grid or not
 
     # tick properties
-    'tick.major.size'   : [5, validate_float],      # major tick size in points
-    'tick.minor.size'   : [2, validate_float],      # minor tick size in points
-    'tick.major.pad'   : [3, validate_float],      # distance to label in points
-    'tick.minor.pad'   : [3, validate_float],      # distance to label in points
-    'tick.color'        : ['k', validate_color],    # color of the tick labels
-    'tick.labelsize'    : ['small', validate_fontsize], # fontsize of the tick labels
-    'tick.direction'    : ['in', str],            # direction of ticks
+    'xtick.major.size'   : [5, validate_float],      # major xtick size in points
+    'xtick.minor.size'   : [2, validate_float],      # minor xtick size in points
+    'xtick.major.pad'   : [3, validate_float],      # distance to label in points
+    'xtick.minor.pad'   : [3, validate_float],      # distance to label in points
+    'xtick.color'        : ['k', validate_color],    # color of the xtick labels
+    'xtick.labelsize'    : ['small', validate_fontsize], # fontsize of the xtick labels
+    'xtick.direction'    : ['in', str],            # direction of xticks
+
+    'ytick.major.size'   : [5, validate_float],      # major ytick size in points
+    'ytick.minor.size'   : [2, validate_float],      # minor ytick size in points
+    'ytick.major.pad'   : [3, validate_float],      # distance to label in points
+    'ytick.minor.pad'   : [3, validate_float],      # distance to label in points
+    'ytick.color'        : ['k', validate_color],    # color of the ytick labels
+    'ytick.labelsize'    : ['small', validate_fontsize], # fontsize of the ytick labels
+    'ytick.direction'    : ['in', str],            # direction of yticks
 
     'grid.color'       :   ['k', validate_color],       # grid color
     'grid.linestyle'   :   [':', str],       # dotted
@@ -758,7 +766,7 @@ def matplotlib_fname():
 WARNING: Old rc filename ".matplotlibrc" found in working dir
   and and renamed to new default rc file name "matplotlibrc"
   (no leading"dot"). """
-        os.rename('.matplotlibrc', 'matplotlibrc')
+        shutil.move('.matplotlibrc', 'matplotlibrc')
 
     home = get_home()
     oldname = os.path.join( home, '.matplotlibrc')
@@ -769,7 +777,7 @@ WARNING: Old rc filename ".matplotlibrc" found in working dir
 WARNING: Old rc filename "%s" found and renamed to
   new default rc file name "%s"."""%(oldname, newname)
 
-        os.rename(oldname, newname)
+        shutil.move(oldname, newname)
 
 
     fname = os.path.join( os.getcwd(), 'matplotlibrc')

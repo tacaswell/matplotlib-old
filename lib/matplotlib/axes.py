@@ -1,4 +1,3 @@
-'jdh'
 from __future__ import division, generators
 
 import math, sys
@@ -20,7 +19,7 @@ from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap,
 import cm
 #from cm import ColormapJet, Grayscale, ScalarMappable
 from cm import ScalarMappable
-from contour import ContourSupport, ContourLabeler
+from contour import ContourSet
 import _image
 from ticker import AutoLocator, LogLocator, NullLocator
 from ticker import ScalarFormatter, LogFormatter, LogFormatterExponent, LogFormatterMathtext, NullFormatter
@@ -334,7 +333,7 @@ class Axes(Artist):
         if axisbg is None: axisbg = rcParams['axes.facecolor']
         self._axisbg = axisbg
         self._frameon = frameon
-
+        self._axisbelow = False  # todo make me an rcparam
 
         self._hold = rcParams['axes.hold']
         self._connected = {} # a dict from events to (id, func)
@@ -343,10 +342,6 @@ class Axes(Artist):
         # funcs used to format x and y - fall back on major formatters
         self.fmt_xdata = None
         self.fmt_ydata = None
-
-
-        self._contourHelper = ContourSupport(self)
-        self._contourLabeler = ContourLabeler(self)
 
         self.set_cursor_props((1,'k')) # set the cursor properties for axes
 
@@ -612,6 +607,7 @@ class Axes(Artist):
 
     def format_coord(self, x, y):
         'return a format string formatting the x, y coord'
+        
         xs = self.format_xdata(x)
         ys = self.format_ydata(y)
         return  'x=%s, y=%s'%(xs,ys)
@@ -669,6 +665,7 @@ class Axes(Artist):
             horizontalalignment='center',
             )
         self.title.set_transform(self.transAxes)
+        self.title.set_clip_box(None)        
 
         self._set_artist_props(self.title)
 
@@ -738,6 +735,8 @@ class Axes(Artist):
 
         self.update_datalim_numerix( xdata, ydata )
         #self.update_datalim(zip(xdata, ydata))
+        label = l.get_label()
+        if not label: l.set_label('line%d'%len(self.lines))
         self.lines.append(l)
 
     def _get_verts_in_data_coords(self, trans, xys):
@@ -857,10 +856,10 @@ class Axes(Artist):
         arrows = []
         N = sqrt( U**2+V**2 )
         if do_scale:
-            Nmax = maximum.reduce(maximum.reduce(N))
-            U *= (S/Nmax)
-            V *= (S/Nmax)
-            N /= Nmax
+            Nmax = maximum.reduce(maximum.reduce(N)) or 1 # account for div by zero
+            U = U*(S/Nmax)
+            V = V*(S/Nmax)
+            N = N*Nmax
 
         alpha = kwargs.get('alpha', 1.0)
         width = kwargs.get('width', 0.25)
@@ -894,7 +893,7 @@ class Axes(Artist):
             arrows,
             edgecolors = 'None',
             facecolors = (color,),
-            antialiaseds = (0,),
+            antialiaseds = (1,),
             linewidths = (width,),
             )
         if C is not None:
@@ -1002,9 +1001,11 @@ class Axes(Artist):
         self.autoscale_view()
         return patches
 
-    def boxplot(self, x, notch=0, sym='b+', vert=1, whis=1.5):
+    def boxplot(self, x, notch=0, sym='b+', vert=1, whis=1.5,
+                positions=None, widths=None):
         """
-        boxplot(x, notch=0, sym='+', vert=1, whis=1.5)
+        boxplot(x, notch=0, sym='+', vert=1, whis=1.5,
+                positions=None, widths=None)
 
         Make a box and whisker plot for each column of x.
         The box extends from the lower to upper quartile values
@@ -1026,6 +1027,14 @@ class Axes(Artist):
         a function of the inner quartile range.  They extend to the
         most extreme data point within ( whis*(75%-25%) ) data range.
 
+        positions (default 1,2,...,n) sets the horizontal positions of
+        the boxes. The ticks and limits are automatically set to match
+        the positions.
+
+        widths is either a scalar or a vector and sets the width of
+        each box. The default is 0.5, or 0.15*(distance between extreme
+        positions) if that is smaller.
+
         x is a Numeric array
 
         Returns a list of the lines added
@@ -1044,13 +1053,18 @@ class Axes(Artist):
         row, col = x.shape
 
         # get some plot info
-        num_plots = range(1, col + 1)
-        box_width = col * min(0.15, 0.5/col)
+        if positions is None:
+            positions = range(1, col + 1)
+        if widths is None:
+            distance = max(positions) - min(positions)
+            widths = distance * min(0.15, 0.5/distance)
+        if isinstance(widths, float) or isinstance(widths, int):
+            widths = ones((col,), 'd') * widths
 
         # loop through columns, adding each to plot
         self.hold(True)
-        for i in num_plots:
-            d = x[:,i-1]
+        for i,pos in enumerate(positions):
+            d = x[:,i]
             # get median and quartiles
             q1, med, q3 = prctile(d,[25,50,75])
             # get high extreme
@@ -1076,17 +1090,17 @@ class Axes(Artist):
             if len(sym) != 0:
                 flier_hi = compress( d > wisk_hi, d )
                 flier_lo = compress( d < wisk_lo, d )
-                flier_hi_x = ones(flier_hi.shape[0]) * i
-                flier_lo_x = ones(flier_lo.shape[0]) * i
+                flier_hi_x = ones(flier_hi.shape[0]) * pos
+                flier_lo_x = ones(flier_lo.shape[0]) * pos
 
             # get x locations for fliers, whisker, whisker cap and box sides
-            box_x_min = i - box_width * 0.5
-            box_x_max = i + box_width * 0.5
+            box_x_min = pos - widths[i] * 0.5
+            box_x_max = pos + widths[i] * 0.5
 
-            wisk_x = ones(2) * i
+            wisk_x = ones(2) * pos
 
-            cap_x_min = i - box_width * 0.25
-            cap_x_max = i + box_width * 0.25
+            cap_x_min = pos - widths[i] * 0.25
+            cap_x_max = pos + widths[i] * 0.25
             cap_x = [cap_x_min, cap_x_max]
 
             # get y location for median
@@ -1140,12 +1154,14 @@ class Axes(Artist):
 
         # fix our axes/ticks up a little
         if 1 == vert:
-            self.set_xlim([0.5, 0.5+col])
-            self.set_xticks(num_plots)
+            setticks, setlim = self.set_xticks, self.set_xlim
         else:
-            self.set_ylim([0.5, 0.5+col])
-            self.set_yticks(num_plots)
+            setticks, setlim = self.set_yticks, self.set_ylim
 
+        newlimits = min(positions)-0.5, max(positions)+0.5
+        setlim(newlimits)
+        setticks(positions)
+            
         # reset hold status
         self.hold(holdStatus)
 
@@ -1243,17 +1259,19 @@ class Axes(Artist):
         'clear the axes'
         self.cla()
 
-    def clabel(self, *args, **kwargs):
-        return self._contourLabeler.clabel(*args, **kwargs)
-    clabel.__doc__ = ContourLabeler.clabel.__doc__
+    def clabel(self, CS, *args, **kwargs):
+        return CS.clabel(*args, **kwargs)
+    clabel.__doc__ = ContourSet.clabel.__doc__
 
     def contour(self, *args, **kwargs):
-        return self._contourHelper.contour(*args, **kwargs)
-    contour.__doc__ = ContourSupport.contour.__doc__
+        kwargs['filled'] = False
+        return ContourSet(self, *args, **kwargs)
+    contour.__doc__ = ContourSet.contour_doc
 
     def contourf(self, *args, **kwargs):
-        return self._contourHelper.contourf(*args, **kwargs)
-    contourf.__doc__ = ContourSupport.contourf.__doc__
+        kwargs['filled'] = True
+        return ContourSet(self, *args, **kwargs)
+    contourf.__doc__ = ContourSet.contour_doc
 
 
     def cohere(self, x, y, NFFT=256, Fs=2, detrend=detrend_none,
@@ -1363,7 +1381,11 @@ class Axes(Artist):
         if not self.get_visible(): return
         renderer.open_group('axes')
 
-        self.transData.freeze()  # eval the lazy objects
+        try: self.transData.freeze()  # eval the lazy objects
+        except ValueError:
+            print >> sys.stderr, 'data freeze value error', self.get_position(), self.dataLim.get_bounds(), self.viewLim.get_bounds()
+            raise
+        
         self.transAxes.freeze()  # eval the lazy objects
         if self.axison:
             if self._frameon: self.axesPatch.draw(renderer)
@@ -1387,6 +1409,12 @@ class Axes(Artist):
 
         # axis drawing was here, where contourf etc clobbered them
 
+        # draw axes here, so they are on top of most things
+        if self._axisbelow:
+            if self.axison and not inframe:
+                self.xaxis.draw(renderer)
+                self.yaxis.draw(renderer)
+
         artists = []
         artists.extend(self.collections)
         artists.extend(self.patches)
@@ -1407,12 +1435,10 @@ class Axes(Artist):
         for a in self.artists:
             a.draw(renderer)
 
-        # draw axes here, so they are on top of most things
-        if self.axison and not inframe:
-            self.xaxis.draw(renderer)
-            self.yaxis.draw(renderer)
-
-
+        if not self._axisbelow:
+            if self.axison and not inframe:
+                self.xaxis.draw(renderer)
+                self.yaxis.draw(renderer)
 
         if self.legend_ is not None:
             self.legend_.draw(renderer)
@@ -1686,6 +1712,12 @@ class Axes(Artist):
         return self._navigate
 
 
+    def get_axisbelow(self):
+        """
+        Get whether axist below is true or not
+        """
+        return self._axisbelow
+
     def get_autoscale_on(self):
         """
         Get whether autoscaling is applied on plot commands
@@ -1700,8 +1732,9 @@ class Axes(Artist):
         self.xaxis.grid(b)
         self.yaxis.grid(b)
 
+
     def hist(self, x, bins=10, normed=0, bottom=0,
-             orientation='vertical', **kwargs):
+             orientation='vertical', width=None, **kwargs):
         """
         HIST(x, bins=10, normed=0, bottom=0, orientiation='vertical', **kwargs)
 
@@ -1718,12 +1751,15 @@ class Axes(Artist):
         orientation = 'horizontal' | 'vertical'.  If horizontal, barh
         will be used and the "bottom" kwarg will be the left.
 
+        width: the width of the bars.  If None, automatically compute
+        the width.
+
         kwargs are used to update the properties of the
         hist bars
         """
         if not self._hold: self.cla()
         n,bins = matplotlib.mlab.hist(x, bins, normed)
-        width = 0.9*(bins[1]-bins[0])
+        if width is None: width = 0.9*(bins[1]-bins[0])
         if orientation=='horizontal':
             patches = self.barh(n, bins, height=width, left=bottom)
         else:
@@ -1731,6 +1767,9 @@ class Axes(Artist):
         for p in patches:
             p.update(kwargs)
         return n, bins, silent_list('Patch', patches)
+
+
+
 
     def hold(self, b=None):
         """
@@ -1776,6 +1815,15 @@ class Axes(Artist):
         ACCEPTS: True|False
         """
         self._autoscaleon = b
+
+
+    def set_axisbelow(self, b):
+        """
+        Set whether the axis ticks and gridlines are above or below most artists
+
+        ACCEPTS: True|False
+        """
+        self._axisbelow = b
 
     def imshow(self, X,
                cmap = None,
@@ -1913,7 +1961,7 @@ class Axes(Artist):
         determined by xmin and xmax
 
         fmt is a plot format string, eg 'g--'
-        
+
         kwargs are matplotlib.lines.Line2D kwargs
 
         Returns a list of line instances that were added
@@ -1923,7 +1971,7 @@ class Axes(Artist):
 
         if not iterable(y): y = [y]
         if not iterable(xmin): xmin = [xmin]
-        if not iterable(xmax): xmax = [xmax]        
+        if not iterable(xmax): xmax = [xmax]
         y = asarray(y)
         xmin = asarray(xmin)
         xmax = asarray(xmax)
@@ -2107,8 +2155,6 @@ class Axes(Artist):
         'Pan the x axis numsteps (plus pan right, minus pan left)'
         self.xaxis.pan(numsteps)
         xmin, xmax = self.viewLim.intervalx().get_bounds()
-        for line in self.lines:
-            line.set_xclip(xmin, xmax)
         self._send_xlim_event()
 
     def pany(self, numsteps):
@@ -2472,7 +2518,7 @@ class Axes(Artist):
             yt = y + 1.1*radius*math.sin(thetam)
 
             t = self.text(xt, yt, label,
-                          size=rcParams['tick.labelsize'],
+                          size=rcParams['xtick.labelsize'],
                           horizontalalignment='center',
                           verticalalignment='center')
 
@@ -2594,19 +2640,29 @@ class Axes(Artist):
         self.autoscale_view()
         return lines
 
-    def plot_date(self, d, y, fmt='bo', tz=None, **kwargs):
+    def plot_date(self, x, y, fmt='bo', tz=None, xdate=True, ydate=False,
+                  **kwargs):
         """
-        PLOT_DATE(d, y, fmt='bo', tz=None, **kwargs)
+        PLOT_DATE(x, y, fmt='bo', tz=None, xdate=True, ydate=False, **kwargs)
 
-        d is a sequence of dates represented as float days since
-        0001-01-01 UTC and y are the y values at those dates.  fmt is
-        a plot format string.  kwargs are passed on to plot.  See plot
-        for more information.
+        Similar to the plot() command, except the x or y (or both) data
+        is considered to be dates, and the axis is labeled accordingly.
+
+        x or y (or both) can be a sequence of dates represented as
+        float days since 0001-01-01 UTC.
+
+        fmt is a plot format string.
+
+        tz is the time zone to use in labelling dates.  Defaults to rc value.
+
+        If xdate is True, the x-axis will be labeled with dates.
+
+        If ydate is True, the y-axis will be labeled with dates.
+
+        kwargs are passed on to plot.  See plot for more information.
 
         See matplotlib.dates for helper functions date2num, num2date
         and drange for help on creating the required floating point dates
-
-        tz is the timezone - defaults to rc value
         """
 
         if not matplotlib._havedate:
@@ -2614,13 +2670,13 @@ class Axes(Artist):
 
         if not self._hold: self.cla()
 
-        ret = self.plot(d, y, fmt, **kwargs)
+        ret = self.plot(x, y, fmt, **kwargs)
 
-        span  = self.dataLim.intervalx().span()
-
-        locator, formatter = date_ticker_factory(span, tz)
-        self.xaxis.set_major_locator(locator)
-        self.xaxis.set_major_formatter(formatter)
+        if xdate:
+            self.xaxis_date(tz)
+        if ydate:
+            self.yaxis_date(tz)
+            
         self.autoscale_view()
 
         return ret
@@ -3553,15 +3609,15 @@ class Axes(Artist):
         fmt is a plot format string, eg 'g--'
 
         kwargs are matplotlib.lines.Line2D kwargs
-        
+
         Returns a list of lines that were added
         """
         linestyle, marker, color = _process_plot_format(fmt)
-        
+
 
         if not iterable(x): x = [x]
         if not iterable(ymin): ymin = [ymin]
-        if not iterable(ymax): ymax = [ymax]        
+        if not iterable(ymax): ymax = [ymax]
         x = asarray(x)
         ymin = asarray(ymin)
         ymax = asarray(ymax)
@@ -3589,13 +3645,32 @@ class Axes(Artist):
             lines.append(line)
         return lines
 
+    def xaxis_date(self, tz=None):
+        """Sets up x-axis ticks and labels that treat the x data as dates.
+        
+        tz is the time zone to use in labeling dates.  Defaults to rc value.
+        """
+
+        span  = self.dataLim.intervalx().span()
+        locator, formatter = date_ticker_factory(span, tz)
+        self.xaxis.set_major_locator(locator)
+        self.xaxis.set_major_formatter(formatter)
+
+    def yaxis_date(self, tz=None):
+        """Sets up y-axis ticks and labels that treat the y data as dates.
+        
+        tz is the time zone to use in labeling dates.  Defaults to rc value.
+        """
+        
+        span  = self.dataLim.intervaly().span()
+        locator, formatter = date_ticker_factory(span, tz)
+        self.yaxis.set_major_locator(locator)
+        self.yaxis.set_major_formatter(formatter)
 
     def zoomx(self, numsteps):
         'Zoom in on the x xaxis numsteps (plus for zoom in, minus for zoom out)'
         self.xaxis.zoom(numsteps)
         xmin, xmax = self.viewLim.intervalx().get_bounds()
-        for line in self.lines:
-            line.set_xclip(xmin, xmax)
         self._send_xlim_event()
 
     def zoomy(self, numsteps):
@@ -3810,6 +3885,13 @@ class SubplotBase:
 
         self.update_params()
 
+    def change_geometry(self, numrows, numcols, num):
+        'change subplot geometry, eg from 1,1,1 to 2,2,3'
+        self._rows = rows
+        self._cols = cols
+        self._num = num
+        self.update_params()
+        
     def update_params(self):
         'update the subplot position from fig.subplotpars'
 
@@ -4079,10 +4161,10 @@ class PolarAxes(Axes):
         popall(self.rgridlabels)
 
 
-        color = rcParams['tick.color']
+        color = rcParams['xtick.color']
 
 
-        props=FontProperties(size=rcParams['tick.labelsize'])
+        props=FontProperties(size=rcParams['xtick.labelsize'])
         if labels is None:
             labels = [self.rformatter(r,0) for r in radii]
         for r,l in zip(radii, labels):
@@ -4137,9 +4219,9 @@ class PolarAxes(Axes):
 
         popall(self.thetagridlabels)
 
-        color = rcParams['tick.color']
+        color = rcParams['xtick.color']
 
-        props=FontProperties(size=rcParams['tick.labelsize'])
+        props=FontProperties(size=rcParams['xtick.labelsize'])
         r = frac*self.get_rmax()
         if labels is None:
             labels = [fmt%a for a in angles]

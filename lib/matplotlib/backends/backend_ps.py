@@ -211,6 +211,11 @@ class RendererPS(RendererBase):
             #print s, w, h
             return w, h
 
+        if ismath:
+            width, height, pswriter = math_parse_s_ps(
+                s, 72, prop.get_size_in_points())
+            return width, height
+
         if rcParams['ps.useafm']:
             if ismath: s = s[1:-1]
             font = self._get_font_afm(prop)
@@ -220,12 +225,6 @@ class RendererPS(RendererBase):
             w *= 0.001*fontsize
             h *= 0.001*fontsize
             return w, h
-
-            
-        if ismath:
-            width, height, pswriter = math_parse_s_ps(
-                s, 72, prop.get_size_in_points())
-            return width, height
 
         font = self._get_font_ttf(prop)
         font.set_text(s, 0.0)
@@ -610,7 +609,13 @@ grestore
         if debugPS:
             write("% text\n")
 
-        if rcParams['ps.useafm']:
+        if ismath=='TeX':
+            return self.tex(gc, x, y, s, prop, angle)
+
+        elif ismath:
+            return self.draw_mathtext(gc, x, y, s, prop, angle)
+
+        elif rcParams['ps.useafm']:
             if ismath: s = s[1:-1]
             font = self._get_font_afm(prop)
 
@@ -644,12 +649,6 @@ show
 grestore
     """ % locals()
             self._draw_ps(ps, gc, None)
-
-        elif ismath=='TeX':
-            return self.tex(gc, x, y, s, prop, angle)
-
-        elif ismath:
-            return self.draw_mathtext(gc, x, y, s, prop, angle)
 
         elif isinstance(s, unicode):
             return self.draw_unicode(gc, x, y, s, prop, angle)
@@ -1087,6 +1086,7 @@ class FigureCanvasPS(FigureCanvasBase):
             latexh.close()
 
             command = 'latex -interaction=nonstopmode "%s"' % texfile
+
             verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
@@ -1099,9 +1099,16 @@ class FigureCanvasPS(FigureCanvasBase):
             os.remove(epsfile)
             if ext.startswith('.ep'):
                 dpi = rcParams['ps.distiller.res']
-                command = 'gs -dBATCH -dNOPAUSE -dSAFER -r%d \
+
+                if sys.platform == 'win32':
+                    command = 'gswin32c -dBATCH -dNOPAUSE -dSAFER -r%d \
+                      -sDEVICE=epswrite -dLanguageLevel=2 -dEPSFitPage \
+                      -sOutputFile="%s" "%s"'% (dpi, epsfile, psfile)
+                else:
+                    command = 'gs -dBATCH -dNOPAUSE -dSAFER -r%d \
                     -sDEVICE=epswrite -dLanguageLevel=2 -dEPSFitPage \
                     -sOutputFile="%s" "%s"'% (dpi, epsfile, psfile)
+
                 verbose.report(command, 'debug-annoying')
                 stdin, stdout, stderr = os.popen3(command)
                 verbose.report(stdout.read(), 'debug-annoying')

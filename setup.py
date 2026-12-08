@@ -74,8 +74,13 @@ for line in file('lib/matplotlib/__init__.py').readlines():
     if line[:11] == '__version__':
         exec(line)
         # Append cvs tag if working from cvs tree
-        if os.path.isdir('CVS'):
-            __version__ += '-cvs'
+        if os.path.isdir('.svn') and os.path.isfile(os.sep.join(['.svn', 'entries'])):
+            import re
+            revision = 0
+            revre = re.compile('committed-rev="(\d+)"')
+            for match in revre.finditer(open(os.sep.join(['.svn', 'entries'])).read()):
+                revision = max(revision, int(match.group(1)))
+            __version__ += 'dev_r%i' % revision
         break
 
 # Specify all the required mpl data
@@ -161,7 +166,8 @@ if havedate: # dates require python23 datetime
         packages.append('pytz')
         # install pytz subdirs
         for dirpath, dirname, filenames in os.walk(os.path.join('lib', 'pytz','zoneinfo')):
-            packages.append('/'.join(dirpath.split(os.sep)[1:]))
+            if '.svn' not in dirpath:
+                packages.append('/'.join(dirpath.split(os.sep)[1:]))
 
     def add_dateutil():
         packages.append('dateutil')

@@ -143,11 +143,11 @@ the exception of those in mlab.py provided by matplotlib.
 from __future__ import generators
 
 
-__version__  = '0.87'
-__revision__ = '$Revision: 1.122 $'
-__date__     = '$Date: 2006/02/22 14:33:56 $'
+__version__  = '0.87.1'
+__revision__ = '$Revision: 2112 $'
+__date__     = '$Date: 2006-02-28 13:06:43 -0500 (Tue, 28 Feb 2006) $'
 
-import sys, os, warnings, shutil, md5
+import md5, os, re, shutil, sys, warnings
 import distutils.sysconfig
 
 # Needed for toolkit setuptools support
@@ -407,14 +407,12 @@ def checkdep_ps2eps():
 
 def checkdep_tex():
     try:
-        stdin, stdout = os.popen4('tex -v')
+        stdin, stdout = os.popen4('tex -version')
         line = stdout.readlines()[0]
-        v = 0.0 # no version installed until we find one...
-        for potential_version_numstr in line.split():
-            if potential_version_numstr.startswith('3.1'):
-                v = potential_version_numstr
-                float(v)
-                break # found version number
+        pattern = '3\.1\d+'
+        match = re.search(pattern, line)
+        v = match.group(0)
+        float(v)
         return v
     except (IndexError, ValueError):
         return None
@@ -422,8 +420,9 @@ def checkdep_tex():
 def checkdep_xpdf():
     try:
         stdin, stdout = os.popen4('xpdf -v')
-        line = stdout.readlines()[0]
-        v = line.split()[-1]
+        for line in stdout.readlines():
+            if 'version' in line:
+                v = line.split()[-1]
         float(v)
         return v
     except (IndexError, ValueError):
@@ -908,7 +907,12 @@ def validate_key(key, val, line, cnt, fname, fail_on_error):
         key = alt
 
     if not defaultParams.has_key(key):
-        warnings.warn('Bad key "%s" on line %d in %s' % (key, cnt, fname))
+        print >> sys.stderr, """\
+Bad key "%s" on line %d in
+%s.
+You probably need to get an updated matplotlibrc file from
+http://matplotlib.sf.net/matplotlibrc or from the matplotlib src
+distribution""" % (key, cnt, fname)
         return None
 
     default, converter =  defaultParams[key]

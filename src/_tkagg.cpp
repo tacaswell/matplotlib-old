@@ -1,6 +1,6 @@
 /*
  * The Python Imaging Library.
- * $Id: _tkagg.cpp,v 1.12 2005/12/06 18:33:17 efiring Exp $
+ * $Id: _tkagg.cpp 1907 2005-12-06 13:33:17 -0500 (Tue, 06 Dec 2005) efiring $
  *
  */
 

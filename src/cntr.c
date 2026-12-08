@@ -11,7 +11,7 @@
     was written by following the Python "Extending and Embedding"
     tutorial.
 
-  $Id: cntr.c,v 1.9 2006/01/25 05:32:39 teoliphant Exp $
+  $Id: cntr.c 1994 2006-01-25 00:32:39 -0500 (Wed, 25 Jan 2006) teoliphant $
  */
 
 #include <Python.h>

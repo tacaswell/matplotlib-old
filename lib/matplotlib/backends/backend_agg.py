@@ -112,8 +112,10 @@ class RendererAgg(RendererBase):
         self.dpi = dpi
         self.width = width
         self.height = height
+        if __debug__: verbose.report('RendererAgg.__init__ width=%s, height=%s'%(width, height), 'debug-annoying')
         self._renderer = _RendererAgg(int(width), int(height), dpi.get(),
                                     debug=False)
+        if __debug__: verbose.report('RendererAgg.__init__ _RendererAgg done', 'debug-annoying')
         self.draw_polygon = self._renderer.draw_polygon
         self.draw_rectangle = self._renderer.draw_rectangle
         self.draw_path = self._renderer.draw_path
@@ -132,9 +134,10 @@ class RendererAgg(RendererBase):
         self.texmanager = TexManager()
 
         self.bbox = lbwh_to_bbox(0,0, self.width, self.height)
+        if __debug__: verbose.report('RendererAgg.__init__ done', 'debug-annoying')
 
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
-        """
+        """        
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0
 
@@ -239,7 +242,7 @@ class RendererAgg(RendererBase):
         if ismath=='TeX':
             # todo: handle props
             size = prop.get_size_in_points()
-            Z = self.texmanager.get_rgba(s, size, rgb)
+            Z = self.texmanager.get_rgba(s, size, self.dpi.get(), rgb)
             m,n,tmp = Z.shape
             return n,m
 
@@ -258,17 +261,18 @@ class RendererAgg(RendererBase):
         # todo, handle props, angle, origins
         rgb = gc.get_rgb()
         size = prop.get_size_in_points()
-
+        dpi = self.dpi.get()
+        
         flip = angle==90
         w,h = self.get_text_width_height(s, prop, 'TeX', rgb)
         if flip:
             w,h = h,w
             x -= w
 
-        key = s, size, rgb, angle, self.texmanager.get_font_config()
+        key = s, size, dpi, rgb, angle, self.texmanager.get_font_config()
         im = self.texd.get(key)
         if im is None:
-            Z = self.texmanager.get_rgba(s, size, rgb)
+            Z = self.texmanager.get_rgba(s, size, dpi, rgb)
             if flip:
                 r = Z[:,:,0]
                 g = Z[:,:,1]

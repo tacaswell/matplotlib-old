@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.32 2005/09/02 20:45:36 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py 1709 2005-09-02 15:45:36 -0500 (Fri, 02 Sep 2005) jdh2358 $'
 
 import sys, os, os.path, math, StringIO
 

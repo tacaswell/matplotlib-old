@@ -111,9 +111,6 @@ class RendererAgg(RendererBase):
         self.draw_poly_collection = self._renderer.draw_poly_collection
         self.draw_regpoly_collection = self._renderer.draw_regpoly_collection
 
-    def using_ft2font(self):
-        return True
-
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
@@ -172,7 +169,7 @@ class RendererAgg(RendererBase):
 
 
         for font in fonts:
-            self._renderer.draw_text( font, int(x), int(y), rgba)
+            self._renderer.draw_text( font, int(x), int(y)-height, rgba)
 
         if 0:
             self._renderer.draw_rectangle(gc, None,
@@ -266,13 +263,13 @@ class RendererAgg(RendererBase):
         return self._renderer.tostring_rgb()
 
     
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
     if DEBUG: print 'backend_agg.new_figure_manager'                
 
-    thisFig = Figure(*args)
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasAgg(thisFig)
     manager = FigureManagerBase(canvas, num)
     return manager

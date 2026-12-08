@@ -17,12 +17,12 @@ from _gtkagg import agg_to_gtk_drawable
 
 
 DEBUG = 0
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
     if DEBUG: print 'backend_gtkagg.new_figure_manager'
-    thisFig = Figure(*args)
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasGTKAgg(thisFig)
     return FigureManagerGTK(canvas, num)
 

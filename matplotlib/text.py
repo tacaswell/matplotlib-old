@@ -21,11 +21,13 @@ def _process_text_args(override, fontdict=None, **kwargs):
     return override
 
 
+
 class Text(Artist):
     """
     Handle storing and drawing of text in window or data coordinates
 
     """
+    cached = {}
     def __init__(self, 
                  x=0, y=0, text='',
                  color=rcParams['text.color'],
@@ -63,7 +65,7 @@ class Text(Artist):
             angle = 90
         else:
             angle = float(self._rotation)
-        return angle
+        return angle%360
     
     def copy_properties(self, t):
         'Copy properties from t to self'
@@ -79,6 +81,10 @@ class Text(Artist):
 
         # layout the xylocs in display coords as if angle = zero and
         # then rotate them around self._x, self._y
+
+        key = self.get_prop_tup()
+        if self.cached.has_key(key): return self.cached[key]
+        
         horizLayout = []
         pad =2
         thisx, thisy = self._transform.xy_tup( (self._x, self._y) )
@@ -91,9 +97,11 @@ class Text(Artist):
         else:
             lines = self._text.split('\n')
 
+        whs = []
         for line in lines:
             w,h = renderer.get_text_width_height(
                 line, self._fontproperties, ismath=self.is_math_text())
+            whs.append( (w,h) )
             offsety = h+pad
             horizLayout.append((line, thisx, thisy, w, h))
             thisy -= offsety  # now translate down by text height, window coords
@@ -109,8 +117,7 @@ class Text(Artist):
         M = self.get_rotation_matrix(xmin, ymin) 
 
         # the corners of the unrotated bounding box
-        cornersHoriz = ( (xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin) )
-                
+        cornersHoriz = ( (xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin) )                
         offsetLayout = []
         # now offset the individual text lines within the box
         if len(lines)>1: # do the multiline aligment
@@ -158,24 +165,22 @@ class Text(Artist):
 
         bbox = lbwh_to_bbox(xmin, ymin, width, height)
 
-        if renderer.using_ft2font():
-            # this is a hack - fix me!
-            thisM = self.get_rotation_matrix(0, 0) 
-            vec = thisM*Matrix([[0],[firstHeight],[1]])
-            if self.get_angle() != 0:
-                offsetx += vec[0][0]
-                offsety += vec[1][0]
-
+        
         # now rotate the positions around the first x,y position
         xys = [M*Matrix([[thisx],[thisy],[1]]) for thisx, thisy in offsetLayout]
 
         tx = [float(v[0][0])+offsetx for v in xys]
         ty = [float(v[1][0])+offsety for v in xys]
+
         # now inverse transform back to data coords
         xys = [self._transform.inverse_xy_tup( xy ) for xy in zip(tx, ty)]
 
         xs, ys = zip(*xys)
-        return bbox, zip(lines, xs, ys)
+
+        ret = bbox, zip(lines, whs, xs, ys)
+        self.cached[key] = ret
+        return ret
+         
 
 
     def draw(self, renderer):
@@ -191,12 +196,14 @@ class Text(Artist):
         if 0: bbox_artist(self, renderer)
         angle = self.get_angle()
         bbox, info = self._get_layout(renderer)
-        for line, x, y in info:
+        for line, wh, x, y in info:
             x, y = self._transform.xy_tup((x, y))
+            #renderer.draw_arc(gc, (1,0,0),
+            #                  x, y, 2, 2, 0.0, 360.0)
+
             if renderer.flipy():
                 canvasw, canvash = renderer.get_canvas_width_height()
                 y = canvash-y
-
             renderer.draw_text(gc, x, y, line,
                                self._fontproperties, angle,
                                ismath=self.is_math_text())
@@ -247,7 +254,7 @@ class Text(Artist):
         need to know if the text has changed
         """
 
-        x, y = self._transform.xy_tup((self._x, self._xy))
+        x, y = self._transform.xy_tup((self._x, self._y))
         return (x, y, self._text, self._color,
                 self._verticalalignment, self._horizontalalignment,
                 hash(self._fontproperties), self._rotation)

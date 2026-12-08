@@ -1,7 +1,7 @@
 import sys
 from artist import Artist
 from axes import Axes, Subplot
-from cbook import flatten
+from cbook import flatten, True, False
 from matplotlib import rcParams
 from patches import Rectangle
 from text import Text, _process_text_args
@@ -15,6 +15,7 @@ class Figure(Artist):
                  dpi       = rcParams['figure.dpi'],
                  facecolor = rcParams['figure.facecolor'],
                  edgecolor = rcParams['figure.edgecolor'],
+                 frameon = True,
                  ):
         """
         paper size is a w,h tuple in inches
@@ -30,7 +31,8 @@ class Figure(Artist):
         self.ur = Point( self.figwidth*self.dpi,
                          self.figheight*self.dpi )
         self.bbox = Bbox(self.ll, self.ur)
-
+        self.frameon = frameon
+        
         self.transFigure = get_bbox_transform( unit_bbox(), self.bbox) 
 
         self.axes = []
@@ -122,7 +124,7 @@ instructions on how to port your code.
 
 
         self.transFigure.freeze()  # eval the lazy objects
-        self._figurePatch.draw(renderer)
+        if self.frameon: self._figurePatch.draw(renderer)
 
         # render the axes
         for a in self.axes: a.draw(renderer)

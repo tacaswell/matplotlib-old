@@ -280,13 +280,13 @@ class FigureCanvasPaint(FigureCanvasBase):
 ########################################################################
 
 
-def new_figure_manager_paint(num, *args):
+def new_figure_manager_paint(num, *args, **kwargs):
     """
     Add a new figure num (default autoincrement).  For GUI
     backends, you'll need to instantiate a new window and embed
     the figure in it.
     """
-    thisFig = Figure(*args)
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasPaint(thisFig)
     manager = FigureManagerBase(canvas, num)
     return manager

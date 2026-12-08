@@ -292,8 +292,8 @@ def show():
         manager.figure.realize()
 
 
-def new_figure_manager(num, *args):
-    thisFig = Figure(*args)
+def new_figure_manager(num, *args, **kwargs):
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasPS(thisFig)
     manager = FigureManagerPS(canvas, num)
     return manager

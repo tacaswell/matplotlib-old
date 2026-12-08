@@ -335,13 +335,13 @@ class GraphicsContextGD(GraphicsContextBase):
 ########################################################################
 
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Add a new figure num (default autoincrement).  For GUI
     backends, you'll need to instantiate a new window and embed
     the figure in it.
     """
-    thisFig = Figure(*args)
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasGD(thisFig)
     manager = FigureManagerGD(canvas, num)
     return manager

@@ -601,11 +601,11 @@ def show_xvfb():
     gtk.mainloop()                
 
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
-    figure = Figure(*args)
+    figure = Figure(*args, **kwargs)
 
     canvas = FigureCanvasGTK(figure)
     return FigureManagerGTK(canvas, num)

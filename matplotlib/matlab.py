@@ -333,6 +333,7 @@ def bar(*args, **kwargs):
     on the bar chart
 
     color specifies the color of the bar
+    ecolor specifies the color of any errorbar
 
     capsize determines the length in points of the error bar caps
 
@@ -469,7 +470,7 @@ def csd(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         draw_if_interactive()
         return ret
 
-def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
+def errorbar(x, y, yerr=None, xerr=None, fmt='b-', ecolor='k', capsize=3):
     """
     Plot x versus y with error deltas in yerr and xerr.
     Vertical errorbars are plotted if yerr is not None
@@ -479,15 +480,16 @@ def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         a rank-0, Nx1 Numpy array  - symmetric errorbars +/- value
         an N-element list or tuple - symmetric errorbars +/- value
         a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
-    
+        
     fmt is the plot format symbol for y
+    ecolor is the errorbar color specifier
 
     Return value is a length 2 tuple.  The first element is a list of
     y symbol lines.  The second element is a list of error bar lines.
 
     capsize is the size of the error bar caps in points
     """
-    try: ret =  gca().errorbar(x, y, yerr, xerr, fmt, capsize)
+    try: ret =  gca().errorbar(x, y, yerr, xerr, fmt, ecolor, capsize)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
@@ -495,6 +497,7 @@ def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         draw_if_interactive()
         return ret
 
+    
 def figlegend(handles, labels, loc):
     """
     Place a legend in the figure.  Labels are a sequence of
@@ -519,6 +522,7 @@ def figure(num=1,
            dpi       = rcParams['figure.dpi'],
            facecolor = rcParams['figure.facecolor'],
            edgecolor = rcParams['figure.edgecolor'],
+           frameon = True,
            ):
     """
     figure(num = 1, figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
@@ -546,7 +550,7 @@ def figure(num=1,
     figManager = _matlab_helpers.Gcf.get_fig_manager(num)
     if figManager is None:
         if get_backend()=='PS':  dpi = 72
-        figManager = new_figure_manager(num, figsize, dpi, facecolor, edgecolor)
+        figManager = new_figure_manager(num, figsize, dpi, facecolor, edgecolor, frameon)
         _matlab_helpers.Gcf.set_active(figManager)
     
     return figManager.canvas.figure
@@ -1046,6 +1050,8 @@ def plot_date(*args, **kwargs):
     plotting.  y are the y values at those dates.  fmt is a plot
     format string.  kwargs are passed on to plot.  See plot for more
     information.
+
+    pass converter = None if your dates are already in epoch format
     """
     
     try: lines =  gca().plot_date(*args, **kwargs)
@@ -1208,14 +1214,16 @@ def semilogx(*args, **kwargs):
     semilog x are the same as the args to plot.  See help plot for
     more info    
     """
-    try: ret =  gca().semilogx(*args, **kwargs)
+    ret =  gca().semilogx(*args, **kwargs)
+    return ret
+    """
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
     else:
         draw_if_interactive()
         return ret
-
+    """
 
 def semilogy(*args, **kwargs):
     """

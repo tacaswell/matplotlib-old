@@ -60,12 +60,12 @@ def show():
     # Tk.mainloop()
 
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
     _focus = windowing.FocusManager()
-    figure = Figure(*args)
+    figure = Figure(*args, **kwargs)
     window = Tk.Tk()
     canvas = FigureCanvasTkAgg(figure, master=window)    
     figManager = FigureManagerTkAgg(canvas, num, window)
@@ -84,6 +84,7 @@ class FigureCanvasTkAgg(FigureCanvasAgg):
         self._tkcanvas.create_image(w/2, h/2, image=self._tkphoto)
         self._resize_callback = resize_callback
         self._tkcanvas.bind("<Configure>", self.resize)
+        self._master = master
 
     def resize(self, event):
         width, height = event.width, event.height
@@ -104,9 +105,12 @@ class FigureCanvasTkAgg(FigureCanvasAgg):
         self._tkcanvas.create_image(width/2,height/2,image=self._tkphoto)
         self.show()
 
-    def show(self):
+    def draw(self):
         FigureCanvasAgg.draw(self)
         tkagg.blit(self._tkphoto, self.renderer._renderer, 2)
+        self._master.update_idletasks()
+
+    show = draw
 
     def get_tk_widget(self):
         """returns the Tk widget used to implement FigureCanvasTkAgg.
@@ -159,6 +163,7 @@ class FigureManagerTkAgg(FigureManagerBase):
         self.window.minsize(int(w*3/4),int(h*3/4))
         self.toolbar = NavigationToolbar( canvas, self )
         self.toolbar.update()
+        self.canvas._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
 
         def destroy(*args):
             self.window = None
@@ -171,13 +176,8 @@ class FigureManagerTkAgg(FigureManagerBase):
 
     def show(self):
         _focus = windowing.FocusManager()
-        if self.window is None:
-            self.__init__(self.canvas, self._num)
         self.window.deiconify()
-        self.canvas.show()
-        self.canvas._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
         self.canvas.draw()
-        self.window.update_idletasks()
         
     def add_subplot(self, *args, **kwargs):
         a = FigureManagerBase.add_subplot(self, *args, **kwargs)

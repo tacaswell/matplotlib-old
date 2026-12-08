@@ -20,6 +20,9 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.62  2004/05/21 14:41:32  jdh2358
+# added frameon for figure
+#
 # Revision 1.61  2004/05/14 18:23:35  jdh2358
 # new transformation / artist constructors
 #
@@ -260,7 +263,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.61 2004/05/14 18:23:35 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.62 2004/05/21 14:41:32 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -1126,14 +1129,14 @@ def show():
     if not matplotlib.is_interactive():
         wxapp.MainLoop()
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
     # in order to expose the Figure constructor to the matlab
     # interface we need to create the figure here
     DEBUG_MSG("new_figure_manager()", 3, None)
-    fig = Figure(*args)
+    fig = Figure(*args, **kwargs)
     frame = FigureFrameWx(num, fig)
     figmgr = frame.get_figure_manager()
     if matplotlib.is_interactive():

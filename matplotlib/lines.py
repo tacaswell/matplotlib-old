@@ -13,6 +13,7 @@ from numerix import Float, alltrue, arange, array, logical_and,\
 
 from artist import Artist
 from cbook import True, False
+from collections import RegularPolyCollection, PolyCollection
 from colors import colorConverter
 from patches import bbox_artist
 from transforms import lbwh_to_bbox
@@ -67,6 +68,7 @@ class Line2D(Artist):
         self._markeredgecolor = markeredgecolor
 
         self.verticalOffset = None        
+        self._useDataClipping = rcParams['lines.data_clipping']
         self.set_data(xdata, ydata)
         self._lineStyles =  {
             '-'  : self._draw_solid,
@@ -112,7 +114,7 @@ class Line2D(Artist):
         self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
-        self._useDataClipping = rcParams['lines.data_clipping']
+
         
     def get_window_extent(self, renderer):
         x, y = self._get_numeric_clipped_data_in_range()
@@ -133,17 +135,19 @@ class Line2D(Artist):
             width += ms
             height += ms
         return lbwh_to_bbox( left, bottom, width, height)
-        
+
+
     def set_data(self, x, y):
         try: del self._xc, self._yc
         except AttributeError: pass
 
         self._x = asarray(x, Float)
         self._y = asarray(y, Float)
+
         if len(self._y)==1 and len(self._x)>1:
             self._y = self._y*ones(self._x.shape, Float)
 
-        self._xsorted = self._is_sorted(self._x)
+        if self._useDataClipping: self._xsorted = self._is_sorted(self._x)
 
     def set_data_clipping(self, b):
         'b is a boolean that sets whether data clipping is on'
@@ -217,13 +221,13 @@ class Line2D(Artist):
 
         
     def _set_clip(self):
-
+        
         if not self._useDataClipping: return
         try: self._xmin, self._xmax
         except AttributeError: indx = arange(len(self._x))
         else:
             if len(self._x)==1:
-                indx = 0
+                indx = [0]
             elif self._xsorted:
                 # for really long signals, if we know they are sorted
                 # on x we can save a lot of time using search sorted
@@ -244,7 +248,6 @@ class Line2D(Artist):
                 indx = nonzero(
                     logical_and( self._x>=self._xmin,
                                  self._x<=self._xmax ))
-        
 
         self._xc = take(self._x, indx)
         self._yc = take(self._y, indx)
@@ -361,13 +364,26 @@ class Line2D(Artist):
 
 
     def _draw_circle(self, renderer, gc, xt, yt):
-        w = h = renderer.points_to_pixels(self._markersize)
 
+        w = h = renderer.points_to_pixels(self._markersize)
         
         rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):
             renderer.draw_arc(gc, rgbFace,
                               x, y, w, h, 0.0, 360.0)
+        
+
+    def _draw_circle_collection(self, renderer):        
+        colors = ( colorConverter.to_rgba(self._color, self.get_alpha()), )
+        collection = RegularPolyCollection(
+            self.figure.dpi,
+            numsides=20, rotation=0, sizes=(self._markersize,),
+            facecolors = colors,
+            offsets = zip(self._x, self._y),
+            transOffset = self._transform,             
+            )
+        collection.draw(renderer)
+        
 
     def _draw_triangle_up(self, renderer, gc, xt, yt):
         

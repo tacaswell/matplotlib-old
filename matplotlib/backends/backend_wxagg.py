@@ -67,7 +67,7 @@ class FigureCanvasWxAgg(FigureCanvasWx):
         agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
     
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
@@ -75,7 +75,7 @@ def new_figure_manager(num, *args):
     # interface we need to create the figure here
     DEBUG_MSG("new_figure_manager()", 3, None)
 
-    fig = Figure(*args)
+    fig = Figure(*args, **kwargs)
     frame = FigureFrameWxAgg(num, fig)
     figmgr = frame.get_figure_manager()
     if matplotlib.is_interactive():

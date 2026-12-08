@@ -223,11 +223,11 @@ def show():
         manager.canvas.realize()
 
 
-def new_figure_manager(num, *args):
+def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
-    thisFig = Figure(*args)
+    thisFig = Figure(*args, **kwargs)
     canvas = FigureCanvasTemplate(thisFig)
     manager = FigureManagerTemplate(canvas, num)
     return manager

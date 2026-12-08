@@ -308,7 +308,7 @@ class YTick(Tick):
     def _get_text2(self, loc):
         'Get the default Text instance'
         # x in axes coords, y in data coords
-        t =  Text(x=0, y=loc,
+        t =  Text(x=1, y=loc,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='center',

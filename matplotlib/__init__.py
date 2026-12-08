@@ -113,9 +113,9 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.54'
-__revision__ = '$Revision: 1.48 $'
-__date__     = '$Date: 2004/05/19 19:55:22 $'
+__version__  = '0.54.1'
+__revision__ = '$Revision: 1.49 $'
+__date__     = '$Date: 2004/05/26 22:19:27 $'
 
 import sys, os
 import distutils.sysconfig
@@ -424,8 +424,8 @@ if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
             break
 
 _knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1,
-                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'TkAgg':1,
-                  'WXAgg':1,}
+                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
+                  'TkAgg':1, 'WXAgg':1,}
 
 def use(arg):
     """

@@ -20,6 +20,8 @@ elif backend=='Paint':
          error_msg, new_figure_manager
 elif backend=='Agg':
     from backend_agg import new_figure_manager
+elif backend=='SVG':
+    from backend_svg import new_figure_manager
 elif backend=='GTKGD':
     from backend_gtkgd import \
          error_msg, draw_if_interactive, show, new_figure_manager

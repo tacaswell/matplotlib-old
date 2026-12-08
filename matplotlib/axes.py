@@ -356,8 +356,7 @@ class Axes(Artist):
         # if no data is set currently, the bbox will ignore it's
         # limits and set the bound to be the bounds of the xydata.
         # Otherwise, it will compute the bounds of it's current data
-        # and the data in xydata
-
+        # and the data in xydata        
         self.dataLim.update(xys, not self.has_data())
 
     def add_line(self, l):
@@ -376,8 +375,15 @@ class Axes(Artist):
             # transforms necessary
             minx, maxx = min(xdata), max(xdata)
             miny, maxy = min(ydata), max(ydata)
-            corners = ( (minx, miny), (maxx, maxy) )
+            if minx==maxx:
+                minx -= 0.001*minx
+                maxx += 0.001*maxx
 
+            if miny==maxy:
+                miny -= 0.001*miny
+                maxy += 0.001*maxy
+                
+            corners = ( (minx, miny), (maxx, maxy) )
             self.update_datalim(corners)
 
         l.set_clip_box(self.bbox)
@@ -417,7 +423,7 @@ class Axes(Artist):
         self.viewLim.intervaly().set_bounds(vmin, vmax)
 
     def bar(self, left, height, width=0.8, bottom=0,
-            color='b', yerr=None, xerr=None, capsize=3
+            color='b', yerr=None, xerr=None, ecolor='k', capsize=3
             ):
         """
         BAR(left, height)
@@ -435,6 +441,7 @@ class Axes(Artist):
         on the bar chart
 
         color specifies the color of the bar
+        ecolor specifies the color of any errorbar
 
         capsize determines the length in points of the error bar caps
 
@@ -497,13 +504,10 @@ class Axes(Artist):
  
 
         if xerr is not None or yerr is not None:
-            l1, l2 = self.errorbar(
+            self.errorbar(
                 left+0.5*width, bottom+height,
                 yerr=yerr, xerr=xerr,
-                fmt='o', capsize=capsize)
-            for line in l1:
-                line.set_markerfacecolor('k')
-                line.set_markeredgecolor('k')
+                fmt=None, ecolor=ecolor, capsize=capsize)
         return patches
 
 
@@ -633,7 +637,8 @@ class Axes(Artist):
 
 
 
-    def errorbar(self, x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
+    def errorbar(self, x, y, yerr=None, xerr=None,
+                 fmt='b-', ecolor='k', capsize=3):
         """
         Plot x versus y with error deltas in yerr and xerr.
         Vertical errorbars are plotted if yerr is not None
@@ -682,9 +687,9 @@ class Axes(Artist):
         
         def get_ybar_cap(x, y):
             l = Line2D( xdata=(x, x), ydata=(y, y),
-                        color='k',
+                        color=ecolor,
                         marker='_',
-                        markersize=capsize,
+                        markersize=2*capsize,
                         )
             self._set_artist_props(l)
             l.set_data_clipping(False)
@@ -692,9 +697,9 @@ class Axes(Artist):
 
         def get_xbar_cap(x, y):
             l = Line2D( xdata=(x, x), ydata=(y, y),
-                        color='k',
+                        color=ecolor,
                         marker='|',
-                        markersize=capsize,
+                        markersize=2*capsize,
                         )
             self._set_artist_props(l)
             l.set_data_clipping(False)
@@ -711,8 +716,15 @@ class Axes(Artist):
                 right = x+xerr[1]
 
             # horizontal errorbars
-            l.extend( self.hlines(y, x, left) )
-            l.extend( self.hlines(y, x, right) )
+            hl = self.hlines(y, x, left)
+            for line in hl: line.set_color(ecolor)
+            l.extend( hl )            
+
+
+            hl = self.hlines(y, x, right)
+            for line in hl: line.set_color(ecolor)
+            l.extend( hl )            
+
             # bar caps
             for yval, lval, rval in zip(y, left, right):
                 l1 = get_xbar_cap(lval, yval) 
@@ -734,8 +746,13 @@ class Axes(Artist):
             # base the bar-end length on the overall horizontal plot dimension
 
             # vertical errorbars
-            l.extend( self.vlines(x, y, lower) )
-            l.extend( self.vlines(x, y, upper) )
+            vl = self.vlines(x, y, lower)
+            for line in vl: line.set_color(ecolor)
+            l.extend( vl)
+
+            vl = self.vlines(x, y, upper)
+            for line in vl: line.set_color(ecolor)
+            l.extend( vl )
 
             # bar caps
             for xval, uval, lval in zip(x, upper, lower):
@@ -746,6 +763,7 @@ class Axes(Artist):
                 l.extend( (l1,l2) )
 
         self.autoscale_view()
+
         return (l0, l)
 
 
@@ -1336,10 +1354,17 @@ class Axes(Artist):
         plotting.  y are the y values at those dates.  fmt is a plot
         format string.  kwargs are passed on to plot.  See plot for more
         information.
+
+        pass converter = None if your dates are already in epoch format
         """
 
         if not self._hold: self.cla()
-        e = array([converter.epoch(thisd) for thisd in d])
+
+        if converter is not None:
+            e = array([converter.epoch(thisd) for thisd in d])
+        else:
+            e = d
+            
         assert(len(e))
         self.plot(e, y, fmt, **kwargs)
 

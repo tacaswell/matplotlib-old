@@ -41,9 +41,6 @@ class RendererBase:
         """
         return points  
 
-    def using_ft2font(self):
-        return False
-
     def get_text_extent(self, text):
         """
         Get the text extent in window coords

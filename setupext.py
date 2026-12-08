@@ -67,7 +67,8 @@ def add_base_flags(module):
                if os.path.exists(p)]
     module.include_dirs.extend(incdirs)
     module.library_dirs.extend(libdirs)
-    
+
+
 def getoutput(s):
     'get the output of a system command'
 
@@ -81,6 +82,7 @@ def add_agg_flags(module):
 
     # before adding the freetype flags since -z comes later
     module.libraries.append('png')
+    module.libraries.append('z')
     add_base_flags(module)
     module.include_dirs.extend(['src','agg2/include', '.'])
 
@@ -253,8 +255,12 @@ def build_ft2font(ext_modules, packages):
 def build_gtkagg(ext_modules, packages):
     global BUILT_GTKAGG
     if BUILT_GTKAGG: return # only build it if you you haven't already
+    deps = ['src/_gtkagg.cpp']
+    deps.extend(glob.glob('CXX/*.cxx'))
+    deps.extend(glob.glob('CXX/*.c'))
+
     module = Extension('matplotlib.backends._gtkagg',
-                       ['src/_gtkagg.cpp'],
+                       deps,
                        )
 
 

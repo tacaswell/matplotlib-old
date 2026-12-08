@@ -1,7 +1,13 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.38 2004/08/05 15:20:53 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.40 2004/09/28 18:23:36 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.40  2004/09/28 18:23:36  jdh2358
+# memleak tests
+#
+# Revision 1.39  2004/09/24 15:24:31  jdh2358
+# reorganizes py code
+#
 # Revision 1.38  2004/08/05 15:20:53  jdh2358
 # some htdocs fixes
 #
@@ -122,7 +128,7 @@ VERSION = `${PYTHON} setup.py --version`
 
 DISTFILES = API_CHANGES KNOWN_BUGS INSTALL README TODO license	\
 	CHANGELOG Makefile GOALS INTERACTIVE			\
-	MANIFEST.in matplotlib examples setup.py
+	MANIFEST.in lib lib/matplotlib lib/dateutil lib/pytz examples setup.py
 
 RELEASE = matplotlib-${VERSION}
 
@@ -141,16 +147,18 @@ release: ${DISTFILES}
 	${PYTHON} setup.py sdist --formats=gztar,zip;
 
 pyback: 
-	tar cvfz pyback.tar.gz *.py matplotlib/*.py examples/*.py matplotlib/backends/*.py unit/*.py
+	tar cvfz pyback.tar.gz *.py lib src examples/*.py  unit/*.py 
 
 htmldocs: 
 	cp examples/*.py htdocs/examples;\
-	cp .matplotlibrc INSTALL CHANGELOG NUMARRAY_ISSUES API_CHANGES htdocs/;\
+	cp -a .matplotlibrc INSTALL CHANGELOG NUMARRAY_ISSUES API_CHANGES lib/matplotlib htdocs/;\
 	${PYTHON} license.py ${VERSION} htdocs/license.html.template;\
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cfz site.tar.gz *.html screenshots tut examples gd .matplotlibrc CHANGELOG NUMARRAY_ISSUES  API_CHANGES;\
-	cd ..;\
-	cp -a matplotlib htdocs
+	tar cfz site.tar.gz *.html screenshots tut examples gd .matplotlibrc CHANGELOG NUMARRAY_ISSUES  API_CHANGES;
+
+
+
+
 

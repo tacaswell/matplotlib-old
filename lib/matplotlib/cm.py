@@ -5,6 +5,7 @@ This module contains the instantiations of color mapping classes
 import colors
 from matplotlib import verbose
 from matplotlib import rcParams
+from matplotlib.numerix import asarray
 from numerix import nx
 LUTSIZE = rcParams['image.lut']
 
@@ -413,9 +414,15 @@ class ScalarMappable:
         self.norm = norm
         self.cmap = cmap
         self.observers = []
-        
+        self.colorbar = None
+
+    def set_colorbar(self, im, ax):
+        'set the colorbar image and axes associated with mappable'
+        self.colorbar = im, ax
+
     def to_rgba(self, x, alpha=1.0):
         # assume normalized rgb, rgba
+        x = asarray(x)
         if len(x.shape)>2: return x
         x = self.norm(x)
         return self.cmap(x, alpha)
@@ -428,6 +435,9 @@ class ScalarMappable:
         'set the norm limits for image scaling'
         self.norm.vmin = vmin
         self.norm.vmax = vmax
+        if self.colorbar is not None:
+            im, ax = self.colorbar
+            ax.set_ylim((vmin, vmax))
         self.changed()
         
     def set_cmap(self, cmap):

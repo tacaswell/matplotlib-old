@@ -2,6 +2,21 @@
 font data tables for truetype and afm computer modern fonts
 """
 
+# this dict maps symbol names to fontnames, glyphindex.  To get the
+# glyph index from the character code, you have to use a reverse
+# dictionary grom font.get_charmaps, eg,
+"""
+from matplotlib.ft2font import FT2Font
+font = FT2Font('/usr/local/share/matplotlib/cmr10.ttf')
+codes = font.get_charmap().items()
+rd = dict([(charcode, glyphind) for glyphind,charcode in codes])
+items = rd.items()
+items.sort()
+
+for charcode, glyphind in items:
+    print charcode, glyphind
+"""
+
 latex_to_bakoma = {
 
     r'\oint'                : ('cmex10',  45),
@@ -91,6 +106,7 @@ latex_to_bakoma = {
     r'\nu'                  : ('cmmi10',  34),
     r'\xi'                  : ('cmmi10',   7),
     r'\pi'                  : ('cmmi10',  36),
+    r'\kappa'               : ('cmmi10',  30),    
     r'\rho'                 : ('cmmi10',  39),
     r'\sigma'               : ('cmmi10',  21),
     r'\tau'                 : ('cmmi10',  43),
@@ -121,6 +137,18 @@ latex_to_bakoma = {
     r'['                    : ('cmr10',   62),
     r'\rightbracket'        : ('cmr10',   72),
     r']'                    : ('cmr10',   72),
+
+    # these are mathml names, I think.  I'm just using them for the
+    # tex methods noted
+    r'\circumflexaccent'    : ('cmr10',   124), # for \hat
+    r'\combiningbreve'      : ('cmr10',   81),  # for \breve
+    r'\combiningoverline'   : ('cmr10',   131),  # for \bar
+    r'\combininggraveaccent' : ('cmr10', 114), # for \grave
+    r'\combiningacuteaccent' : ('cmr10', 63), # for \accute
+    r'\combiningdiaeresis' : ('cmr10', 91), # for \ddot
+    r'\combiningtilde' : ('cmr10', 75), # for \tilde
+    r'\combiningrightarrowabove' : ('cmmi10', 110), # for \vec
+    r'\combiningdotabove' : ('cmr10', 26), # for \dot
 
     r'\leftarrow'           : ('cmsy10',  12),
     r'\uparrow'             : ('cmsy10',  25),
@@ -169,6 +197,7 @@ latex_to_bakoma = {
     r'\langle'              : ('cmsy10',   3),
     r'\rangle'              : ('cmsy10',  88),
     r'\mid'                 : ('cmsy10',  47),
+    r'\vert'                : ('cmsy10',  47),
     r'\Vert'                : ('cmsy10',  44),
     r'\updownarrow'         : ('cmsy10',  94),
     r'\Updownarrow'         : ('cmsy10',  53),
@@ -420,6 +449,7 @@ ams_type1 = {
     r'\langle'            : ( 'cmsy10', '68'),
     r'\rangle'            : ( 'cmsy10', '69'),
     r'\mid'               : ( 'cmsy10', '6A'),
+    r'\vert'              : ( 'cmsy10', '6A'),
     r'\Vert'              : ( 'cmsy10', '6B'),
     r'\updownarrow'       : ( 'cmsy10', '6C'),
     r'\Updownarrow'       : ( 'cmsy10', '6D'),

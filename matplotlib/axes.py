@@ -10,6 +10,10 @@ from artist import Artist
 from axis import XTick, YTick, XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, True, False
 from colors import ColormapJet, Grayscale
+from dates import SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
+from ticker import YearLocator, MonthLocator, WeekdayLocator, \
+     DayLocator, HourLocator, MinuteLocator, DateFormatter
+
 from image import Image
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
@@ -20,6 +24,7 @@ from patches import Rectangle, Circle, Polygon, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bound2D, Transform
+from font_manager import FontProperties
 
 # build a string to constants dict for images
 
@@ -254,7 +259,9 @@ class Axes(Artist):
 
     """
 
-    def __init__(self, fig, position, axisbg = rcParams['axes.facecolor']):
+    def __init__(self, fig, position,
+                 axisbg = rcParams['axes.facecolor'],
+                 frameon = True):
         bbox = Bound2D(0,0,1,1) # resize will update
         Artist.__init__(self, fig.dpi, bbox) 
 
@@ -263,6 +270,7 @@ class Axes(Artist):
         # these next two calls must be made immediately after both
         # axis are built since they are tightly coupled
         self._axisbg = axisbg
+        self._frameon = frameon
         
 
         self.cla()
@@ -285,20 +293,22 @@ class Axes(Artist):
             self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData,
             command='fill')
 
-        self._gridOn = False
+        self._gridOn = rcParams['axes.grid']
         self._lines = []
         self._patches = []
         self._text = []     # text in axis coords
         self._tables = []
+        self._artists = []
         self._legend = None
         self._image = None
         self._imExtent = None
-        
+
         self.grid(self._gridOn)
         self._title =  Text(
             self.dpi, 
             self.bbox, 
-            x=0.5, y=1.02, text='', fontsize=14,
+            x=0.5, y=1.02, text='',
+            fontproperties=FontProperties(size=rcParams['axes.titlesize']),
             verticalalignment='bottom',
             horizontalalignment='center',
             transx = self.xaxis.transAxis,
@@ -321,7 +331,11 @@ class Axes(Artist):
 
     def _pass_func(self, *args, **kwargs):
         pass
-    
+
+    def add_artist(self, a):
+        "Add any artist to the axes"
+        self._artists.append(a)
+
     def add_line(self, line):
         "Add a line to the list of plot lines"
         self.xaxis.datalim.update(line.get_xdata())
@@ -507,8 +521,10 @@ class Axes(Artist):
         self.set_ylabel('Cross Spectrum Magnitude (dB)')
         self.grid(True)
         vmin, vmax = self.yaxis.viewlim.bounds()
+
         intv = vmax-vmin
         step = 10*int(log10(intv))
+        
         ticks = arange(math.floor(vmin), math.ceil(vmax)+1, step)
         self.set_yticks(ticks)
 
@@ -523,7 +539,7 @@ class Axes(Artist):
             self.update_viewlim()
 
         if self.axison:
-            self._axesPatch.draw(renderer)
+            if self._frameon: self._axesPatch.draw(renderer)
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
@@ -542,6 +558,10 @@ class Axes(Artist):
         self._title.draw(renderer)
         if 0: bbox_artist(self._title, renderer)
         # optional artists
+        for a in self._artists:
+            a.draw(renderer)
+
+
         if self._legend is not None:
             self._legend.draw(renderer)
 
@@ -730,6 +750,7 @@ class Axes(Artist):
         "Get the x axis range [xmin, xmax]"
         return self.xaxis.viewlim.bounds()
 
+
     def get_xticklabels(self):
         "Get the xtick labels as a list of Text instances"
         return self.xaxis.get_ticklabels()
@@ -767,7 +788,7 @@ class Axes(Artist):
         "Return the y ticks as a list of locations"
         return self.yaxis.get_ticklocs()  
 
-    def grid(self,b):
+    def grid(self, b):
         "Set the axes grids on or off; b is a boolean"
         self.xaxis.grid(b)
         self.yaxis.grid(b)
@@ -794,6 +815,11 @@ class Axes(Artist):
         return n, bins, patches
 
 
+    def set_frame_on(self, b):
+        """
+        Set whether the axes rectangle patch is drawn with boolean b
+        """
+        self._frameon = b
     def set_image_extent(self, xmin, xmax, ymin, ymax):
         """
         Set the dat units of the image.  This is useful if you want to
@@ -820,7 +846,7 @@ class Axes(Artist):
         If X is MxNx3, assume RGB
         If X is MxNx4, assume RGBA
 
-        cmap is a ColorMap instance
+        cmap is a colors.Colormap instance
         
         An Image instance is returned
 
@@ -828,18 +854,26 @@ class Axes(Artist):
         index is the lower right
         """
 
+        if (cmap is None or cmap.color == "gray") and len(X.shape) == 2:
+            is_grayscale = 1
+        else:
+            is_grayscale = 0
+            
         if cmap is not None:
             X = cmap.array_as_rgb(X)
+
         im = Image(self.dpi, self.bbox, self.xaxis.viewlim, self.yaxis.viewlim)
         im.fromarray(X)
+        im._im.is_grayscale = is_grayscale
         self._image = im
+        
         if self._imExtent is not None:
             # call this again so it can update image and viewlim accordingly
             self.set_image_extent(*self._imExtent) 
         else:
             numrows, numcols = im.get_size()
             # the number of rows is along the vertical axis
-            self.set_image_extent(0, numcols-1, 0, numrows-1) 
+            self.set_image_extent(0, numcols, 0, numrows) 
         return im
         
     def in_axes(self, xwin, ywin):
@@ -1001,6 +1035,10 @@ class Axes(Artist):
 
         pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
 
+        pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
+        matrix C using rectangle patches using a custom colormap derived
+        from matplotlib.colors.Colormap.  You must pass this as a kwarg.
+
         Shading:
 
           The optional keyword arg shading ('flat' or 'faceted') will
@@ -1052,7 +1090,7 @@ class Axes(Artist):
         Nx, Ny = X.shape
         
 
-        cmap = ColormapJet(256)
+        cmap = kwargs.get('cmap', ColormapJet(256))
         cmin = MLab.min(MLab.min(C))
         cmax = MLab.max(MLab.max(C))
 
@@ -1119,6 +1157,52 @@ class Axes(Artist):
         self.yaxis.autoscale_view()
         return lines
 
+    def plot_date(self, d, y, converter, fmt='bo', **kwargs):
+        """
+        plot_date(d, y, converter, fmt='bo', **kwargs)
+
+        d is a sequence of dates; converter is a dates.DateConverter
+        instance that converts your dates to seconds since the epoch for
+        plotting.  y are the y values at those dates.  fmt is a plot
+        format string.  kwargs are passed on to plot.  See plot for more
+        information.
+        """
+        e = array([converter.epoch(thisd) for thisd in d])
+        assert(len(e))
+        self.plot(e, y, fmt, **kwargs)
+
+        span  = max(e)-min(e)
+        hours  = span/SEC_PER_HOUR
+        days   = span/SEC_PER_DAY
+        weeks  = span/SEC_PER_WEEK
+        months = span/(SEC_PER_WEEK*12)  # approx        
+        years  = span/(SEC_PER_WEEK*52)   # approx
+
+        numticks = 5
+        if years>numticks:
+            locator = YearLocator(int(years/numticks))  # define
+            fmt = '%Y'
+        elif months>numticks:
+            locator = MonthLocator(int(months/numticks))  # define
+            fmt = '%b %Y'
+        elif weeks>numticks:
+            locator = WeekdayLocator(0) 
+            fmt = '%b %d'
+        elif days>numticks:
+            locator = DayLocator(0) 
+            fmt = '%b %d'
+        elif hours>numticks:
+            locator = HourLocator(1) 
+            fmt = '%H'
+        else:
+            locator = MinuteLocator(1) 
+            fmt = '%H:%M'
+
+        formatter = DateFormatter(fmt)
+        self.xaxis.set_major_locator(locator)
+        self.xaxis.set_minor_locator(formatter)        
+            
+        
     def psd(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
             window=mlab.window_hanning, noverlap=0):
         """
@@ -1166,7 +1250,20 @@ class Axes(Artist):
 
         return pxx, freqs
 
+    def get_position(self):
+        """
+        Return the axes position 
+        """
+        return self._position
 
+    def set_position(self, pos):
+        """
+        Set the axes position with pos = left, bottom, width, height
+        in relative 0,1 coords
+        """
+        self._position = pos
+        self.resize()
+        
     def resize(self):
         l,b,w,h = self.figure.bbox.get_bounds()
         l = l + self._position[0]*w
@@ -1261,7 +1358,7 @@ class Axes(Artist):
 
         """
         override = {
-            'fontsize' : rcParams['axes.titlesize'],
+            'fontproperties': FontProperties(size=rcParams['axes.titlesize']),
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left'
             }
@@ -1291,7 +1388,9 @@ class Axes(Artist):
         "Set the limits for the xaxis; v = [xmin, xmax]"
 
         xmin, xmax = v
+
         self.xaxis.viewlim.set_bounds(xmin, xmax)
+        self.xaxis.viewlimset = True
         for line in self._lines:
             line.set_xclip(xmin, xmax)
         
@@ -1307,7 +1406,7 @@ class Axes(Artist):
 
     def set_xticks(self, ticks):
         "Set the x ticks with list of ticks"
-        self.xaxis.set_ticks(ticks)
+        return self.xaxis.set_ticks(ticks)
         
 
     def set_ylabel(self, ylabel, fontdict=None, **kwargs):
@@ -1317,7 +1416,7 @@ class Axes(Artist):
         Defaults override is
 
             override = {
-               'fontsize'            : 10,
+               'fontproperties'      : see FontProperties()
                'verticalalignment'   : 'center',
                'horizontalalignment' : 'right',
                'rotation'='vertical' : }
@@ -1335,7 +1434,8 @@ class Axes(Artist):
         "Set the limits for the xaxis; v = [ymin, ymax]"
         ymin, ymax = v
         self.yaxis.viewlim.set_bounds(ymin, ymax)
-
+        self.yaxis.viewlimset = True
+        
     def set_yscale(self, value):
         self.yaxis.set_scale(value)
 
@@ -1488,14 +1588,14 @@ class Axes(Artist):
 
         If len(args) the override dictionary will be:
 
-          'fontsize'            : 10,
+          'fontproperties'      : see FontProperties
           'verticalalignment'   : 'bottom',
           'horizontalalignment' : 'left'
 
 
         **kwargs can in turn be used to override the override, as in
 
-          a.text(x,y,label, fontsize=12)
+          a.text(x,y,label, fontpropeties=FontProperties(size=12))
         
         will have verticalalignment=bottom and
         horizontalalignment=left but will have a fontsize of 12
@@ -1503,10 +1603,7 @@ class Axes(Artist):
         
         The Text defaults are
             'color'               : 'k',
-            'fontname'            : 'Sans',
-            'fontsize'            : 10,
-            'fontweight'          : 'bold',
-            'fontangle'           : 'normal',
+            'fontproperties'      : see FontProperties
             'horizontalalignment' : 'left'
             'rotation'            : 'horizontal',
             'verticalalignment'   : 'bottom',
@@ -1529,7 +1626,7 @@ class Axes(Artist):
 
         """
         override = {
-            'fontsize' : rcParams['text.fontsize'],
+            'fontproperties': FontProperties(),
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left',
             'transx' : self.xaxis.transData,
@@ -1541,7 +1638,8 @@ class Axes(Artist):
             dpi=self.dpi,
             bbox = self.bbox,
             x=x, y=y, text=text,
-            **override)
+            )
+        t.update_properties(override)
 
         self._text.append(t)
         return t

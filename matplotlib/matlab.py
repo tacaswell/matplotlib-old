@@ -102,9 +102,11 @@ Time series analysis
 Other
 
   angle     - the angle of a complex array
+  load     - load ASCII data into array
   polyfit   - fit x, y to an n-th order polynomial
   polyval   - evaluate an n-th order polynomial
   roots     - the roots of the polynomial coefficients in p
+  save      - save an array to an ASCII file
   trapz     - trapezoidal integration
 
 
@@ -292,8 +294,7 @@ def axes(*args, **kwargs):
         return arg
     else:
         rect = arg
-        bg = kwargs.get('axisbg', 'w')
-        ret = get_current_fig_manager().add_axes(rect, bg)
+        ret = get_current_fig_manager().add_axes(rect, **kwargs)
         return ret
 
 
@@ -329,7 +330,7 @@ def bar(*args, **kwargs):
     except Exception, msg:
         s = exception_to_str(msg)
         error_msg(s)
-        raise RuntimeError('Could not exectute bar')
+        raise RuntimeError(msg)
     draw_if_interactive()
     return patches
 
@@ -693,7 +694,7 @@ def imshow(*args, **kwargs):
      If X is MxNx4, assume RGBA
 
      IMSHOW(X, cmap)
-     cmap is a ColorMap instance used to make a pseudo-color plot
+     cmap is a colors.Colormap instance used to make a pseudo-color plot
     
     An Image instance is returned
     """
@@ -764,6 +765,54 @@ def legend(*args, **kwargs):
 
     return gca().legend(*args, **kwargs)
 
+def load(fname):
+    """
+    Load ASCII data from fname into an array and return the array.
+
+    The data must be regular, same number of values in every row
+
+    fname can be a filename or a file handle
+
+    matfile data is not currently supported, but see
+    Nigel Wade's matfile ftp://ion.le.ac.uk/matfile/matfile.tar.gz
+
+    Example usage:
+
+    x,y = load('test.dat')  # data in two columns
+
+    X = load('test.dat')    # a matrix of data
+
+    x = load('test.dat')    # a single column of data
+
+    """
+
+    if is_string_like(fname):
+        fh = file(fname)
+    elif hasattr(fname, seek):
+        fh = fname
+    else:
+        raise ValueError('fname must be a string or file handle')
+    
+    X = []
+    numCols = None
+    for line in fh:
+        line = line.strip()
+        if not len(line): continue
+        row = [float(val) for val in line.split()]
+        thisLen = len(row)
+        if numCols is not None and thisLen != numCols:
+            raise ValueError('All rows must have the same number of columns')
+        X.append(row)
+
+    X = array(X)
+    r,c = X.shape
+    if r==1 or c==1:
+        X.shape = max([r,c]),
+    return X
+
+
+    
+            
 
 def loglog(*args, **kwargs):
     """
@@ -785,6 +834,10 @@ def pcolor(*args, **kwargs):
     
     pcolor(C) - make a pseudocolor plot of matrix C using
     rectangle patches
+
+    pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
+    matrix C using rectangle patches using a custom colormap derived
+    from matplotlib.colors.Colormap.  You must pass this as a kwarg.
 
     This function is currently very slow.  Consider using imshow with
     a colormap in it's place
@@ -943,6 +996,27 @@ def plot(*args, **kwargs):
         return lines
 
 
+
+def plot_date(*args, **kwargs):
+    """
+    PLOT_DATE(d, y, converter, fmt='bo', **kwargs)
+
+    d is a sequence of dates; converter is a dates.DateConverter
+    instance that converts your dates to seconds since the epoch for
+    plotting.  y are the y values at those dates.  fmt is a plot
+    format string.  kwargs are passed on to plot.  See plot for more
+    information.
+    """
+    
+    try: lines =  gca().plot_date(*args, **kwargs)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+    else:
+        draw_if_interactive()
+        return lines
+
+
 def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         window=mlab.window_hanning, noverlap=0):
     """
@@ -984,9 +1058,40 @@ def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         return ret
     
         
+def save(fname, X, fmt='%1.4f'):
+    """
+    Save the data in X to file fname using fmt string to convert the
+    data to strings
 
+    fname can be a filename or a file handle    
 
+    Example usage:
 
+    save('test.out', X)         # X is an array
+    save('test1.out', (x,y,z))  # x,y,z equal sized 1D arrays
+    save('test2.out', x)        # x is 1D
+    save('test3.out', x, fmt='%1.4e')  # use exponential notation
+
+    """
+
+    if is_string_like(fname):
+        fh = file(fname, 'w')
+    elif hasattr(fname, seek):
+        fh = fname
+    else:
+        raise ValueError('fname must be a string or file handle')
+
+    
+    X = asarray(X)
+    origShape = None
+    if len(X.shape)==1:
+        origShape = X.shape
+        X.shape = len(X), 1
+    for row in X:
+        fh.write(' '.join([fmt%val for val in row]) + '\n')
+
+    if origShape is not None:
+        X.shape = origShape
 def savefig(*args, **kwargs):
     """
     def savefig(fname, dpi=150, facecolor='w', edgecolor='w',

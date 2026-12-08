@@ -34,6 +34,9 @@ elif backend=='GD':
 elif backend=='WX':
     from backend_wx import \
          error_msg, draw_if_interactive, show, new_figure_manager, Toolbar
+elif backend=='WXAgg':
+    from backend_wxagg import \
+         error_msg, draw_if_interactive, show, new_figure_manager, Toolbar
 else:
     raise ValueError, 'Unrecognized backend %s' % backend
     

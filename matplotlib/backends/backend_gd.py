@@ -31,7 +31,7 @@ from matplotlib.cbook import enumerate, True, False, pieces, is_string_like
 from matplotlib.colors import colorConverter
 from matplotlib.figure import Figure
 from matplotlib.transforms import Bound2D
-from ttf_font_manager import fontManager
+from matplotlib.font_manager import fontManager
 
 # support old font names
 if (os.environ.has_key('GDFONTPATH') and not
@@ -77,7 +77,8 @@ class RendererGD(RendererBase):
 
         text = t.get_text()
         size = t.get_fontsize()
-        font = fontManager.findfont(t)
+        prop = t.get_font_properties()
+        font = fontManager.findfont(prop)
 
         scale = self.get_text_scale(t)
         try:
@@ -207,7 +208,8 @@ class RendererGD(RendererBase):
         """
         text = t.get_text()
         size = t.get_fontsize()
-        font = fontManager.findfont(t)
+        prop = t.get_font_properties()
+        font = fontManager.findfont(prop)
 
         ox, oy = self.compute_text_offsets(t)
         x = int(x+ox)
@@ -265,7 +267,8 @@ class RendererGD(RendererBase):
 
         text = t.get_text()
         size = t.get_fontsize()
-        font = fontManager.findfont(t)
+        prop = t.get_font_properties()
+        font = fontManager.findfont(prop)
 
         x,y = t.get_xy_display()
         ox, oy = self.compute_text_offsets(t)

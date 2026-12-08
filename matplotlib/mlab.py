@@ -293,7 +293,8 @@ def corrcoef(*args):
     
     C = cov(X)
     d = resize(diagonal(C), (2,1))
-    r = divide(C,sqrt(matrixmultiply(d,transpose(d))))
+    denom = sqrt(matrixmultiply(d,transpose(d)))
+    r = divide(C,denom)
     try: return r.real
     except AttributeError: return r
 
@@ -337,6 +338,8 @@ def polyfit(x,y,N):
 
     """
 
+    x = asarray(x)
+    y = asarray(y)
     y = reshape(y, (len(y),1))
     X = Matrix(vander(x, N+1))
     Xt = Matrix(transpose(X))

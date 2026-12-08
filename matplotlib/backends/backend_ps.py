@@ -15,10 +15,15 @@ from matplotlib.cbook import iterable, is_string_like, flatten, enumerate,\
      get_recursive_filelist, True, False
 
 from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
+from matplotlib.ft2font import FT2Font
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.text import Text
 from matplotlib.transforms import Bound1D, Bound2D, Transform
 from matplotlib import rcParams
+
+from matplotlib.numerix import fromstring, UInt8, Float32
+import binascii
 
 defaultPaperSize = 8.5,11
 
@@ -47,25 +52,25 @@ class RendererPS(RendererBase):
         specifications
         """
 
-        name = t.get_fontname()
-        weight = t.get_fontweight()
-        angle = t.get_fontangle()
-        size = t.get_fontsize()
-        
-        afm = _fontManager.findfont(name, weight, angle)
+        prop = t.get_font_properties()
+        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
 
-        l, b, w, h = afm.get_str_bbox(t.get_text())        
-        w *= 0.001*size
-        h *= 0.001*size
+        text = t.get_text()
+        l,b,w,h = font.get_str_bbox(text)
+
+        fontsize = prop.get_size_in_points()
+        w *= 0.001*fontsize
+        h *= 0.001*fontsize
 
         halign = t.get_horizontalalignment()
         valign = t.get_verticalalignment()
         if t.get_rotation()=='vertical':
             w, h = h, w
-            if halign=='center': offsetx = -w/2
-            elif halign=='right': offsetx = -w
-            else: offsetx = 0
 
+            if halign=='center': offsetx = w/2
+            elif halign=='right': offsetx = 0
+            else: offsetx = w
+            
             if valign=='center': offsety = -h/2
             elif valign=='top': offsety = -h
             else: offsety = 0
@@ -77,9 +82,9 @@ class RendererPS(RendererBase):
             if valign=='center': offsety = -h/2
             elif valign=='top': offsety = -h
             else: offsety = 0
-
-        return (offsetx, offsety)
         
+        return (offsetx, offsety)
+    
     def draw_postscript(self, ps):
         self._pswriter.write(ps)
         
@@ -120,30 +125,87 @@ class RendererPS(RendererBase):
         # todo: is there a better way to draw points in postscript?
         self.draw_line(gc, x, y, x+1, y+1)
 
+    def _rgba(self, im):
+        return im.as_str()
+    
+    def _rgb(self, im):
+        rgbat = im.as_str()
+        rgba = fromstring(rgbat[2], typecode=UInt8)
+        rgba.shape = (rgbat[0], rgbat[1], 4)
+        rgb = rgba[:,:,:3]
+        return rgbat[0], rgbat[1], rgb.tostring()
+
+    def _gray(self, im, rc=0.3, gc=0.59, bc=0.11):
+        rgbat = im.as_str()
+        rgba = fromstring(rgbat[2], typecode=UInt8)
+        rgba.shape = (rgbat[0], rgbat[1], 4)
+        r = rgba[:,:,0].astype(Float32)
+        g = rgba[:,:,1].astype(Float32)
+        b = rgba[:,:,2].astype(Float32)
+        gray = (r*rc + g*gc + b*bc).astype(UInt8)
+        return rgbat[0], rgbat[1], gray.tostring()
+
+    def _hex_lines(self, s, chars_per_line=128):
+        s = binascii.b2a_hex(s)
+        nhex = len(s)
+        lines = []
+        for i in range(0,nhex,chars_per_line):
+            limit = min(i+chars_per_line, nhex)
+            lines.append(s[i:limit])
+        return lines
+
+    def draw_image(self, x, y, im):
+        if im.is_grayscale:
+            w, h, bits = self._gray(im)
+            imagecmd = "image"
+        else:
+            w, h, bits = self._rgb(im)
+            imagecmd = "false 3 colorimage"
+        hexlines = '\n'.join(self._hex_lines(bits))
+        y -= h
+        xscale, yscale = w, h
+        if 0:
+            print "RendererPS.draw_image:"
+            print "x, y: ", x, y
+            print "xscale, yscale:", xscale, yscale
+        ps = """
+        gsave
+        figure_clip
+        %(x)s %(y)s translate
+        %(xscale)s %(yscale)s scale
+        /DataString %(w)s string def
+        %(w)s %(h)s 8 [ %(w)s 0 0 -%(h)s 0 %(h)s ]
+        {
+           currentfile DataString readhexstring pop
+        } bind %(imagecmd)s
+        %(hexlines)s
+        grestore
+        """ % locals()
+        self.draw_postscript(ps)
+
     def draw_text(self, gc, x, y, t):
         """
         draw a Text instance
         """
 
-        name = t.get_fontname()
-        weight = t.get_fontweight()
-        angle = t.get_fontangle()
-        fontsize = t.get_fontsize()
-        text = t.get_text()        
-        afm = _fontManager.findfont(name, weight, angle)
-        l,b,w,h = afm.get_str_bbox(text)
+        prop = t.get_font_properties()
+        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
+        
+        text = t.get_text()
+        l,b,w,h = font.get_str_bbox(text)
 
         if text=='': return
 
         ox, oy = self.compute_text_offsets(t)
 
         if t.get_rotation()=='vertical':
-            pos = _nums_to_str((x, y+oy-0.001*h))
+            pos = _nums_to_str((x+ox, y+oy-0.001*h))
         else:
             pos = _nums_to_str((x+ox, y+oy))
 
-        thetext = '(%s)'%text
-        fontname = afm.get_fontname()
+        thetext = '(%s)' % text
+        fontname = font.get_fontname()
+        fontsize = prop.get_size_in_points()
         if t.get_rotation()=='vertical':
             rotate = '90 rotate'
         else:
@@ -165,9 +227,6 @@ grestore
 """ % locals()
         self.draw_postscript(ps)
         
-        
-
-
     def get_ps(self):
         return self._pswriter.getvalue()
 
@@ -175,20 +234,17 @@ grestore
     def get_text_extent(self, t):
         x, y = t.get_xy_display()
 
-        name = t.get_fontname()
-        weight = t.get_fontweight()
-        angle = t.get_fontangle()
-        size = t.get_fontsize()        
+        prop = t.get_font_properties()
+        font = AFM(file(fontManager.findfont(prop, fontext='afm')))
+        
         text = t.get_text()
-        afm = _fontManager.findfont(name, weight, angle)
+        l,b,w,h = font.get_str_bbox(text)
 
-
-        l,b,w,h = afm.get_str_bbox(text)
-
-        l *= 0.001*size
-        b *= 0.001*size
-        w *= 0.001*size
-        h *= 0.001*size
+        fontsize = prop.get_size_in_points()
+        l *= 0.001*fontsize
+        b *= 0.001*fontsize
+        w *= 0.001*fontsize
+        h *= 0.001*fontsize
         ox, oy = self.compute_text_offsets(t)
         left = x+ox+l
         bottom = y+oy+b
@@ -292,8 +348,10 @@ class FigureCanvasPS(FigureCanvasBase):
             isLandscape = False
             defaultWidth, defaultHeight = defaultPaperSize
 
-        xo = self.figure.dpi.get()*0.5*(defaultWidth - self.figure.figsize[0])
-        yo = self.figure.dpi.get()*0.5*(defaultHeight - self.figure.figsize[1])
+        dpi = self.figure.dpi.get()
+        xo = dpi*0.5*(defaultWidth - self.figure.figsize[0])
+        yo = dpi*0.5*(defaultHeight - self.figure.figsize[1])
+
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
         self.figure.set_facecolor(facecolor)
@@ -322,17 +380,33 @@ class FigureCanvasPS(FigureCanvasBase):
         self._pswriter.write(_psProlog % (pstype, bboxstr))
         self._pswriter.write(_psDefs)
         if isLandscape:
-            xoff = self.figure.dpi.get()*defaultHeight - yo
-            self._pswriter.write('%1.3f %1.3f translate\n' % (xoff, xo))
-            self._pswriter.write('90 rotate\n')
+            xo, yo = dpi*defaultHeight - yo, xo
+            rotation = 90
         else:
-            self._pswriter.write('%1.3f %1.3f translate\n' % (xo, yo))
-            
+            rotation = 0
+
+        self._pswriter.write('%1.3f %1.3f translate\n' % (xo, yo))
+        self._pswriter.write('%d rotate\n' % rotation)
+        self._pswriter.write('/figure_clip {0 0 %1.3f %1.3f clipbox} def\n' %
+                             (self.figure.figsize[0]*dpi,
+                              self.figure.figsize[1]*dpi))
+        self._pswriter.write('figure_clip\n')
+
+        if 0:
+            print "FigureCanvasPS.print_figure:"
+            print "orientation:", orientation
+            print "DPI:", self.figure.dpi.get()
+            print "defaultWidth:",defaultWidth, "defaultHeight:",defaultHeight
+            print "figsize:",self.figure.figsize
+            print "bboxstr:", bboxstr
+            print "pstype:", pstype
+            print "translation xo, yo:", xo, yo
+            print "rotation:", rotation
+
         renderer = RendererPS(self._pswriter)
         self.figure.draw(renderer)
         renderer.finish()
 
-            
         try: fh = file(filename, 'w')
         except IOError:
             error_msg_ps('Could not open %s for writing' % filename)
@@ -349,144 +423,6 @@ class FigureManagerPS(FigureManagerBase):
 FigureManager = FigureManagerPS
 error_msg = error_msg_ps
 
-class FontManager:
-
-    def __init__(self):
-        self._build_afm_dict()
-        self._cached = {}  
-        #keys = self._dname.keys()
-        #keys.sort()
-        #print keys
-
-    def _get_afm_filenames(self):
-        paths = [rcParams['datapath']]
-        if os.environ.has_key('AFMPATH'):
-            afmpath = os.environ['AFMPATH']
-            paths.extend(afmpath.split(os.pathsep))
-
-        fnames = [fname for fname in get_recursive_filelist(paths) 
-                  if fname.lower().find('.afm')>0 and
-                  os.path.exists(fname)]
-
-        return fnames
-
-    def _build_afm_dict(self):
-        """
-        Builds two dicts, dname maps FontName to afm instance and a
-        dfamily maps from family name to a dict mapping weight to afm
-        instance
-
-        Eg,
-        dname['Times-Bold'] = amf
-        dfamily['Times']['Bold'] = amf
-        
-        """
-        fnames = self._get_afm_filenames()
-        dname = {}
-        dfamily = {}
-        for fname in fnames:
-            try: fh = file(fname, 'r')
-            except OSError, msg:
-                error_msg_ps('Could not open AFM file %s for reading'%f)
-                continue
-            afm = AFM(fh)
-            name = afm.get_fullname()
-            family = afm.get_familyname()
-            weight = afm.get_weight()
-            dname[name.lower()] = afm
-            dfamily.setdefault(family.lower(), []).append(afm)
-        if not len(dname):
-            error_msg_ps('Could not find any AFM files; please set AFMPATH to point to some readable adobe font metric files')
-            sys.exit()
-        self._dname = dname
-        self._dfamily = dfamily
-
-        
-    def findfont(self, fontstr, fontweight='normal', fontangle='normal'):
-
-        if self._cached.has_key( (fontstr, fontweight, fontangle) ):
-            return self._cached[ (fontstr, fontweight, fontangle) ]
-        
-        
-        fontstr = fontstr.lower()
-        if self._dfamily.has_key(fontstr):
-            matches = self._dfamily[fontstr]
-            afm = self._get_best(matches, fontweight, fontangle)
-        else:
-            afm = self.get_default_font()
-
-        self._cached[ (fontstr, fontweight, fontangle) ] = afm
-        return afm
-
-    def _get_best(self, candidates, fontweight, fontangle):
-
-        LIGHT, NORMALW, BOLD = -1, 0, 1
-        ITALIC, NORMALA, OBLIQUE = -1, 0, 1
-
-        if fontweight.find('light')>=0: targetw = LIGHT
-        elif fontweight.find('bold')>=0: targetw = BOLD
-        else: targetw = NORMALW
-        
-        if fontangle.find('italic')>=0: targeta = ITALIC
-        elif fontangle.find('oblique')>=0: targeta = OBLIQUE
-        else: targeta = NORMALA
-
-        target = (targetw, targeta)
-        #print 'target', target
-        if len(candidates)==0:
-            return self.get_default_font()
-
-        for c in candidates:
-            w = c.get_weight()
-            a = c.get_angle()
-            name = c.get_fullname().lower()
-
-            # test on the basis of font names
-            if name.find('light')>=0: thisw = LIGHT
-            elif name.find('bold')>=0: thisw = BOLD
-            else: thisw = NORMALW
-        
-            if name.find('italic')>=0: thisa = ITALIC
-            elif name.find('oblique')>=0: thisa = OBLIQUE
-            else: thisa = NORMALA
-
-            if target == (thisw, thisa): return c
-
-        # failed that, try, try again
-        for c in candidates:
-            w = c.get_weight().lower()
-            a = c.get_angle()
-            name = c.get_fullname().lower()
-
-            # test on the basis of font weight and angle
-            if w.find('bold')>=0: thisw = BOLD
-            else: thisw = NORMALW
-            
-            if a<0: thisa = ITALIC
-            else: thisa = NORMALA
-
-            if target == (thisw, thisa): return c
-
-        return self.get_default_font()        
-
-    def get_default_font(self):
-        print >>sys.stderr, 'Falling back on default font'
-        # if you've ever returned one, return it for always
-        try: return self._defaultFont
-        except AttributeError: pass
-        keys = ('times roman', 'courier',
-                'helvetica', 'utopia regular',
-                'new century schoolbook roman')
-        for k in keys:
-            if self._dname.has_key(k):
-                self._defaultFont = self._dname[k]
-                return self._defaultFont
-        # OK, I give up, returning a random font!
-        self._defaultFont = self._dname.popitem()[1]
-        return self._defaultFont
-
-_fontManager = FontManager()  # one module instance
-        
 
 _psProlog = """\
 %%!%s

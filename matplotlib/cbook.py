@@ -344,3 +344,8 @@ def exception_to_str(s = None):
    if s is not None: print >>sh, s
    traceback.print_exc(file=sh)
    return sh.getvalue()
+
+
+def warn(s):
+    'issue a warning'
+    print >> sys.stderr, s

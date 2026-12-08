@@ -26,7 +26,7 @@ from matplotlib.cbook import enumerate, True, False
 from matplotlib.figure import Figure
 from matplotlib.text import Text, _process_text_args
 from matplotlib.transforms import Bound1D, Bound2D, Transform
-from ttf_font_manager import fontManager
+from matplotlib.font_manager import fontManager
 
 """
 
@@ -124,11 +124,12 @@ class RendererPaint(RendererBase):
         """
         Get the paint font for text instance t, cacheing for efficiency
         """
-        fontsize = self.get_text_scale()*t.get_fontsize()
+        prop = t.get_font_properties()
+        file = fontManager.findfont(prop)
+        size = self.get_text_scale()*prop.get_size_in_points()
         if t.get_rotation() == 'vertical':  rotation = 90
         else:  rotation = 0
-        ttffile = fontManager.findfont(t)
-        props =  ttffile, fontsize, rotation
+        props =  file, size, rotation
 
         font = self.fontd.get(props)
         if font is None:

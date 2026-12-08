@@ -352,27 +352,29 @@ class FigureManagerBase:
         """
         Add a subplot to the current figure
         """
-        if self.axes.has_key(args):
-            self.currentAxis = self.axes[args]
+        key = (args, tuple(kwargs.items()))
+        if self.axes.has_key(key):
+            self.currentAxis = self.axes[key]
         else:
             a = Subplot(self.canvas.figure, *args, **kwargs)
             self.canvas.figure.add_axis(a)
-            self.axes[args] = a
+            self.axes[key] = a
             self.currentAxis = a
             return a
         
-    def add_axes(self, rect, axisbg):
+    def add_axes(self, rect, **kwargs):
         """
         Add an axes to the current figure
         """
         rect = tuple(rect)
-        if self.axes.has_key(rect):
-            self.currentAxis = self.axes[rect]
+        key = (rect, tuple(kwargs.items()))
+        if self.axes.has_key(key):
+            self.currentAxis = self.axes[key]
             return self.currentAxis
         else:
-            a = Axes(self.canvas.figure, position=rect, axisbg=axisbg)
+            a = Axes(self.canvas.figure, position=rect, **kwargs)
             self.canvas.figure.add_axis(a)
-            self.axes[rect] = a
+            self.axes[key] = a
             self.currentAxis = a
             return a
 

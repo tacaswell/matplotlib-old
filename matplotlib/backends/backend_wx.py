@@ -20,6 +20,27 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.56  2004/04/17 22:24:28  jdh2358
+# multiple scales on same axes
+#
+# Revision 1.55  2004/04/16 22:49:33  jdh2358
+# fixed wx exception swallowing bug
+#
+# Revision 1.54  2004/04/16 21:37:07  jdh2358
+# renamed coords demo
+#
+# Revision 1.53  2004/04/16 19:30:01  barrett
+# Minor fixes to GTK and WX backends to work with fonts_demo example.
+#
+# Revision 1.51  2004/04/05 12:58:54  jdh2358
+# removed debug info from wxagg
+#
+# Revision 1.50  2004/04/04 20:10:31  jdh2358
+# added prototype wxagg backend
+#
+# Revision 1.49  2004/03/16 20:26:39  jdh2358
+# sync to 0.52 release
+#
 # Revision 1.48  2004/03/08 22:17:21  jdh2358
 #
 # * Fixed embedding_in_wx and dynamic_demo_wx examples
@@ -224,7 +245,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.48 2004/03/08 22:17:21 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.56 2004/04/17 22:24:28 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -245,9 +266,14 @@ except:
     print >>sys.stderr, "Matplotlib backend_wx requires wxPython be installed"
     sys.exit()    
 
+
+
+
+
 wxapp = wxPySimpleApp()
 wxapp.SetExitOnFrameDelete(False)
-wxInitAllImageHandlers()
+#!!! this is the call that is causing the exception swallowing !!!
+#wxInitAllImageHandlers()
 
 def DEBUG_MSG(string, lvl=3, o=None):
     if lvl >= _DEBUG:
@@ -324,16 +350,30 @@ class RendererWx(RendererBase):
     #which describes the fill colour of any closed polygon.
 
 
-    fontweights = {'normal'     : wxNORMAL,
-                   'bold'       : wxBOLD,
-                   'heavy'      : wxBOLD,
-                   'light'      : wxLIGHT,
-                   'ultrabold'  : wxBOLD,
-                   'ultralight' : wxLIGHT }
-                   
-    fontangles = { 'italic'  : wxITALIC,
-                   'normal'  : wxNORMAL,
-                   'oblique' : wxSLANT }
+    fontweights = {
+        100          : wxLIGHT,
+        200          : wxLIGHT,
+        300          : wxLIGHT,
+        400          : wxNORMAL,
+        500          : wxNORMAL,
+        600          : wxNORMAL,
+        700          : wxBOLD,
+        800          : wxBOLD,
+        900          : wxBOLD,
+        'ultralight' : wxLIGHT,
+        'light'      : wxLIGHT,
+        'normal'     : wxNORMAL,
+        'medium'     : wxNORMAL,
+        'semibold'   : wxNORMAL,
+        'bold'       : wxBOLD,
+        'heavy'      : wxBOLD,
+        'ultrabold'  : wxBOLD,
+        'black'      : wxBOLD
+        }
+    fontangles = {
+        'italic'  : wxITALIC,
+        'normal'  : wxNORMAL,
+        'oblique' : wxSLANT }
 
     # wxPython allows for portable font styles, choosing them appropriately
     # for the target platform. Map some standard font names to the portable
@@ -572,6 +612,8 @@ class RendererWx(RendererBase):
         DEBUG_MSG("get_wx_font()", 1, self)
 
         props = t.get_prop_tup()
+        fontprop = t.get_font_properties()
+        fontname = fontprop.get_name()
 
         font = self.fontd.get(props)
         if font is not None:
@@ -580,27 +622,25 @@ class RendererWx(RendererBase):
 
         # Allow use of platform independent and dependent font names
         try:
-            wxFontname = self.fontnames[t.get_fontname()]
+            wxFontname = self.fontnames[fontname]
             wxFacename = '' # Empty => wxPython chooses based on wx_fontname
         except KeyError:
             wxFontname = wxSWISS
-            wxFacename = t.get_fontname()
+            wxFacename = fontname
 
         # Font colour is determined by the active wxPen
         # TODO: It may be wise to cache font information
-        size = self.points_to_pixels(t.get_fontsize())
+        size = self.points_to_pixels(fontprop.get_size_in_points())
 
         DEBUG_MSG('get_wx_font(): font:%s size:%d text:%s' %
-                  (t.get_fontname(), size, t.get_text()),
-                  1, self) 
+                  (fontname, size, t.get_text()), 1, self) 
         
         font = wxFont(int(size+0.5),             # Size
-                      wxFontname,                           # 'Generic' name
-                      self.fontangles[t.get_fontangle()],   # Angle
-                      self.fontweights[t.get_fontweight()], # Weight
-                      False,                                # Underline
-                      wxFacename)                           # Platform font name
-                            
+                      wxFontname,                # 'Generic' name
+                      self.fontangles[fontprop.get_style()],   # Angle
+                      self.fontweights[fontprop.get_weight()], # Weight
+                      False,                     # Underline
+                      wxFacename)                # Platform font name
 
         # cache the font and gc and return it
         self.fontd[props] = font
@@ -693,8 +733,14 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         #print 'set clip', rect
         self.select()
         l,b,w,h = rect
-        self.SetClippingRegion(int(l), self.renderer.height - int(b+h),
-                               int(w), int(h))
+        # this appears to be version dependent'
+        if hasattr(self, 'SetClippingRegionXY'):
+            clipfunc = getattr(self, 'SetClippingRegionXY')
+        else:
+            clipfunc = getattr(self, 'SetClippingRegion')            
+        
+        clipfunc(int(l), self.renderer.height - int(b+h),
+                 int(w), int(h))
         self.unselect()
 
     def set_foreground(self, fg):
@@ -832,6 +878,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
           EVT_SIZE  (Resize event)
           EVT_PAINT (Paint event)
         """
+
         FigureCanvasBase.__init__(self, figure)
         # Set preferred window size hint - helps the sizer (if one is
         # connected)
@@ -842,12 +889,10 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         # Create the drawing bitmap
         self.bitmap = wxEmptyBitmap(w, h)
         DEBUG_MSG("__init__() - bitmap w:%d h:%d" % (w,h), 2, self)
-        
         # TODO: Add support for 'point' inspection and plot navigation.
         self._isRealized = False
         self._isConfigured = False
-        self._printQueued = []
-		
+        self._printQued = []		
         # Event handlers
         EVT_SIZE(self, self._onSize)
         EVT_PAINT(self, self._onPaint)
@@ -871,8 +916,8 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         previously defined renderer if none is specified.
         """
         DEBUG_MSG("draw()", 1, self)
-        renderer = RendererWx(self.bitmap, self.figure.dpi)
-        self.figure.draw(renderer)
+        self.renderer = RendererWx(self.bitmap, self.figure.dpi)
+        self.figure.draw(self.renderer)
         
         
     def gui_repaint(self):
@@ -895,6 +940,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         """
         Render the figure to hardcopy
         """
+
         DEBUG_MSG("print_figure()", 1, self)
         # Save state information, and set save DPI
 
@@ -915,6 +961,10 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
             for a in self.figure.axes: a.resize()
             return
 
+        if not self._isRealized:
+            self._printQued.append((filename, dpi, facecolor, edgecolor))
+            return
+
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
         self.figure.set_facecolor(facecolor)
@@ -922,7 +972,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
 
         origBounds   = self.figure.bbox.get_bounds()
         origDPI      = self.figure.dpi.get()
-        origRenderer = self.figure.renderer
+
         origBitmap   = self.bitmap
 		
         dpi = 72.0/PIXELS_PER_INCH*dpi
@@ -967,6 +1017,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         # Restore everything to normal
         self.bitmap = origBitmap
 
+
         self.draw()
         self.Refresh()
             
@@ -977,6 +1028,11 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         """
         DEBUG_MSG("realize()", 1, self)
         self._isRealized = True
+        for fname, dpi, facecolor, edgecolor in self._printQued:
+            self.print_figure(fname, dpi, facecolor, edgecolor)
+        self._printQued = []
+
+
 
     def _onPaint(self, evt):
         """
@@ -992,8 +1048,13 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         w = int(math.ceil(self.figure.bbox.x.interval()))
         h = int(math.ceil(self.figure.bbox.y.interval()))
 
-        memDC = self.figure.renderer.new_gc()
-        memDC.select()
+        
+        # I decoupled this from GraphicsContextWx so it would play
+        # nice with wxagg
+        memDC = wxMemoryDC()
+        memDC.SelectObject(self.bitmap)
+        memDC.SetPen(wxPen('BLACK', 1, wxSOLID))
+
         drawDC=wxPaintDC(self)
         
         drawDC.BeginDrawing()
@@ -1001,8 +1062,6 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         drawDC.Blit(0, 0, w, h, memDC, 0, 0)
         #drawDC.DrawBitmap(self.bitmap, 0, 0)
         drawDC.EndDrawing() 
-        #self.bitmap.SaveFile('tmp.bmp', wxBITMAP_TYPE_BMP)
-        memDC.unselect()
         evt.Skip()
         
     def _onSize(self, evt):
@@ -1091,11 +1150,14 @@ def show():
     """
 
     DEBUG_MSG("show()", 3, None)
+
     for figwin in Gcf.get_all_fig_managers():
         figwin.frame.Show()
         figwin.canvas.realize()
         figwin.canvas.draw()
-    if not matplotlib.is_interactive(): wxapp.MainLoop()
+
+    if not matplotlib.is_interactive():
+        wxapp.MainLoop()
 
 def new_figure_manager(num, *args):
     """
@@ -1126,13 +1188,13 @@ class FigureFrameWx(wxFrame):
         DEBUG_MSG("__init__()", 1, self)
         self.num = num
 
-
-        self.canvas = FigureCanvasWx(self, -1, fig)
+        self.canvas = self.get_canvas(fig)
         self.SetStatusBar(StatusBarWx(self))
         self.sizer = wxBoxSizer(wxVERTICAL)
         self.sizer.Add(self.canvas, 1, wxTOP | wxLEFT | wxEXPAND)
         # By adding toolbar in sizer, we are able to put it at the bottom
         # of the frame - so appearance is closer to GTK version
+
         self.toolbar = NavigationToolbarWx(self.canvas, True)
         self.toolbar.Realize()
         # On Windows platform, default window size is incorrect, so set
@@ -1143,13 +1205,17 @@ class FigureFrameWx(wxFrame):
         self.sizer.Add(self.toolbar, 0, wxLEFT | wxEXPAND)
         self.SetSizer(self.sizer)
         self.Fit()
+
         # By adding toolbar in sizer, we are able to put it at the bottom
         # of the frame - so appearance is closer to GTK version
         self.figmgr = FigureManagerWx(self.canvas, num, self)
 
         # Event handlers
         EVT_CLOSE(self, self._onClose)
-        
+
+    def get_canvas(self, fig):
+        return FigureCanvasWx(self, -1, fig)
+
     def get_figure_manager(self):
         DEBUG_MSG("get_figure_manager()", 1, self)
         return self.figmgr
@@ -1184,9 +1250,9 @@ class FigureManagerWx(FigureManagerBase):
         self.tb.update()
         return a
         
-    def add_axes(self, rect, axisbg):
+    def add_axes(self, rect, **kwargs):
         DEBUG_MSG("add_axes()", 1, self)
-        a = FigureManagerBase.add_axes(self, rect, axisbg)
+        a = FigureManagerBase.add_axes(self, rect, **kwargs)
         self.tb.update()
         return a
     
@@ -1378,6 +1444,7 @@ class NavigationToolbarWx(wxToolBar):
         """
         DEBUG_MSG("_create_controls()", 1, self)
         # Need the following line as Windows toolbars default to 15x16
+
         self.SetToolBitmapSize(wxSize(16,16))
         self.AddSimpleTool(_NTB_X_PAN_LEFT, _load_bitmap('stock_left.xpm'),
                            'Left', 'Scroll left')

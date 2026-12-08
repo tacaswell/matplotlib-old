@@ -49,18 +49,17 @@ class FigureCanvasGTKAgg(FigureCanvasGTK):
         origDPI = self.figure.dpi.get()
         root, ext = os.path.splitext(filename)
 
-        if ext.find('ps')>=0:
+        if ext.find('ps')>=0 or ext.find('ep') >= 0:
             # import here for effciency
             from backend_ps import FigureCanvasPS
             ps = self.switch_backends(FigureCanvasPS)
-            ps.print_figure(filename, 72, facecolor, edgecolor)
+            ps.print_figure(filename, 72, facecolor, edgecolor, orientation)
         else:
             agg = self.switch_backends(FigureCanvasAgg)
-            agg.print_figure(filename, dpi, facecolor, edgecolor)
+            agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
 
         self.figure.dpi.set(origDPI)
         for a in self.figure.axes: a.resize()
-
 
     def configure_event(self, widget, event=None):
         if widget.window is None: return 

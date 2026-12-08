@@ -108,8 +108,12 @@ def _parse_header(fh):
            val = ''
         #key, val = line.split(' ', 1)
         try: d[key] = headerConverters[key](val)
-        except ValueError:
-            print 'died trying to convert', key, val
+        except ValueError: 
+            print 'Value error converting in AFM'
+            continue
+        except KeyError: 
+            print 'Key error converting in AFM'
+            continue
         if key=='StartCharMetrics': return d
     raise RuntimeError('Bad parse')
 
@@ -324,12 +328,6 @@ class AFM:
 
         return left, miny, totalw, maxy-miny
 
-    def get_bbox_char(self, c):
-        """
-        Get the llx, lly, urx, ury ink rectangle for the character
-        """
-        wx, name, bbox = self._metrics[ord(c)]
-        return Bound2D(*bbox)
 
     def get_name_char(self, c):
         """
@@ -383,12 +381,6 @@ class AFM:
         "Return the fontangle as float"
         return self._header['ItalicAngle']
 
-    def get_bbox_font(self):
-        """
-        Get the llx, lly, urx, ury ink bounding box for the entire
-        font
-        """
-        return Bound2D(*self._header['FontBBox'])
 
 
 if __name__=='__main__':

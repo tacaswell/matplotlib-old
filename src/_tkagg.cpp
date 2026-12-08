@@ -1,6 +1,6 @@
 /*
  * The Python Imaging Library.
- * $Id: _tkagg.cpp,v 1.3 2004/03/08 22:17:21 jdh2358 Exp $ 
+ * $Id: _tkagg.cpp,v 1.4 2004/03/19 14:27:29 jaytmiller Exp $ 
  *
  */
 
@@ -28,15 +28,9 @@ typedef struct {
     Tcl_Interp* interp;
 } TkappObject;
 
-// const on win32
-#ifdef WIN32
-#define argv_t const char
-#else
-#define argv_t char
-#endif
 static int
 PyAggImagePhoto(ClientData clientdata, Tcl_Interp* interp,
-               int argc, argv_t **argv)
+               int argc, char **argv)
 {
     Tk_PhotoHandle photo;
     Tk_PhotoImageBlock block;
@@ -130,7 +124,8 @@ _tkinit(PyObject* self, PyObject* args)
 
     /* This will bomb if interp is invalid... */
 
-    Tcl_CreateCommand(interp, "PyAggImagePhoto", PyAggImagePhoto,
+    Tcl_CreateCommand(interp, "PyAggImagePhoto", 
+		      (Tcl_CmdProc *) PyAggImagePhoto,
                       (ClientData) 0, (Tcl_CmdDeleteProc*) NULL);
 
     Py_INCREF(Py_None);

@@ -27,7 +27,8 @@ or you can pass an R,G,B tuple, where each of R,G,B are in the range
 [0,1].
 """
 from __future__ import division
-from numerix import MLab, array, arange, Float, take, Float, Int, where, zeros
+from numerix import MLab, array, arange, Float, take, Float, Int, where, \
+     zeros, asarray
 
 from cbook import True, False, enumerate, is_string_like, iterable
 
@@ -115,7 +116,7 @@ class Colormap:
             else: thisval = 1+mdown*(frac-fracdown)
             self.red.append( thisval )
       if self.color=='gray':
-         self.red = 1.0/self.N*arange(self.N, typecode=Float)
+         self.red = 1.0/self.N*arange(0,self.N,1,Float)
 
    def _make_blue(self):
       if self.color in ['jet']:
@@ -126,7 +127,7 @@ class Colormap:
                    
          self.blue = [self.red[i] for i in range(self.indmax,-1,-1)]
       if self.color=='gray':
-         self.blue = 1.0/self.N*arange(self.N, typecode=Float)
+         self.blue = 1.0/self.N*arange(0,self.N,1,Float)
 
 
    def _make_green(self):
@@ -148,7 +149,7 @@ class Colormap:
             else: thisval = 0.0
             self.green.append( thisval )
       if self.color=='gray':
-         self.green = 1.0/self.N*arange(self.N, typecode=Float)
+         self.green = 1.0/self.N*arange(0,self.N,1,Float)
 
    def get_color(self, val, valmin, valmax):
        # map val to a range from 0 to 1
@@ -168,6 +169,7 @@ class Colormap:
 
    def get_colors(self, vals, valmin=None, valmax=None):
       # map Numeric array vals to colors
+      vals = asarray(vals)
       if valmin is None: valmin = min(vals)
       if valmax is None: valmax = max(vals)
       if valmin==valmax: return self.rgbs[0]
@@ -195,7 +197,7 @@ class Colormap:
        r = take(self.red, ind)
        g = take(self.green, ind)
        b = take(self.blue, ind)
-       A =  zeros((M,N,3), typecode=Float)
+       A =  zeros((M,N,3), Float)
        A[:,:,0] = r
        A[:,:,1] = g
        A[:,:,2] = b

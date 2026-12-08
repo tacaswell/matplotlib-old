@@ -22,10 +22,11 @@ up the legend
 """
 from __future__ import division
 import sys
-from numerix import ones, Float
+from numerix import array, ones, Float
 
 from artist import Artist
 from cbook import enumerate, True, False, is_string_like, iterable
+from font_manager import FontProperties
 from lines import Line2D
 from mlab import linspace
 from patches import Patch, Rectangle, bbox_artist
@@ -98,8 +99,11 @@ class Legend(Artist):
 
         # make a trial box in the middle of the axes.  relocate it
         # based on it's bbox
-        left, upper = 0.5, 0.5  
-        self._xdata = linspace(left, left + self.HANDLELEN, self.NUMPOINTS)        
+        left, upper = 0.5, 0.5
+        if self.NUMPOINTS == 1:
+            self._xdata = array([left + self.HANDLELEN*0.5])
+        else:
+            self._xdata = linspace(left, left + self.HANDLELEN, self.NUMPOINTS)
         textleft = left+ self.HANDLELEN+self.HANDLETEXTSEP
         self._texts = self._get_texts(labels, textleft, upper)
         self._handles = self._get_handles(handles, self._texts)
@@ -199,7 +203,9 @@ class Legend(Artist):
             text = Text(
                 self.dpi, self.bbox,
                 x=x, y=pos,
-                text=l, fontsize=self.FONTSIZE,
+                text=l,
+                fontproperties=FontProperties(size='smaller'),
+                #fontsize=self.FONTSIZE,
                 verticalalignment='top',
                 horizontalalignment='left',
                 transx = self.transx,

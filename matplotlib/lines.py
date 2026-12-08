@@ -9,7 +9,7 @@ from __future__ import division
 import sys
 
 from numerix import Float, alltrue, arange, array, logical_and,\
-     nonzero, searchsorted, take, asarray, ones
+     nonzero, searchsorted, take, asarray, ones, where, less
 
 from artist import Artist
 from cbook import True, False
@@ -165,7 +165,6 @@ class Line2D(Artist):
     def _draw(self, renderer, *args, **kwargs):
         
         x, y = self._get_numeric_clipped_data_in_range()
-
         if len(x)==0: return 
 
         xt = self.transx.positions(x)
@@ -181,6 +180,8 @@ class Line2D(Artist):
         gc.set_alpha(self._alpha)
         if self.get_clip_on():
             gc.set_clip_rectangle(self.bbox.get_bounds())
+
+        
         self._lineFunc(renderer, gc, xt, yt)
 
         if self._marker is not None:
@@ -290,10 +291,12 @@ class Line2D(Artist):
         self.set_data(self._x, y)
         
     def set_xclip(self, xmin, xmax):
+        if xmax<xmin: xmax, xmin = xmin, xmax
         self._xmin, self._xmax = xmin, xmax
         self._set_clip()
 
     def set_yclip(self, ymin, ymax):
+        if ymax<ymin: ymax, ymin = ymin, ymax
         self._ymin, self._ymax = ymin, ymax
         self._set_clip()
 

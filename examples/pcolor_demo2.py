@@ -1,46 +1,27 @@
+"""
+See pcolor_demo2 for a much faster way of generating pcolor plots
+"""
+from __future__ import division
 from matplotlib.matlab import *
 
-
-def bivariate_normal(X, Y, sigmax=1.0, sigmay=1.0,
-                     mux=0.0, muy=0.0, sigmaxy=0.0):
-    """
-    Bivariate gaussan distribution for equal shape X, Y
-
-    http://mathworld.wolfram.com/BivariateNormalDistribution.html
-    """
-    Xmu = X-mux
-    Ymu = Y-muy
-
-    rho = sigmaxy/(sigmax*sigmay)
-    z = Xmu**2/sigmax**2 + Ymu**2/sigmay - 2*rho*Xmu*Ymu/(sigmax*sigmay)
-    return 1.0/(2*pi*sigmax*sigmay*(1-rho**2)) * exp( -z/(2*(1-rho**2)))
+def func3(x,y):
+    return (1- x/2 + x**5 + y**3)*exp(-x**2-y**2)
 
 
-delta = 0.025
-x = arange(-3.0, 3.0, delta)
-y = arange(-3.0, 3.0, delta)
+# make these smaller to increase the resolution
+dx, dy = 0.05, 0.05
+
+x = arange(-3.0, 3.0, dx)
+y = arange(-3.0, 3.0, dy)
 X,Y = meshgrid(x, y)
-Z1 = bivariate_normal(X, Y, 1.0, 1.0, 0.0, 0.0)
-Z2 = bivariate_normal(X, Y, 1.5, 0.5, 1, 1)
 
-# difference of Gaussians
-im = imshow(Z2-Z1, cmap = ColormapJet(256))
+Z = func3(X, Y)
+cmap = ColormapJet(500)
 
-# set the interpolation method: 'nearest', 'bilinear', 'bicubic' and much more
-im.set_interpolation('bilinear')
-
-
-axis('off')
-#savefig('test')
+ax = subplot(111)
+imshow(Z, cmap)
+ax.set_image_extent(-3, 3, -3, 3)
+#savefig('pcolor_demo2')
 show()
 
-
-if 0:
-    x = sum(A,0)
-    subplot(212)
-    bar(arange(w), x)
-    set(gca(), 'xlim', [0,h-1])
-    ylabel('density')
-    set(gca(), 'xticklabels', [])
-show()
-
+    

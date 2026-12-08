@@ -4,6 +4,7 @@ Figure and Axes text
 from __future__ import division
 from artist import Artist
 from cbook import True, False, enumerate
+from font_manager import FontProperties
 from transforms import Transform
 from matplotlib import rcParams
 
@@ -16,6 +17,7 @@ def _process_text_args(override, fontdict=None, **kwargs):
     override.update(kwargs)
     return override
 
+
 class Text(Artist):
     """
     Handle storing and drawing of text in window or data coordinates
@@ -27,25 +29,17 @@ class Text(Artist):
       transy : the transform of the y data
 
     """
-    # fontweights : 'normal', 'bold', 'light'
-    # fontangles  : 'italic', 'normal', 'oblique'
-
-    def __init__(self,
-                 dpi,
-                 bbox,
+    def __init__(self, 
+                 dpi, bbox,                 
                  x=0, y=0, text='',
                  color=rcParams['text.color'],
                  verticalalignment='bottom',
                  horizontalalignment='left',
-                 fontname=rcParams['text.fontname'],
-                 fontsize=rcParams['text.fontsize'],
-                 fontweight='normal',
-                 fontangle='normal',
+                 fontproperties=FontProperties(),
                  rotation=None,
                  transx=Transform(), 
-                 transy=Transform(),
-                 ):
-        
+                 transy=Transform()):
+        #...snip...#
         Artist.__init__(self, dpi, bbox)
         self.transx = transx
         self.transy = transy
@@ -56,11 +50,8 @@ class Text(Artist):
         self._verticalalignment = verticalalignment
         self._horizontalalignment = horizontalalignment
         self._rotation = rotation
-        self._fontname = fontname
-        self._fontsize = fontsize
-        self._fontweight = fontweight
-        self._fontangle = fontangle
 
+        self._fontproperties = fontproperties
     def copy_properties(self, text):
         text._x = self._x
         text._y = self._y
@@ -68,10 +59,7 @@ class Text(Artist):
         text._color = self._color,
         text._verticalalignment = self._verticalalignment
         text._horizontalalignment = self._horizontalalignment
-        text._fontname = self._fontname
-        text._fontsize = self._fontsize
-        text._fontweight = self._fontweight
-        text._fontangle = self._fontangle
+        text._fontproperties = self._fontproperties.copy()
         text._rotation = self._rotation
         text.transx = self.transx 
         text.transy = self.transy
@@ -89,22 +77,30 @@ class Text(Artist):
     def get_color(self):
         "Return the color of the text"
         return self._color 
-        
+
+    def get_font_properties(self):
+        "Return the font object"
+        return self._fontproperties
+
     def get_fontname(self):
         "Return the font name as string"
-        return self._fontname
+        return self._fontproperties.get_family()[-1]  #  temporary hack.
+
+    def get_fontstyle(self):
+        "Return the font style as string"
+        return self._fontproperties.get_style()
 
     def get_fontsize(self):
         "Return the font size as integer"
-        return self._fontsize
+        return self._fontproperties.get_size_in_points()
 
     def get_fontweight(self):
         "Get the font weight as string"
-        return self._fontweight
+        return self._fontproperties.get_weight()
 
     def get_fontangle(self):
         "Get the font angle as string"
-        return self._fontangle
+        return self._fontproperties.get_style()
 
     def get_horizontalalignment(self):
         "Return the horizontal alignment as string"
@@ -125,10 +121,9 @@ class Text(Artist):
         """
 
         x, y = self.get_xy_display()
-        return (x, y, self._text, self._color,
-        self._verticalalignment, self._horizontalalignment,
-        self._fontname, self._fontsize, self._fontweight,
-        self._fontangle, self._rotation, self.dpi.get())
+        return (self._x, self._y, self._text, self._color,
+                self._verticalalignment, self._horizontalalignment,
+                hash(self._fontproperties), self._rotation, self.dpi.get())
 
     def get_rotation(self):
         "Return the text rotation arg"
@@ -177,35 +172,42 @@ class Text(Artist):
         if self._horizontalalignment == align: return     
         self._horizontalalignment = align
 
+    def set_family(self, fontname):
+        """
+        Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
+        """
+        self._fontproperties.set_family(fontname)
 
     def set_fontname(self, fontname):
         """
         Set the font name, eg, 'Sans', 'Courier', 'Helvetica'
         """
-        self._fontname = fontname
+        self._fontproperties.set_name(fontname)
         
+    def set_fontstyle(self, fontstyle):
+        """
+        Set the font style, one of 'normal', 'italic', 'oblique'
+        """
+        self._fontproperties.set_style(fontstyle)
 
     def set_fontsize(self, fontsize):
         """
         Set the font size, eg, 8, 10, 12, 14...
         """
-        self._fontsize = fontsize
-        
+        self._fontproperties.set_size(fontsize)
         
     def set_fontweight(self, weight):
         """
         Set the font weight, one of:
         'normal', 'bold', 'heavy', 'light', 'ultrabold',  'ultralight'
         """
-        self._fontweight = weight
+        self._fontproperties.set_weight(weight)
         
-        
-    def set_fontangle(self, angle):
+    def set_fontangle(self, style):
         """
         Set the font angle, one of 'normal', 'italic', 'oblique'
         """
-        self._fontangle = angle
-        
+        self._fontproperties.set_style(style)
         
     def set_position(self, xy):
         self.set_x(xy[0])
@@ -223,7 +225,6 @@ class Text(Artist):
         "Currently only s='vertical', or s='horizontal' are supported"
         self._rotation = s
         
-        
     def set_verticalalignment(self, align):
         """
         Set the vertical alignment to one of
@@ -235,7 +236,6 @@ class Text(Artist):
             raise ValueError('Vertical alignment must be one of %s' % legal)
 
         self._verticalalignment = align
-        
         
     def set_text(self, text):
         "Set the text"
@@ -249,23 +249,36 @@ class Text(Artist):
         "Set the y transform"
         self.transy = trans
 
-
-        
-
     def update_properties(self, d):
         "Update the font attributes with the dictionary in d"
         #check the keys
         
-        legal = ('color', 'verticalalignment', 'horizontalalignment',
-                 'fontname', 'fontsize', 'fontweight',
-                 'fontangle', 'rotation')
+        legal = ('family', 'color', 'verticalalignment', 'horizontalalignment',
+                 'fontname', 'fontstyle', 'fontangle', 'fontvariant',
+                 'fontweight', 'fontsize', 'rotation', 'transx', 'transy',
+                 'fontproperties')
+
+        
         for k,v in d.items():
             if k not in legal:
                 raise ValueError('Illegal key %s.  Legal values are %s' % (
                     k, legal))
-            self.__dict__['_' + k] = v
+            funcname = 'set_' + k
+            assert(hasattr(self, funcname))
+            func = getattr(self, funcname)
+            func(v)
 
 
     def is_math_text(self):
         return ( self._text.startswith('$') and
                  self._text.endswith('$') )
+
+    def set_fontproperties(self, fp):
+        self._fontproperties = fp
+
+    def set_transx(self, tx):
+        self.transx = tx
+
+    def set_transy(self, ty):
+        self.transy = ty
+        

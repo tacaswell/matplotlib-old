@@ -21,18 +21,23 @@ DARWIN
 WIN32
 
   If you are sufficiently masochistic that you want to build this
-  yourself, contact me and I'll send you win32_static as a zip file.
+  yourself, download the win32_static dir from
+  http://matplotlib.sourceforge.net/win32_static.tar.gz and
+  see the README file in that dir
 
-  > python setup.py build --compiler=mingw32 bdist_wininst --install-script postinstall.py > build23.out
+  > python setup.py build --compiler=mingw32 bdist_wininst  > build23.out
 
 """
 
+import os
+
 basedir = {
 
-    'win32' : 'win32_static',
-    'linux2' : '/usr',
-    'linux'  : '/usr',
-    'darwin' : '/usr/local',
+    'win32'  : ['win32_static',],
+    'linux2' : ['/usr',],
+    'linux'  : ['/usr',],
+    'darwin' : ['/usr/local', '/sw'],
+    'sunos5' : [os.getenv('MPLIB_BASE') or '/usr/local',],
 }
 
 import sys, os
@@ -48,13 +53,21 @@ else:
     False = False
 
 BUILT_AGG       = False
-BUILT_FONTTOOLS = False
 BUILT_FT2FONT   = False
 BUILT_GTKAGG    = False
-BUILT_GTKGD     = False
-BUILT_IMAGE   = False
+BUILT_IMAGE     = False
 BUILT_TKAGG     = False
+BUILT_WINDOWING = False
 
+
+def add_base_flags(module):
+    incdirs = [os.path.join(p, 'include') for p in basedir[sys.platform]
+               if os.path.exists(p)]
+    libdirs = [os.path.join(p, 'lib')     for p in basedir[sys.platform]
+               if os.path.exists(p)]
+    module.include_dirs.extend(incdirs)
+    module.library_dirs.extend(libdirs)
+    
 def getoutput(s):
     'get the output of a system command'
 
@@ -66,13 +79,13 @@ def add_agg_flags(module):
     'Add the module flags to build extensions which use agg'
 
     # before adding the freetype flags since -z comes later
-    module.libraries.append('png')  
-
+    module.libraries.append('png')
+    add_base_flags(module)
     module.include_dirs.extend(['src','agg2/include'])
+
 
     # put these later for correct link order
     module.libraries.extend(['stdc++', 'm'])
-
 
 def add_gd_flags(module):
     'Add the module flags to build extensions which use gd'
@@ -82,11 +95,18 @@ def add_gd_flags(module):
 def add_ft2font_flags(module):
     'Add the module flags to build extensions which use gd'
     module.libraries.extend(['freetype', 'z'])
+    add_base_flags(module)
 
-    inc = os.path.join(basedir[sys.platform], 'include')
-    module.include_dirs.append(inc)
-    module.include_dirs.append(os.path.join(inc, 'freetype2'))
-    module.library_dirs.append(os.path.join(basedir[sys.platform], 'lib'))
+    basedirs = module.include_dirs[:]  # copy the list to avoid inf loop!
+    for d in basedirs:
+        module.include_dirs.append(os.path.join(d, 'freetype2'))
+        if sys.platform == 'darwin':
+            p = os.path.join(d, 'lib/freetype2/include')
+            if os.path.exists(p): module.include_dirs.append(p)
+            p = os.path.join(d, 'lib/freetype2/include/freetype2')
+            if os.path.exists(p): module.include_dirs.append(p)
+                
+
 
     if sys.platform == 'win32':
         module.libraries.append('gw32c')
@@ -134,9 +154,49 @@ def add_pygtk_flags(module):
 # Make sure you use the Tk version given by Tkinter.TkVersion
 # or else you'll build for a wrong version of the Tcl
 # interpreter (leading to nasty segfaults).
+
+class FoundTclTk:
+    pass
+
+def find_tcltk():
+    """Finds Tcl/Tk includes/libraries/version by interrogating Tkinter."""
+    try:
+	import Tkinter
+    except:
+	print "Tkinter not properly installed\n"
+	sys.exit(1)
+    if Tkinter.TkVersion < 8.3:
+	print "Tcl/Tk v8.3 or later required\n"
+	sys.exit(1)
+    o = FoundTclTk()
+    try:
+	tk=Tkinter.Tk()	
+    except Tkinter.TclError:
+	print "Using default library and include directories for Tcl and Tk because a"
+	print "Tk window failed to open.  You may need to define DISPLAY for Tk to work"
+	print "so that setup can determine where your libraries are located."
+	o.tcl_lib = "/usr/local/lib"
+	o.tcl_inc = "/usr/local/include"
+	o.tk_lib = "/usr/local/lib"
+	o.tkv = ""
+    else:
+	tk.withdraw()
+	o.tcl_lib = os.path.join((tk.getvar('tcl_library')), '../')
+
+	o.tk_lib = os.path.join((tk.getvar('tk_library')), '../')
+	o.tcl_inc = os.path.join((tk.getvar('tcl_library')), '../../include')
+	o.tkv = str(Tkinter.TkVersion)[:3]
+        if not os.path.exists(o.tcl_inc):
+            o.tcl_inc = os.path.join((tk.getvar('tcl_library')), '../../include/tcl'+o.tkv)        
+        if not os.path.exists(o.tcl_inc):
+            print 'cannot find tcl/tk headers. giving up.'
+            sys.exit()
+
+    return o
+	
+
 def add_tk_flags(module):
     'Add the module flags to build extensions which use tk'
-
     if sys.platform=='win32':
         module.include_dirs.extend(['win32_static/include/tcl'])
         module.library_dirs.extend(['C:/Python23/dlls'])
@@ -145,8 +205,30 @@ def add_tk_flags(module):
         module.extra_link_args.extend(['-framework','Tcl'])
         module.extra_link_args.extend(['-framework','Tk'])
     else:
-        module.libraries.extend(['tk', 'tcl'])
+	o = find_tcltk()
+	module.include_dirs.append(o.tcl_inc)
+	module.library_dirs.extend([o.tcl_lib, o.tk_lib])
+        module.libraries.extend(['tk'+o.tkv, 'tcl'+o.tkv])
 
+def add_windowing_flags(module):
+    'Add the module flags to build extensions using windowing api'
+    module.include_dirs.extend(['C:/include'])
+    module.libraries.extend(['user32'])
+    module.library_dirs.extend(['C:/lib'])
+    module.extra_link_args.append("-mwindows")
+
+def build_windowing(ext_modules, packages):
+    """windowing is optional and provides functions for managing 
+       windows better, .e.g.  maintaining focus on win32"""
+    global BUILT_WINDOWING
+    if BUILT_WINDOWING: return # only build it if you you haven't already
+    module = Extension('matplotlib._windowing',
+                       ['src/_windowing.cpp',
+                        ],
+                       )
+    add_windowing_flags(module)
+    ext_modules.append(module)    
+    BUILT_WINDOWING = True
 
 def build_ft2font(ext_modules, packages):
     global BUILT_FT2FONT
@@ -157,18 +239,7 @@ def build_ft2font(ext_modules, packages):
                        )
     add_ft2font_flags(module)
     ext_modules.append(module)    
-    BUILT_GTKGD = True
-
-def build_gtkgd(ext_modules, packages):
-    global BUILT_GTKGD
-    if BUILT_GTKGD: return # only build it if you you haven't already
-    module = Extension('matplotlib.backends._gtkgd',
-                       ['src/_gtkgd.c'],
-                       )
-    add_pygtk_flags(module)
-    add_gd_flags(module)
-    ext_modules.append(module)    
-    BUILT_GTKGD = True
+    BUILT_FT2FONT = True
 
 def build_gtkagg(ext_modules, packages):
     global BUILT_GTKAGG
@@ -181,14 +252,13 @@ def build_gtkagg(ext_modules, packages):
     # add agg flags before pygtk because agg only supports freetype1
     # and pygtk includes freetype2.  This is a bit fragile.
 
-    add_ft2font_flags(module)
+
     add_agg_flags(module)  
+    add_ft2font_flags(module)
     add_pygtk_flags(module)
 
     ext_modules.append(module)    
     BUILT_GTKAGG = True
-
-
 
 def build_tkagg(ext_modules, packages):
     global BUILT_TKAGG
@@ -197,14 +267,13 @@ def build_tkagg(ext_modules, packages):
                        ['src/_tkagg.cpp'],
                        )
 
-
     # add agg flags before pygtk because agg only supports freetype1
     # and pygtk includes freetype2.  This is a bit fragile.
 
 
     add_tk_flags(module) # do this first
+    add_agg_flags(module)
     add_ft2font_flags(module)
-    add_agg_flags(module)  
 
 
     ext_modules.append(module)    
@@ -223,58 +292,27 @@ def build_agg(ext_modules, packages):
         deps
         ,
         )
-    add_ft2font_flags(module)
+
     add_agg_flags(module)
+    add_ft2font_flags(module)
     ext_modules.append(module)    
     BUILT_AGG = True
 
-def build_image(ext_modules, packages):
+def build_image(ext_modules, packages, numerix):
     global BUILT_IMAGE
     if BUILT_IMAGE: return # only build it if you you haven't already
     
     deps = ['src/_image.cpp'] 
     deps.extend(glob.glob('agg2/src/*.cpp'))
-                       
+
     module = Extension(
         'matplotlib._image',
         deps
         ,
         )
+    if numerix.lower().find('numarray')>=0:
+        module.extra_compile_args.append('-DNUMARRAY')
     add_agg_flags(module)
     ext_modules.append(module)    
     BUILT_IMAGE = True
-    
-def build_fonttools(ext_modules, packages):
-
-    # don't build it if we have it
-    #if sys.platform != 'win32': # always build for win32
-    if 0:
-        try: import ttfquery
-        except ImportError: pass
-        else: return
-        
-    global BUILT_FONTTOOLS
-
-    if BUILT_FONTTOOLS: return # only build it if you you haven't already
-    packages.extend(
-        ['ttfquery',
-         'FontTools',
-         'FontTools.fontTools',
-         'FontTools.fontTools.encodings',
-         'FontTools.fontTools.misc',
-         'FontTools.fontTools.ttLib',
-         'FontTools.fontTools.ttLib.tables',
-         'FontTools.fontTools.ttLib.test',
-         ])
-
-    ext_modules.append(
-        Extension(
-        'FontTools.fontTools.misc.eexecOp',
-        ['FontToolsSrc/eexecOp/eexecOpmodule.c'],
-        ))
-    BUILT_FONTTOOLS = True
-
-
-
-
 

@@ -113,9 +113,14 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-version = '0.51'
+version = '0.53'
 import sys, os
 import distutils.sysconfig
+
+def warn(s):
+    'issue a warning'
+    print >> sys.stderr, s
+
 
 """
 Manage user customizations through a rc file.
@@ -140,8 +145,14 @@ else:
     True = True
     False = False
 
+
+
 def get_data_path():
     path = os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')
+    if os.path.isdir(path): return path
+
+    path = os.path.join(os.sep.join(__file__.split(os.sep)[:-1]), 
+                        'share','matplotlib')
     if os.path.isdir(path): return path
 
     path = os.path.join(os.sep.join(__file__.split(os.sep)[:-5]), 
@@ -218,77 +229,123 @@ def validate_color(s):
         return '#' + s
 
     raise ValueError('"s" does not look like color arg')
-    
-        
+
+def validate_comma_sep_str(s):
+    'return a list'
+    ss = s.split(',')
+    try:
+        return [val.strip() for val in ss]
+    except ValueError:
+        raise ValueError('Could not convert all entries to strings')
+
+def validate_orientation(s):
+    if s in ['landscape', 'portrait']:
+        return True
+    else:
+        raise ValueError('orientation must be one of: portrait, landscape')
+
 
 # a map from key -> value, converter
 defaultParams = {
-    'backend'      : ['GTK', str],
-    'numerix'      : ['Numeric', validate_numerix],
-    'datapath'     : [get_data_path(), validate_path_exists],
-    'interactive'  : [False, validate_bool],
+    'backend'           : ['GTK', str],
+    'numerix'           : ['Numeric', validate_numerix],
+    'datapath'          : [get_data_path(), validate_path_exists],
+    'interactive'       : [False, validate_bool],
 
     # line props    
-    'lines.linewidth'   : [0.5, validate_float],    # line width in points
-    'lines.linestyle'   : ['-', str],               # solid line
-    'lines.color'       : ['b', validate_color],   # blue
-    'lines.markersize'  : [6, validate_float],     # markersize, in points
-    'lines.antialiased' : [True, validate_bool],   # antialised (no jaggies)
-    'lines.data_clipping' : [False, validate_bool], # clip data
+    'lines.linewidth'   : [0.5, validate_float],     # line width in points
+    'lines.linestyle'   : ['-', str],                # solid line
+    'lines.color'       : ['b', validate_color],     # blue
+    'lines.markersize'  : [6, validate_float],       # markersize, in points
+    'lines.antialiased' : [True, validate_bool],     # antialised (no jaggies)
+    'lines.data_clipping' : [False, validate_bool],  # clip data
+
+    # font props
+    'font.family'       : ['serif', str],            # used by text object
+    'font.style'        : ['normal', str],           #
+    'font.variant'      : ['normal', str],           #
+    'font.stretch'      : ['normal', str],           # 
+    'font.weight'       : ['normal', str],           #
+    'font.size'         : ['medium', str],           #
+    'font.serif'        : ['serif', validate_comma_sep_str],
+    'font.sans-serif'   : ['sans-serif', validate_comma_sep_str],
+    'font.cursive'      : ['cursive', validate_comma_sep_str],
+    'font.fantasy'      : ['fantasy', validate_comma_sep_str],
+    'font.monospace'    : ['monospace', validate_comma_sep_str],
 
     # text props
-    'text.fontname'     : ['Times', str],        # default font
-    'text.fontsize'     : [10, validate_float],  # size used by axes.text
-    'text.color'        : ['k', validate_color], # black
+    'text.color'        : ['k', validate_color],     # black
+    'text.fontstyle'    : ['normal', str],
+    'text.fontangle'    : ['normal', str],
+    'text.fontvariant'  : ['normal', str],
+    'text.fontweight'   : ['normal', str],
+    'text.fontsize'     : ['medium', str],
 
     # axes props
-    'axes.facecolor'     : ['w', validate_color],    # background color; white
-    'axes.edgecolor'     : ['k', validate_color],    # edge color; black
-    'axes.linewidth'     : [1.0, validate_float],    # edge linewidth
-    'axes.titlesize'     : [14, validate_float],     # fontsize of the axes title
-    'axes.grid'          : [False,   validate_bool], # display grid or not
-    'axes.labelsize'     : [12, validate_float],     # fontsize of the x any y labels
-    'axes.labelcolor'     : ['k', validate_color],   # color of axis label
+    'axes.facecolor'    : ['w', validate_color],    # background color; white
+    'axes.edgecolor'    : ['k', validate_color],    # edge color; black
+    'axes.linewidth'    : [1.0, validate_float],    # edge linewidth
+    'axes.titlesize'    : [14, validate_float],     # fontsize of the axes title
+    'axes.grid'         : [False,   validate_bool], # display grid or not
+    'axes.labelsize'    : [12, validate_float],     # fontsize of the x any y labels
+    'axes.labelcolor'   : ['k', validate_color],   # color of axis label
 
     # tick properties
-    'tick.size'      : [4, validate_float],    # tick size in points
-    'tick.color'     : ['k', validate_color],  # color of the tick labels 
-    'tick.labelsize' : [10, validate_float],   # fontsize of the tick labels
+    'tick.major.size'         : [5, validate_float],    # major tick size in points
+    'tick.minor.size'         : [2, validate_float],    # minor tick size in points    
+    'tick.color'        : ['k', validate_color],  # color of the tick labels 
+    'tick.labelsize'    : [10, validate_float],   # fontsize of the tick labels
 
     # figure props
     # figure size in inches: width by height
-    'figure.figsize'   : [ (8,6), validate_nseq_float(2)], 
-    'figure.dpi'       : [ 80, validate_float],   # DPI
-    'figure.facecolor' : [ 0.75, validate_color], # facecolor; scalar gray
-    'figure.edgecolor' : [ 'w', validate_color],  # edgecolor; white
+    'figure.figsize'    : [ (8,6), validate_nseq_float(2)], 
+    'figure.dpi'        : [ 80, validate_float],   # DPI
+    'figure.facecolor'  : [ 0.75, validate_color], # facecolor; scalar gray
+    'figure.edgecolor'  : [ 'w', validate_color],  # edgecolor; white
 
     'savefig.dpi'       : [ 150, validate_float],   # DPI
     'savefig.facecolor' : [ 'w', validate_color],  # facecolor; white
     'savefig.edgecolor' : [ 'w', validate_color],  # edgecolor; white
-    
+    'savefig.orientation' : [ 'portait', validate_orientation],  # edgecolor; white
+
+    'tk.window_focus'   : [ False, validate_bool],  # Maintain shell focus for TkAgg
     }
 
-def rc_path():
-    """
-    Get the path of the rc file
-    """
-    if os.environ.has_key('MATPLOTLIBRC'):
-        path =  os.environ['MATPLOTLIBRC']
-        if os.path.exists(path): return path
-
-    if os.environ.has_key('HOME'):
-        path =  os.environ['HOME']
-        if os.path.exists(path): return path
-    
-    
-    return get_data_path() # guaranteed to exist or raise
 
 def matplotlib_fname():
     'Return the path to the rc file'
-    return os.path.join(rc_path(), '.matplotlibrc')
+    if os.environ.has_key('MATPLOTLIBRC'):
+        path =  os.environ['MATPLOTLIBRC']
+        if os.path.exists(path):
+            fname = os.path.join(path, '.matplotlibrc')
+            if os.path.exists(fname):
+                return fname
+
+    if os.environ.has_key('HOME'):
+        path =  os.environ['HOME']
+        if os.path.exists(path):
+            fname = os.path.join(path, '.matplotlibrc')
+            if os.path.exists(fname):
+                return fname
+
+    path =  get_data_path() # guaranteed to exist or raise
+    fname = os.path.join(path, '.matplotlibrc')
+    if not os.path.exists(fname):
+        print >> sys.stderr, 'Could not find .matplotlibrc; using defaults'
+    return fname
 
 def rc_params():
     'Return the default params updated from the values in the rc file'
+
+    deprecated_map = {
+        'text.fontstyle':   'font.style',
+        'text.fontangle':   'font.style',
+        'text.fontvariant': 'font.variant',
+        'text.fontweight':  'font.weight',
+        'text.fontsize':    'font.size',
+        'tick.size' :       'tick.major.size',
+        }
+    
     fname = matplotlib_fname()
     if not os.path.exists(fname):
         return dict([ (key, tup[0]) for key, tup in defaultParams.items()])
@@ -306,8 +363,13 @@ def rc_params():
 
         key, val = tup
         key = key.strip()
+        if key in deprecated_map.keys():
+            alt = deprecated_map[key]
+            warn('%s is deprecated in .matplotlibrc - use %s instead.' % (key, alt))
+            key = alt
+            
         if not defaultParams.has_key(key):
-            print >>sys.stderr, 'Bad key "%s" on line #%d\n\t"%s"\n\tin file "%s"' % (key, cnt, line, fname)
+            print >>sys.stderr, 'Bad key "%s" on line %d in %s' % (key, cnt, fname)
             continue
 
         
@@ -344,7 +406,8 @@ if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
             break
 
 _knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1,
-                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'TkAgg':1}
+                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'TkAgg':1,
+                  'WXAgg':1,}
 
 def use(arg):
     """
@@ -360,8 +423,6 @@ def use(arg):
 def get_backend():
     return rcParams['backend']
 
-
-
 def interactive(b):
     """
     Set interactive mode to boolean b.
@@ -374,5 +435,11 @@ def is_interactive():
     'Return true if plot mode is interactive'
     return rcParams['interactive']
     
-
+def tk_window_focus():
+    """Return true if focus maintenance under TkAgg on win32 is on.
+     This currently works only for python.exe and IPython.exe.
+     Both IDLE and Pythonwin.exe fail badly when tk_window_focus is on."""
+    if rcParams['backend'] != 'TkAgg':
+	return False    
+    return rcParams['tk.window_focus']
 

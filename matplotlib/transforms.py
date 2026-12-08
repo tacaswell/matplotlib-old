@@ -275,6 +275,7 @@ class Bound1D:
         'Return true if val is in [min,max]'
         if not self.defined(): return False
         smin, smax = self.bounds()
+        if smax<smin: smin, smax = smax, smin
         if val>=smin and val<=smax: return True
         else: return False
 
@@ -282,6 +283,7 @@ class Bound1D:
         'Return true if val is in (min,max)'
         if not self.defined(): return False
         smin, smax = self.bounds()
+        if smax<smin: smin, smax = smax, smin
         if val>smin and val<smax: return True
         else: return False
         
@@ -478,6 +480,8 @@ class Bound2D:
           return False
        return self.x.overlap(bound.x) and self.y.overlap(bound.y)
 
+
+   
 def bound2d_all(bounds):
     """
     Return a Bound2D instance that bounds all the Bound2D instances in
@@ -511,15 +515,9 @@ def logwarn(x):
     # x is a scalar
     if not iterable(x):
         if x<=0:
-            print >>sys.stderr, 'log scalar warning, non-positive data ignored'
-            return 0 #todo: JDH: what should we return here?  None?
-        return log10(x)
-
-    # x is a sequence
-    ind = nonzero(x>0)
-    if len(ind)<len(x):
-        print >>sys.stderr, 'log iterable warning, non-positive data ignored'
-        x = take(x, ind)
+            raise ValueError('Cannot take log of non-positive data')
+    elif min(x)<=0:
+        raise ValueError('Cannot take log of non-positive data')
     return log10(x)
 
 def pow10(x):
@@ -619,6 +617,7 @@ class Transform:
         if self.func != identity:
             minin, maxin = self.func(minin), self.func(maxin)
         scale = self._boundout.interval()/(maxin-minin)
+        #print self._boundout.interval(), (maxin-minin), scale, self.func(x), minin, self._boundout.min()
         return  scale*(self.func(x)-minin) + self._boundout.min()
 
         

@@ -37,7 +37,7 @@ class Artist:
         """
         return self._alpha
 
-    def get_visible(self, b):
+    def get_visible(self):
         "return the artist's visiblity"
         return self._visible 
 
@@ -75,7 +75,7 @@ class Artist:
         """
         Get the DPI of the display
         """
-        return self._dpi
+        return self.dpi
 
 
     def draw(self, renderer=None, *args, **kwargs):

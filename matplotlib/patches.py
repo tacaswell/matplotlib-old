@@ -106,10 +106,17 @@ class Rectangle(Patch):
                  ):
         """
         dpi is a DPI instance
+
         bbox is the display Bound2D bounding boc
-        xy is an x,y tuple; width and height are width and height of rectangle
+
+        xy is an x,y tuple lower, left
+
+        width and height are width and height of rectangle
+
         fill is a boolean indicating whether to fill the rectangle
+
         transy and transy are the transforms of the x and y data
+
         transw and hccords are the transforms of the width and height data
                 if None, use transx and transy
         """
@@ -144,6 +151,7 @@ class Rectangle(Patch):
             h  = self.transh.scale(self.height, isScalarOrArray=True)
         
         #print l, b, w, h
+        h = max(abs(h),1)
         renderer.draw_rectangle(gc, rgbFace, l, b, w, h)
 
         

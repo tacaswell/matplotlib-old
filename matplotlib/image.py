@@ -132,7 +132,7 @@ class Image(Artist):
     def fromfile(self, fname):
         'Load the image from file fname'
         raise NotImplementedError('Not there yet')
-        self._im = _image.fromfile(s)
+        self._im = _image.fromfile(fname)
         self._image_init()
 
     def get_aspect(self):
@@ -155,7 +155,8 @@ class Image(Artist):
             raise ValueError('You must first set the image')
         
         return self._im.get_size()
-    def get_interpolation(self, s):
+
+    def get_interpolation(self):
         """
         Return the interpolation method the image uses when resizing.
 

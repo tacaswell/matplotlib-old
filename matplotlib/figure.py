@@ -7,9 +7,11 @@ from legend import Legend
 from transforms import Bound1D, Bound2D, Transform
 
 class Figure(Artist):
-    def __init__(self, figsize, dpi,
-                 facecolor=rcParams['figure.facecolor'],
-                 edgecolor=rcParams['figure.edgecolor'],
+    def __init__(self,
+                 figsize   = rcParams['figure.figsize'],
+                 dpi       = rcParams['figure.dpi'],
+                 facecolor = rcParams['figure.facecolor'],
+                 edgecolor = rcParams['figure.edgecolor'],
                  ):
         """
         paper size is a w,h tuple in inches
@@ -27,13 +29,17 @@ class Figure(Artist):
         self.axes = []
         self._text=[]
         self._legends = []
+
+
+        self.transx = Transform( Bound1D(0,1), self.bbox.x)
+        self.transy = Transform( Bound1D(0,1), self.bbox.y)
         
         self._figurePatch = Rectangle(
             self.dpi, self.bbox, 
             (0,0), 1, 1,
             facecolor=facecolor, edgecolor=edgecolor,
-            transx = Transform( Bound1D(0,1), self.bbox.x),
-            transy = Transform( Bound1D(0,1), self.bbox.y),
+            transx = self.transx,
+            transy = self.transy,
             )
 
     def get_edgecolor(self):
@@ -148,7 +154,8 @@ class Figure(Artist):
             x=x, y=y, text=s,
             transx = Transform(Bound1D(0,1), self.bbox.x),
             transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
+            )
+        t.update_properties(override)
         self._text.append(t)
         return t
 

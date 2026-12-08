@@ -22,6 +22,8 @@ from matplotlib._matlab_helpers import Gcf
 from matplotlib.numerix import Int16, asarray
 from matplotlib.transforms import Bound2D
 
+import matplotlib.windowing as windowing
+
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
 PIXELS_PER_INCH = 75
@@ -63,55 +65,34 @@ def new_figure_manager(num, *args):
     """
     Create a new figure manager instance
     """
+    _focus = windowing.FocusManager()
     figure = Figure(*args)
-    canvas = FigureCanvasAgg(figure)
-    return FigureManagerTkPaint(canvas, num)
+    window = Tk.Tk()
+    canvas = FigureCanvasTkAgg(figure, master=window)    
+    figManager = FigureManagerTkAgg(canvas, num, window)
+    return figManager
 
 
-class FigureManagerTkPaint(FigureManagerBase):
-    """
-    Public attributes
-
-    canvas      : The FigureCanvas instance
-    num         : The Figure number
-    toolbar     : The tk.Toolbar
-    window      : The tk.Window
-    
-    """
-    def __init__(self, canvas, num):
-        FigureManagerBase.__init__(self, canvas, num)        
-        self.window = Tk.Tk()
-        self.window.withdraw()
-        self.window.wm_title("Figure %d" % num)
-        self.canvas = canvas
-        self._num =  num
-        t1,t2,w,h = canvas.figure.bbox.get_bounds()
-        w = int(w)
-        h = int(h)
-        self.window.aspect(w,h,w,h)
-        self.window.minsize(int(w*3/4),int(h*3/4))
-        self.toolbar = NavigationToolbar( canvas, self )
-        self.toolbar.update()
+class FigureCanvasTkAgg(FigureCanvasAgg):
+    def __init__(self, figure, master=None, resize_callback=None):
+        FigureCanvasAgg.__init__(self, figure)
+        t1,t2,w,h = self.figure.bbox.get_bounds()
+        w, h = int(w), int(h)
         self._tkcanvas = Tk.Canvas(
-            master=self.window, width=w, height=h, borderwidth=4)
-        self._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
+            master=master, width=w, height=h, borderwidth=4)
         self._tkphoto = Tk.PhotoImage(
             master=self._tkcanvas, width=w, height=h)
-        self._tkcanvas.create_image(w/2,h/2,image=self._tkphoto)
+        self._tkcanvas.create_image(w/2, h/2, image=self._tkphoto)
+        self._resize_callback = resize_callback
         self._tkcanvas.bind("<Configure>", self.resize)
 
-        def destroy(*args):
-            self.window = None
-            Gcf.destroy(num)
-        self.window.bind("<Destroy>", destroy)
-
     def resize(self, event):
-        width = event.width
-        height = event.height
+        width, height = event.width, event.height
+        if self._resize_callback is not None:
+            self._resize_callback(event)
+        self.figure.bbox.set_bounds(0,0,width,height)
         self._tkphoto.configure(width=width, height=height)
-        self.toolbar.configure(width=width) # , height=height)
-        self.canvas.figure.bbox.set_bounds(0,0,width,height)
-        for a in self.canvas.figure.axes:
+        for a in self.figure.axes:
             a.resize()
         self._tkcanvas.delete(self._tkphoto)
         self._tkphoto = Tk.PhotoImage(
@@ -120,12 +101,90 @@ class FigureManagerTkPaint(FigureManagerBase):
         self.show()
 
     def show(self):
+        FigureCanvasAgg.draw(self)
+        tkagg.blit(self._tkphoto, self.renderer._renderer, 2)
 
+    def get_tk_widget(self):
+        """returns the Tk widget used to implement FigureCanvasTkAgg.
+        Although the initial implementation uses a Tk canvas,  this routine
+        is intended to hide that fact.
+        """
+        return self._tkcanvas
+
+    def print_figure(self, filename, dpi=150,
+                     facecolor='w', edgecolor='w',
+                     orientation='portrait'):
+        
+        origDPI = self.figure.dpi.get()
+        root, ext = os.path.splitext(filename)
+
+        if ext.find('ps')>=0 or ext.find('ep') >= 0:
+            # import here for effciency
+            from backend_ps import FigureCanvasPS
+            ps = self.switch_backends(FigureCanvasPS)
+            ps.print_figure(filename, 72, facecolor, edgecolor, orientation)
+        else:
+            agg = self.switch_backends(FigureCanvasAgg)
+            agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
+
+        self.figure.dpi.set(origDPI)
+        for a in self.figure.axes: a.resize()
+
+    def connect(self, eventname, handler):
+        tkname = {
+            "motion_notify_event":"<Motion>",
+            "button_press_event":"<Button-1>",
+            "button_release_event":"<ButtonRelease-1>",
+            "key_press_event":"<Key>",
+            "key_release_event":"<KeyRelease>",            
+            }
+        def tk_event_to_matplotlib_event(e):
+            'tkevent maps a Tkinter event object onto a matplotlib event'
+            e.button = e.num
+            return e
+        self._tkcanvas.bind(tkname[eventname],
+                            lambda e: handler(e.widget,
+                                              tk_event_to_matplotlib_event(e)))
+
+class FigureManagerTkAgg(FigureManagerBase):
+    """
+    Public attributes
+
+    canvas      : The FigureCanvas instance
+    num         : The Figure number
+    toolbar     : The tk.Toolbar
+    window      : The tk.Window
+    """
+    def __init__(self, canvas, num, window):
+        FigureManagerBase.__init__(self, canvas, num)        
+        self.window = window
+        self.window.withdraw()
+        self.window.wm_title("Figure %d" % num)
+        self.canvas = canvas
+        self._num =  num
+        t1,t2,w,h = canvas.figure.bbox.get_bounds()
+        w, h = int(w), int(h)
+        self.window.minsize(int(w*3/4),int(h*3/4))
+        self.toolbar = NavigationToolbar( canvas, self )
+        self.toolbar.update()
+
+        def destroy(*args):
+            self.window = None
+            Gcf.destroy(num)
+        self.window.bind("<Destroy>", destroy)
+
+    def resize(self, event):
+        width, height = event.width, event.height
+        self.toolbar.configure(width=width) # , height=height)
+
+    def show(self):
+	_focus = windowing.FocusManager()
         if self.window is None:
             self.__init__(self.canvas, self._num)
         self.window.deiconify()
+        self.canvas.show()
+        self.canvas._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
         self.canvas.draw()
-        tkagg.blit(self._tkphoto, self.canvas.renderer._renderer, 2)
         self.window.update_idletasks()
         
     def add_subplot(self, *args, **kwargs):
@@ -133,8 +192,8 @@ class FigureManagerTkPaint(FigureManagerBase):
         self.toolbar.update()
         return a
     
-    def add_axes(self, rect, axisbg):
-        a = FigureManagerBase.add_axes(self, rect, axisbg)
+    def add_axes(self, rect, **kwargs):
+        a = FigureManagerBase.add_axes(self, rect, **kwargs)
         self.toolbar.update()
         return a
     
@@ -147,16 +206,15 @@ class FigureManagerTkPaint(FigureManagerBase):
         if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
             if self.window is not None:
                 self.window.quit()
-
         if self.window is not None:
             self.window.destroy()
         self.window = None
 
 class AxisMenu:
-    def __init__(self, root, naxes):
-        self._root = root
+    def __init__(self, master, naxes):
+        self._master = master
         self._naxes = naxes
-        self._mbar = Tk.Frame(master=root, relief=Tk.RAISED, borderwidth=2)
+        self._mbar = Tk.Frame(master=master, relief=Tk.RAISED, borderwidth=2)
         self._mbar.pack(side=Tk.LEFT)
         self._mbutton = Tk.Menubutton(
             master=self._mbar, text="Axes", underline=0)
@@ -202,7 +260,7 @@ class AxisMenu:
         return a
 
     def set_active(self):
-        self._root.set_active(self.get_indices())
+        self._master.set_active(self.get_indices())
 
     def invert_all(self):
         for a in self._axis_var:
@@ -260,11 +318,11 @@ class NavigationToolbar(Tk.Frame):
 
         self.bUp = self._Button(
             text="Up", file="stock_up.ppm",
-            command=lambda y=-1: self.pany(y))
+            command=lambda y=1: self.pany(y))
         
         self.bDown = self._Button(
             text="Down", file="stock_down.ppm",
-            command=lambda y=1: self.pany(y))
+            command=lambda y=-1: self.pany(y))
 
         self.bZoomInY = self._Button(
             text="ZoomInY", file="stock_zoom-in.ppm",
@@ -355,13 +413,14 @@ class NavigationToolbar(Tk.Frame):
             error_msg_tkpaint(msg)
 
     def update(self):
+	_focus = windowing.FocusManager()
         self._axes = self.canvas.figure.axes
         naxes = len(self._axes)
         if not hasattr(self, "omenu"):
             self.set_active(range(naxes))
-            self.omenu = AxisMenu(root=self, naxes=naxes)
+            self.omenu = AxisMenu(master=self, naxes=naxes)
         else:
             self.omenu.adjust(naxes)
 
-FigureManager = FigureManagerTkPaint
+FigureManager = FigureManagerTkAgg
 error_msg = error_msg_tkpaint

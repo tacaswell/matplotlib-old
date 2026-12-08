@@ -14,7 +14,7 @@ OVERVIEW
   handle fairly complex TeX expressions Eg, the following renders
   correctly
 
-  s = r'\cal{R}\prod_{i=\alpha\cal{B}}^\infty a_i\rm{sin}(2 \pi f x_i)'
+  s = r'$\cal{R}\prod_{i=\alpha\cal{B}}^\infty a_i\rm{sin}(2 \pi f x_i)$'
 
   The fonts \cal, \rm, \it, and \tt are allowed.
 
@@ -93,10 +93,10 @@ USAGE:
   
 BACKENDS
 
-  mathtext currently works with GTK, Agg, GTKAgg and TkAgg.  If David
-  incorporates ft2font into paint, it will be easy to add to Paint.
-  WX can follow the lead of GTK and use pixels API calls to use
-  mathtext.
+  mathtext currently works with GTK, Agg, GTKAgg, TkAgg and WxAgg.  If
+  David incorporates ft2font into paint, it will be easy to add to
+  Paint.  WX can follow the lead of GTK and use pixels API calls to
+  use mathtext.
 
   PS will require more substantial work, doing the metrics and
   layouts with the AFM versions of the computer modern fonts.
@@ -124,13 +124,14 @@ from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, \
 from matplotlib.artist import DPI
 from matplotlib.cbook import True, False, enumerate, iterable
 from matplotlib.ft2font import FT2Font
+from matplotlib.numerix import absolute
 from matplotlib.transforms import Bound2D, bound2d_all
 from matplotlib import get_data_path
 
 # the cmex fonts don't align with the other cm* fonts for reasons I
 # haven't been able to figure out.  This is a correction factor (512
 # is 0.25 size of em; this is a hack that I hope to clean up
-OFFSET_EX10 = 256/64
+OFFSET_EX10 = 256.0/64
 
 # symbolx that have the sub and suprscrips over/under 
 overunder = { r'\sum'    : 1,
@@ -349,15 +350,26 @@ fonttable = {
     # To make parsing easier, I'm going to make up names for left(,
     # left[, etc...  LEFT is bigger than Left is bigger than left.
     # We can add more from this table as needed
-    '('             : ('cmex10.ttf', 'A1'),
-    r'\leftparen'   : ('cmex10.ttf', 'A1'),
-    ')'             : ('cmex10.ttf', 'A2'),
-    r'\rightparen'  : ('cmex10.ttf', 'A2'),
 
-    '['              : ('cmex10.ttf', 'A3'),
-    r'\leftbracket'  : ('cmex10.ttf', 'A3'),
-    ']'              : ('cmex10.ttf', 'A4'),
-    r'\rightbracket' : ('cmex10.ttf', 'A4'),    
+    #'('             : ('cmex10.ttf', 'A1'),
+    #r'\leftparen'   : ('cmex10.ttf', 'A1'),
+    #')'             : ('cmex10.ttf', 'A2'),
+    #r'\rightparen'  : ('cmex10.ttf', 'A2'),
+
+    #'['              : ('cmex10.ttf', 'A3'),
+    #r'\leftbracket'  : ('cmex10.ttf', 'A3'),
+    #']'              : ('cmex10.ttf', 'A4'),
+    #r'\rightbracket' : ('cmex10.ttf', 'A4'),    
+
+    '('             : ('cmr10.ttf', '28'),
+    r'\leftparen'   : ('cmr10.ttf', '28'),
+    ')'             : ('cmr10.ttf', '29'),
+    r'\rightparen'  : ('cmr10.ttf', '29'),
+
+    '['              : ('cmr10.ttf', '5B'),
+    r'\leftbracket'  : ('cmr10.ttf', '5B'),
+    ']'              : ('cmr10.ttf', '5D'),
+    r'\rightbracket' : ('cmr10.ttf', '5D'),    
 
     '{'              : ('cmex10.ttf', 'A9'),
     r'\leftbrace'    : ('cmex10.ttf', 'A9'),
@@ -510,9 +522,7 @@ class Single(MathText):
         return abs(d)
     
     def load_glyphs(self):
-        # todo: use real dpi
         self.fonts[self.fontfile].set_size(self.size, self.dpi) 
-        #print 'loading %s from %s with num %d' % (self.c, self.fontfile, self.num)
         self.glyph = self.fonts[self.fontfile].load_char(self.num) 
 
 
@@ -531,24 +541,10 @@ class Single(MathText):
     def set_offsets(self, previous):
         xmin, ymin, xmax, ymax = [val/64.0 for val in self.glyph.bbox]
 
-        """
-        if self.fontfile!='cmex10.ttf':
-            #offset = baseline/2 + self.fonts[self.fontfile].descender/64.0
-            offset = baseline/2
-        else:
-            font = self.fonts[self.fontfile]
-            N = font.get_num_glyphs()
-            print 'Found %d glyphs' % N
-            for i in range(N):
-                glyph = font.get_glyph(i)
-                print '\t', i
-            offset = baseline/2
-        """
 
         self.ox = previous.nx + xmin
         self.oy = previous.ny - self.get_alignment()
 
-        self.nx = self.ox+(xmax-xmin)
         self.nx = self.ox + self.glyph.horiAdvance/64.0
         self.ny = previous.ny
         return self
@@ -559,7 +555,6 @@ class Single(MathText):
 
     def set_size(self, size):
         self.size = size
-        self.fonts[self.fontfile].set_size(self.size, self.dpi)
 
     def set_fontfile(self, fontfile):
         if self.glyph is not None:
@@ -600,6 +595,10 @@ class Font(MathText):
 
 
 class SubSup(MathText):
+    SUBSCALE = 0.7
+    SUBOFFSET = 0.5
+    SUPOFFSET = 0.75
+    
     def __init__(self, type, obj):
         self.obj = obj   
         self.type = type
@@ -619,56 +618,75 @@ class SubSup(MathText):
 
 
     def set_size(self, size):
+
         self.size = size
         for child in self.get_children():
-            child.set_size(size*0.6)
+            child.set_size(size*self.SUBSCALE)
 
 
     def set_offsets(self, previous):
+
+        # set offset of children with dummy instance to get width
+        # height of children
+        class Previous: nx, ny = 0, 0
+        tmp = Previous()
+        for child in self.get_children():
+            tmpprev = child.set_offsets(tmp)
 
         # ou is True for Over/Under layout 
         ou = (isinstance(previous, Single) and
               overunder.has_key(previous.c))
 
+
         if ou:
             # estimate self width, height for centering
             cumw = 0
             height = 0
-            for child in self.get_children():
-                l, t, w, h = child.get_bbox().get_bounds()
-                cumw += w
-                if h>height: height = h
-                
+            left, top, width, height = self.get_bbox().get_bounds()
+
             l,t,w,h = previous.get_bbox().get_bounds()
-            midx = l+w/2
+            bottomPrev = t + h
+
+            
+            
+            midx = l+w/2.0
             pad = 0.05*h
 
-            self.ox = midx-cumw/2  # centered on x            
+            self.ox = midx-width/2.0  # centered on x
+
             if self.type == '_':
-                self.oy = t + h + height + pad
+                self.oy = bottomPrev + pad + (top-t) # this is wrong; implement ascender
             else:
                 self.oy = t-pad
+
             self.nx = self.ox
             self.ny = self.oy
         else:
             l,t,w,h = previous.get_bbox().get_bounds()
-            if self.type == '_': deltay = 0.25*h
-            else: deltay = -0.25*h
+            if self.type == '_': deltay = self.SUBOFFSET*h
+            else: deltay = -self.SUPOFFSET*h
 
-            nx, ny = previous.nx, previous.ny
-        
-            self.ox = nx
-            self.oy = ny
-            self.nx = nx
-            self.ny = ny + deltay
+            # move the sub/supscript back a little from a normal
+            # offset
+            deltax = -0.1*(previous.nx-previous.ox)
 
 
-        tmpprev = self
+            self.ox = previous.nx
+            self.oy = previous.ny
+
+            # set the temporarily for setting child offsets in tmpprev
+            # below and then restore
+            self.nx = previous.nx + deltax
+            self.ny = previous.ny + deltay
+
+
+        tmp = self
         for child in self.get_children():
-            tmpprev = child.set_offsets(tmpprev)
+            tmp = child.set_offsets(tmp)
             
         if ou: return previous
         else:
+            # now restore the proper offsets
             self.nx = child.nx
             self.ny = child.ny - deltay
             return self
@@ -778,12 +796,15 @@ def math_parse_s(s, dpi, fontsize):
     Parse the math expression s, return the (bbox, fonts) tuple needed
     to render it.
 
+    fontsize must be in points
+
     bbox: left, bottom, width, heigt
     fonts: a seq of FT2Fonts
     """
+    cacheKey = (s, dpi)
     s = s[1:-1]  # strip the $ from front and back
-    if math_parse_s.cache.has_key(s):
-        return math_parse_s.cache[s]
+    if math_parse_s.cache.has_key(cacheKey):
+        return math_parse_s.cache[cacheKey]
     fnames = ('cmmi10.ttf', 'cmsy10.ttf', 'cmex10.ttf',
               'cmtt10.ttf', 'cmr10.ttf')
     # allocate a new set of fonts
@@ -798,6 +819,7 @@ def math_parse_s(s, dpi, fontsize):
     #for  o in handler.expr.objs:
     #    print o
     #print expr
+
     class Previous:
         nx = 0
         ny = 0
@@ -808,24 +830,22 @@ def math_parse_s(s, dpi, fontsize):
 
     l,t,w,h  = handler.expr.get_bbox().get_bounds()
     #h += OFFSET_EX10
+    oys = [o.oy for o in handler.expr.get_children()]
+    maxoy = abs(max(oys))
 
-    padx, pady = 4,4
+    padx = 5
+    pady = int(max(absolute(oys)))
+    pady = 60
+    #pady = 5
 
-    
-    useEX = False # hack alert - dealing with funny offsets in cmex10
     for name, font in MathText.fonts.items():
         font.set_bitmap_size(int(w)+padx, int(h)+pady) # todo: hack alert
-        if name=='cmex10.ttf' and font.get_num_glyphs(): useEX = True
+
     bounds = l, t+h, w, h
-    
-    oys = [o.oy for o in handler.expr.get_children()]
-    maxoy = max(oys)
-    if useEX:
-        handler.expr.draw(h-maxoy)
-    else:
-        handler.expr.draw(h)
+    handler.expr.draw(h)
+
 
     ret = bounds, MathText.fonts.values()
-    math_parse_s.cache[s] = ret
+    math_parse_s.cache[cacheKey] = ret
     return ret
 math_parse_s.cache = {}

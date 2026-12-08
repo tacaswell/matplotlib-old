@@ -20,6 +20,7 @@ from matplotlib.numerix import Int16, asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, max
 
 from matplotlib.cbook import is_string_like,  enumerate, True, False
+from matplotlib.font_manager import fontManager
 from matplotlib.transforms import Bound2D
 
 from matplotlib.backend_bases import \
@@ -82,17 +83,29 @@ colorManager = ColorManagerGTK()
 
 class RendererGTK(RendererBase):
 
-    fontweights = {'normal' : pango.WEIGHT_NORMAL,
-                   'bold' : pango.WEIGHT_BOLD,
-                   'heavy' : pango.WEIGHT_HEAVY,
-                   'light' : pango.WEIGHT_LIGHT,
-                   'normal' : pango.WEIGHT_NORMAL,
-                   'ultrabold' : pango.WEIGHT_ULTRABOLD,
-                   'ultralight' : pango.WEIGHT_ULTRALIGHT,
+    fontweights = {
+        100          : pango.WEIGHT_ULTRALIGHT,
+        200          : pango.WEIGHT_LIGHT,
+        300          : pango.WEIGHT_LIGHT,
+        400          : pango.WEIGHT_NORMAL,
+        500          : pango.WEIGHT_NORMAL,
+        600          : pango.WEIGHT_BOLD,
+        700          : pango.WEIGHT_BOLD,
+        800          : pango.WEIGHT_HEAVY,
+        900          : pango.WEIGHT_ULTRABOLD,
+        'ultralight' : pango.WEIGHT_ULTRALIGHT,
+        'light'      : pango.WEIGHT_LIGHT,
+        'normal'     : pango.WEIGHT_NORMAL,
+        'medium'     : pango.WEIGHT_NORMAL,
+        'semibold'   : pango.WEIGHT_BOLD,
+        'bold'       : pango.WEIGHT_BOLD,
+        'heavy'      : pango.WEIGHT_HEAVY,
+        'ultrabold'  : pango.WEIGHT_ULTRABOLD,
+        'black'      : pango.WEIGHT_ULTRABOLD,
                    }
     fontangles = {
-        'italic': pango.STYLE_ITALIC,
-        'normal' : pango.STYLE_NORMAL,
+        'italic'  : pango.STYLE_ITALIC,
+        'normal'  : pango.STYLE_NORMAL,
         'oblique' : pango.STYLE_OBLIQUE,
         }
 
@@ -119,8 +132,10 @@ class RendererGTK(RendererBase):
         #if tup is not None: return tup
 
         if useMathText and t.is_math_text():
+            prop = t.get_font_properties()
+            size = prop.get_size_in_points()
             bbox, fonts = math_parse_s(
-                t.get_text(), self.dpi.get(), t.get_fontsize())
+                t.get_text(), self.dpi.get(), size)
             l, b, w, h = bbox
         else:
             layout = self.get_pango_layout(t)
@@ -252,7 +267,8 @@ class RendererGTK(RendererBase):
 
         #x, y = int(x), self.height-int(y+height)
         #w, h = int(width), int(height)
-        x, y = int(x), self.height-int(math.ceil(y+height))
+        x, y = int(x), self.height-int(y+height)
+        #x, y = int(x), self.height-int(math.ceil(y+height))
         w, h = int(math.ceil(width)), int(math.ceil(height))
 
 
@@ -330,9 +346,11 @@ class RendererGTK(RendererBase):
     def draw_mathtext(self, gc, x, y, t):
 
         props = t.get_prop_tup()
-                
+
+        prop = t.get_font_properties()
+        size = prop.get_size_in_points()
         bbox, fonts = math_parse_s(
-            t.get_text(), self.dpi.get(), t.get_fontsize())
+            t.get_text(), self.dpi.get(), size)
         left, bottom, width, height = bbox
         
         rgb = gc.get_rgb()
@@ -364,11 +382,11 @@ class RendererGTK(RendererBase):
         pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
                           has_alpha=1, bits_per_sample=8, width=imw, height=imh)
         pbpix=pb.pixel_array
-        pbpix[:,:,3]=Xs
         pbpix[:,:,0]=int(rgb[0]*255)
         pbpix[:,:,1]=int(rgb[1]*255)
         pbpix[:,:,2]=int(rgb[2]*255)
-
+        pbpix[:,:,3]=Xs
+        
         pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
                               xox, self.height-yoy, imw, imh,
                               gdk.RGB_DITHER_NONE, 0, 0)
@@ -409,16 +427,18 @@ class RendererGTK(RendererBase):
         layout = self.layoutd.get(props)
         if layout is not None: return layout
 
-        fontname = t.get_fontname()
-        if fontname.lower()=='times': fontname = "serif"
-            
-        font = pango.FontDescription(
-            '%s' % fontname)
-        font.set_weight(self.fontweights[t.get_fontweight()])
-        font.set_style(self.fontangles[t.get_fontangle()])
+        fontprop = t.get_font_properties()
+        fontname = fontprop.get_name()
+        #if fontname.lower()=='times': fontname = "serif"
+        
+        font = pango.FontDescription('%s' % fontname)
+        
+        font.set_weight(self.fontweights[fontprop.get_weight()])
+        font.set_style(self.fontangles[fontprop.get_style()])
 
         scale = self.get_text_scale(t)
-        font.set_size(int(scale*t.get_fontsize()*1024))
+        size  = fontprop.get_size_in_points()
+        font.set_size(int(scale*size*1024))
         context = self.gtkDA.create_pango_context()
         layout  = self.gtkDA.create_pango_layout(t.get_text())
         layout.set_font_description(font)    
@@ -505,8 +525,10 @@ class GraphicsContextGTK(GraphicsContextBase):
     def set_clip_rectangle(self, rectangle):
         GraphicsContextBase.set_clip_rectangle(self, rectangle)
         l,b,w,h = rectangle
-        rectangle = (int(l), self.renderer.height-int(b+h),
+        rectangle = (int(l), self.renderer.height-int(b+h)+1,
                      int(w), int(h))
+        #rectangle = (int(l), self.renderer.height-int(b+h),
+        #             int(w+1), int(h+2))
         self.gdkGC.set_clip_rectangle(rectangle)        
 
 
@@ -898,8 +920,8 @@ class FigureManagerGTK(FigureManagerBase):
         self.toolbar.update()
         return a
     
-    def add_axes(self, rect, axisbg):
-        a = FigureManagerBase.add_axes(self, rect, axisbg)
+    def add_axes(self, rect, **kwargs):
+        a = FigureManagerBase.add_axes(self, rect, **kwargs)
         self.toolbar.update()
         return a
     

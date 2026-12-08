@@ -7,27 +7,28 @@ The majority of them, however, have matlab analogs
 
 _Plotting commands
 
-  axes     - Create a new axes
-  axhline  - draw a horizontal line across axes
-  axvline  - draw a vertical line across axes
-  axhspan  - draw a horizontal bar across axes
-  axvspan  - draw a vertical bar across axes
-  axis     - Set or return the current axis limits
-  bar      - make a bar chart
-  barh     - a horizontal bar chart
-  cla      - clear current axes
-  clabel   - label a contour plot
-  clf      - clear a figure window
-  clim     - adjust the color limits of the current image
-  close    - close a figure window
-  colorbar - add a colorbar to the current figure
-  cohere   - make a plot of coherence
-  contour  - make a contour plot
+  axes      - Create a new axes
+  axhline   - draw a horizontal line across axes
+  axvline   - draw a vertical line across axes
+  axhspan   - draw a horizontal bar across axes
+  axvspan   - draw a vertical bar across axes
+  axis      - Set or return the current axis limits
+  bar       - make a bar chart
+  barh      - a horizontal bar chart
+  boxplot   - make a box and whisker plot
+  cla       - clear current axes
+  clabel    - label a contour plot
+  clf       - clear a figure window
+  clim      - adjust the color limits of the current image
+  close     - close a figure window
+  colorbar  - add a colorbar to the current figure
+  cohere    - make a plot of coherence
+  contour   - make a contour plot
   contourf  - make a filled contour plot
-  csd      - make a plot of cross spectral density
-  delaxes  - delete an axes from the current figure
-  draw     - Force a redraw of the current figure
-  errorbar - make an errorbar graph
+  csd       - make a plot of cross spectral density
+  delaxes   - delete an axes from the current figure
+  draw      - Force a redraw of the current figure
+  errorbar  - make an errorbar graph
   figlegend - make legend on the figure rather than the axes
   figimage  - make a figure image
   figtext   - add text in figure coords
@@ -55,6 +56,7 @@ _Plotting commands
   pie      - pie charts
   polar    - make a polar plot on a PolarAxes
   psd      - make a plot of power spectral density
+  quiver   - make a direction field (arrows) plot
   rc       - control the default params
   rgrids   - customize the radial grids and labels for polar
   savefig  - save the current figure
@@ -194,17 +196,21 @@ from axes import Axes, PolarAxes
 import backends
 from backends import new_figure_manager, draw_if_interactive, show
 
-from cbook import flatten, is_string_like, exception_to_str, popd, silent_list, iterable
+from cbook import flatten, is_string_like, exception_to_str, popd, \
+     silent_list, iterable, enumerate
 from colors import normalize
 from cm import get_cmap
 from figure import Figure, figaspect
 import image
 from matplotlib import rcParams, rcParamsDefault, get_backend
 from backend_bases import FigureCanvasBase
+from artist import ArtistInspector, get
+from artist import set as _set
+
 from image import imread as _imread
 from lines import Line2D
 from text import Text
-from patches import Polygon, Rectangle, Circle
+from patches import Polygon, Rectangle, Circle, Arrow
 from transforms import blend_xy_sep_transform
 
 # catch more than an import error here, since the src could fail too,
@@ -353,6 +359,7 @@ def plotting():
     axes     - Create a new axes
     axis     - Set or return the current axis limits
     bar      - make a bar chart
+    boxplot  - make a box and whiskers chart
     cla      - clear current axes
     clabel   - label a contour plot
     clf      - clear a figure window
@@ -383,6 +390,7 @@ def plotting():
     pcolor   - make a pseudocolor plot
     plot     - make a line plot
     psd      - make a plot of power spectral density
+    quiver   - make a direction field (arrows) plot
     rc       - control the default params
     savefig  - save the current figure
     scatter  - make a scatter plot
@@ -456,11 +464,11 @@ def disconnect(cid):
     return get_current_fig_manager().canvas.mpl_disconnect(cid)
 disconnect.__doc__ = FigureCanvasBase.mpl_disconnect.__doc__
 
-def get_plot_commands(): return ( 'axes', 'axis', 'bar', 'cla', 'clf',
+def get_plot_commands(): return ( 'axes', 'axis', 'bar', 'boxplot', 'cla', 'clf',
     'close', 'colorbar', 'cohere', 'csd', 'draw', 'errorbar',
     'figlegend', 'figtext', 'figimage', 'figure', 'fill', 'gca',
     'gcf', 'gci', 'get', 'gray', 'barh', 'jet', 'hist', 'hold', 'imread',
-    'imshow', 'legend', 'loglog', 'rc', 'pcolor', 'plot', 'psd',
+    'imshow', 'legend', 'loglog', 'quiver', 'rc', 'pcolor', 'plot', 'psd',
     'savefig', 'scatter', 'set', 'semilogx', 'semilogy', 'show',
     'specgram', 'stem', 'subplot', 'table', 'text', 'title', 'xlabel',
     'ylabel', 'pie', 'polar')
@@ -805,36 +813,6 @@ def gci():
     return gci._current
 gci._current = None
 
-def get(o, *args):
-    """
-    Return the value of handle property s
-
-    h is an instance of a class, eg a Line2D or an Axes or Text.
-    if s is 'somename', this function returns
-
-      o.get_somename()
-
-    get can be used to query all the gettable properties with get(o)
-    Many properties have aliases for shorter typing, eg 'lw' is an
-    alias for 'linewidth'.  In the output, aliases and full property
-    names will be listed as
-
-      property or  alias = value
-
-    eg
-
-      linewidth or lw = 2
-    """
-
-    insp = _ObjectInspector(o)
-
-    if len(args)==0:
-        print '\n'.join(insp.pprint_getters())
-        return
-
-    name = args[0]
-    func = getattr(o, 'get_' + name)
-    return func()
 
 
 
@@ -978,198 +956,6 @@ def save(fname, X, fmt='%.18e'):
     if origShape is not None:
         X.shape = origShape
 
-
-class _ObjectInspector:
-
-    def __init__(self, o):
-        if iterable(o): o = o[0]
-        self.o = o
-        self.aliasd = self.get_aliases()
-
-    def get_aliases(self):
-        'get a dict mapping fullname -> alias for each alias in o'
-        names = [name for name in dir(self.o) if
-                 (name.startswith('set_') or name.startswith('get_'))
-                 and callable(getattr(self.o,name))]
-        aliases = {}
-        for name in names:
-            func = getattr(self.o, name)
-            if not self.is_alias(func): continue
-            docstring = func.__doc__
-            fullname = docstring[10:]
-            aliases[fullname[4:]] = name[4:]
-        return aliases
-
-    def get_valid_values(self, attr):
-        """
-        get the legal arguments for the setter associated with attr
-
-        This is done by querying the doc string of the function set_attr
-        for a line that begins with ACCEPTS:
-        """
-
-        name = 'set_%s'%attr
-        if not hasattr(self.o, name):
-            raise AttributeError('%s has no function %s'%(self.o,name))
-        func = getattr(self.o, name)
-
-        docstring = func.__doc__
-        if docstring is None: return 'unknown'
-
-        if docstring.startswith('alias for '):
-            return None
-        for line in docstring.split('\n'):
-            line = line.lstrip()
-            if not line.startswith('ACCEPTS:'): continue
-            return line[8:].strip()
-        return 'unknown'
-
-    def get_setters(self):
-        """
-        Get the attribute strings with setters for object h
-        """
-
-        setters = []
-        for name in dir(self.o):
-            if not name.startswith('set_'): continue
-            o = getattr(self.o,name)
-            if not callable(o): continue
-            func = o
-            if self.is_alias(func): continue
-            setters.append(name[4:])
-        return setters
-
-    def is_alias(self, o):
-        ds = o.__doc__
-        if ds is None: return False
-        return ds.startswith('alias for ')
-
-    def aliased_name(self, s):
-        """
-        return 'fullname or alias' if s has an alias.
-        """
-        if self.aliasd.has_key(s):
-            return '%s or %s' % (s, self.aliasd[s])
-        else: return s
-
-    def pprint_setters(self, prop=None):
-        """
-        if prop is None, return a list of strings of all settable properies
-        and their valid values
-
-        if prop is not None, it is a valid property name and that
-        property will be returned as a string of property : valid
-        values
-        """
-        if prop is not None:
-            accepts = self.get_valid_values(prop)
-            return '    %s: %s' %(prop, accepts)
-
-        attrs = self.get_setters()
-        attrs.sort()
-        lines = []
-
-        for prop in attrs:
-            accepts = self.get_valid_values(prop)
-            name = self.aliased_name(prop)
-            lines.append('    %s: %s' %(name, accepts))
-        return lines
-
-    def pprint_getters(self):
-        """
-        return the getters and actual values as list of strings'
-        """
-        getters = [name for name in dir(self.o)
-                   if name.startswith('get_')
-                   and callable(getattr(self.o, name))]
-        getters.sort()
-        lines = []
-        for name in getters:
-            func = getattr(self.o, name)
-            if self.is_alias(func): continue
-            try: val = func()
-            except: continue
-            if hasattr(val, 'shape') and len(val)>6:
-                s = str(val[:6]) + '...'
-            else:
-                s = str(val)
-            name = self.aliased_name(name[4:])
-            lines.append('    %s = %s' %(name, s))
-        return lines
-
-
-def set(h, *args, **kwargs):
-    """
-    matlab(TM) and pylab allow you to use set and get to set and get
-    object properties, as well as to do introspection on the object
-    For example, to set the linestyle of a line to be dashed, you can do
-
-      >>> line, = plot([1,2,3])
-      >>> set(line, linestyle='--')
-
-    If you want to know the valid types of arguments, you can provide the
-    name of the property you want to set without a value
-
-      >>> set(line, 'linestyle')
-          linestyle: [ '-' | '--' | '-.' | ':' | 'steps' | 'None' ]
-
-    If you want to see all the properties that can be set, and their
-    possible values, you can do
-
-
-      >>> set(line)
-          ... long output listing omitted'
-
-    set operates on a single instance or a list of instances.  If you are
-    in quey mode introspecting the possible values, only the first
-    instance in the sequnce is used.  When actually setting values, all
-    the instances will be set.  Eg, suppose you have a list of two lines,
-    the following will make both lines thicker and red
-
-        >>> x = arange(0,1.0,0.01)
-        >>> y1 = sin(2*pi*x)
-        >>> y2 = sin(4*pi*x)
-        >>> lines = plot(x, y1, x, y2)
-        >>> set(lines, linewidth=2, color='r')
-
-    Set works with the matlab(TM) style string/value pairs or with python
-    kwargs.  For example, the following are equivalent
-
-        >>> set(lines, 'linewidth', 2, 'color', r')  # matlab style
-        >>> set(lines, linewidth=2, color='r')       # python style
-    """
-
-    insp = _ObjectInspector(h)
-
-    if len(kwargs)==0 and len(args)==0:
-        print '\n'.join(insp.pprint_setters())
-        return
-
-    if len(kwargs)==0 and len(args)==1:
-        print insp.pprint_setters(prop=args[0])
-        return
-
-    if not iterable(h): h = [h]
-    else: h = flatten(h)
-
-
-    if len(args)%2:
-        raise ValueError('The set args must be string, value pairs')
-
-    funcvals = []
-    for i in range(0, len(args)-1, 2):
-        funcvals.append((args[i], args[i+1]))
-    funcvals.extend(kwargs.items())
-
-    ret = []
-    for o in h:
-        for s, val in funcvals:
-            s = s.lower()
-            funcName = "set_%s"%s
-            func = getattr(o,funcName)
-            ret.extend( [func(val)] )
-    draw_if_interactive()
-    return [x for x in flatten(ret)]
 
 
 
@@ -1639,6 +1425,12 @@ def matshow(*args,**kw):
     else:
         return fig
 
+def set(*args, **kwargs):
+    ret = _set(*args, **kwargs)
+    draw_if_interactive()
+    return ret
+set.__doc__ = _set.__doc__
+
 ### The following functions were autogenerated by the boilerplate.py
 ### script.  They are simple wrappers around the Axes methods of the
 ### same name
@@ -1742,6 +1534,27 @@ def bar(*args, **kwargs):
     return ret
 bar.__doc__ = _shift_string(Axes.bar.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
+
+# This function was autogenerated by boilerplate.py.  Do not edit as
+# changes will be lost
+def boxplot(*args, **kwargs):
+    # allow callers to override the hold state by passing hold=True|False
+    b = ishold()
+    h = popd(kwargs, 'hold', None)
+    if h is not None:
+        hold(h)
+    try:
+        ret =  gca().boxplot(*args, **kwargs)
+        draw_if_interactive()
+    except:
+        hold(b)
+        raise
+    
+    hold(b)
+    return ret
+boxplot.__doc__ = _shift_string(Axes.boxplot.__doc__) + """
+Addition kwargs: hold = [True|False] overrides default hold state"""
+
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2282,6 +2095,27 @@ def vlines(*args, **kwargs):
     return ret
 vlines.__doc__ = _shift_string(Axes.vlines.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
+
+# This function was autogenerated by boilerplate.py.  Do not edit as
+# changes will be lost
+def quiver(*args, **kwargs):
+    # allow callers to override the hold state by passing hold=True|False
+    b = ishold()
+    h = popd(kwargs, 'hold', None)
+    if h is not None:
+        hold(h)
+    try:
+        ret =  gca().quiver(*args, **kwargs)
+        draw_if_interactive()
+    except:
+        hold(b)
+        raise
+
+    hold(b)
+    return ret
+quiver.__doc__ = _shift_string(Axes.quiver.__doc__) + """
+Addition kwargs: hold = [True|False] overrides default hold state"""
+
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost

@@ -22,10 +22,13 @@ Glyph::Glyph( const FT_Face& face, const FT_Glyph& glyph, size_t ind) :
   setattr("horiBearingX", Py::Int( face->glyph->metrics.horiBearingX) );
   setattr("horiBearingY", Py::Int( face->glyph->metrics.horiBearingY) );
   setattr("horiAdvance",  Py::Int( face->glyph->metrics.horiAdvance) );
+  setattr("linearHoriAdvance",  Py::Int( face->glyph->linearHoriAdvance) );
   setattr("vertBearingX", Py::Int( face->glyph->metrics.vertBearingX) );
   
   setattr("vertBearingY", Py::Int( face->glyph->metrics.vertBearingY) );
   setattr("vertAdvance",  Py::Int( face->glyph->metrics.vertAdvance) );
+  //setattr("bitmap_left",  Py::Int( face->glyph->bitmap_left) );
+  //setattr("bitmap_top",  Py::Int( face->glyph->bitmap_top) );
   
   Py::Tuple abbox(4);
   
@@ -309,9 +312,11 @@ FT2Font::FT2Font(std::string facefile)
 {
   _VERBOSE("FT2Font::FT2Font");
   clear(Py::Tuple(0));
+
   
   int error = FT_New_Face( _ft2Library, facefile.c_str(), 0, &face );
   
+
   if (error == FT_Err_Unknown_File_Format ) {
     std::ostringstream s;
     s << "Could not load facefile " << facefile << "; Unknown_File_Format" << std::endl;
@@ -344,15 +349,25 @@ FT2Font::FT2Font(std::string facefile)
   
   // set some face props as attributes
   //small memory leak fixed after 2.1.8 
+  //fields can be null so we have to check this first
+
   const char* ps_name = FT_Get_Postscript_Name( face );
-  //const char* ps_name = "jdh";
   if ( ps_name == NULL )
     ps_name = "UNAVAILABLE";
   
+   const char* family_name = face->family_name;
+   if ( family_name == NULL )
+     family_name = "UNAVAILABLE";
+
+   const char* style_name = face->style_name;
+   if ( style_name == NULL )
+     style_name = "UNAVAILABLE";
+
+
   setattr("postscript_name", Py::String(ps_name));
   setattr("num_faces",       Py::Int(face->num_faces));
-  setattr("family_name",     Py::String(face->family_name));
-  setattr("style_name",      Py::String(face->style_name));
+  setattr("family_name",     Py::String(family_name));
+  setattr("style_name",      Py::String(style_name));
   setattr("face_flags",      Py::Int(face->face_flags));
   setattr("style_flags",     Py::Int(face->style_flags));
   setattr("num_glyphs",      Py::Int(face->num_glyphs));
@@ -515,7 +530,6 @@ FT2Font::clear(const Py::Tuple & args) {
   image.offsetx = 0;
   image.offsety = 0;
   
-  text  = "";
   angle = 0.0;
   
   pen.x = 0;
@@ -605,11 +619,73 @@ FT2Font::compute_string_bbox( ) {
   return bbox;
 }
 
-void 
-FT2Font::load_glyphs() {
-  _VERBOSE("FT2Font::load_glyphs");
+
+char FT2Font::get_kerning__doc__[] = 
+"dx = get_kerning(left, right, mode)\n"
+"\n"
+"Get the kerning between left char and right glyph indices\n"
+"mode is a kerning mode constant\n"
+"  KERNING_DEFAULT  - Return scaled and grid-fitted kerning distances\n"
+"  KERNING_UNFITTED - Return scaled but un-grid-fitted kerning distances\n"
+"  KERNING_UNSCALED - Return the kerning vector in original font units\n"
+;
+Py::Object
+FT2Font::get_kerning(const Py::Tuple & args) {
+  _VERBOSE("FT2Font::get_kerning");
+  args.verify_length(3);
+  int left = Py::Int(args[0]);
+  int right = Py::Int(args[1]);
+  int mode = Py::Int(args[2]);
   
-  /* a small shortcut */ 
+
+  if (!FT_HAS_KERNING( face )) return Py::Int(0);
+  FT_Vector delta;
+  
+  if (FT_Get_Kerning( face, left, right, mode, &delta )) {    
+    return Py::Int(0);
+  }
+  else {
+    return Py::Int(delta.x);
+
+  }
+}
+
+
+
+char FT2Font::set_text__doc__[] = 
+"set_text(s, angle)\n"
+"\n"
+"Set the text string and angle.\n"
+"You must call this before draw_glyphs_to_bitmap\n"
+"A sequence of x,y positions is returned";
+Py::Object
+FT2Font::set_text(const Py::Tuple & args) {
+  _VERBOSE("FT2Font::set_text");
+  args.verify_length(2);
+  
+
+  Py::String text( args[0] );
+  std::string stdtext;
+  Py_UNICODE* pcode=NULL;
+  size_t N = 0;
+  if (PyUnicode_Check(text.ptr())) {
+    pcode = PyUnicode_AsUnicode(text.ptr());
+    N = PyUnicode_GetSize(text.ptr());
+  }
+  else {
+    stdtext = text.as_std_string();
+    N = stdtext.size();
+  }
+  
+  
+  angle = Py::Float(args[1]);
+
+  angle = angle/360.0*2*3.14159;
+  //this computes width and height in subpixels so we have to divide by 64
+  matrix.xx = (FT_Fixed)( cos( angle ) * 0x10000L );
+  matrix.xy = (FT_Fixed)(-sin( angle ) * 0x10000L );
+  matrix.yx = (FT_Fixed)( sin( angle ) * 0x10000L );
+  matrix.yy = (FT_Fixed)( cos( angle ) * 0x10000L );
   
   FT_Bool use_kerning = FT_HAS_KERNING( face ); 
   FT_UInt previous = 0; 
@@ -617,10 +693,24 @@ FT2Font::load_glyphs() {
   glyphs.resize(0);
   pen.x = 0;
   pen.y = 0;
-  
-  for ( unsigned int n = 0; n < text.size(); n++ ) { 
-    FT_UInt glyph_index = FT_Get_Char_Index( face, text[n] );
-    /* retrieve kerning distance and move pen position */ 
+
+  Py::Tuple xys(N);
+  for ( unsigned int n = 0; n < N; n++ ) { 
+    std::string thischar("?");
+    FT_UInt glyph_index;
+
+    
+    if (pcode==NULL) {
+      // plain ol string
+      thischar = stdtext[n];
+      glyph_index = FT_Get_Char_Index( face, stdtext[n] );
+     }
+    else {
+      //unicode
+      glyph_index = FT_Get_Char_Index( face, pcode[n] );
+    }
+
+    // retrieve kerning distance and move pen position 
     if ( use_kerning && previous && glyph_index ) { 
       FT_Vector delta;
       FT_Get_Kerning( face, previous, glyph_index,
@@ -629,56 +719,39 @@ FT2Font::load_glyphs() {
     }
     error = FT_Load_Glyph( face, glyph_index, FT_LOAD_DEFAULT ); 
     if ( error ) {
-      std::cerr << "\tcould not load glyph for " << text[n] << std::endl;
+      std::cerr << "\tcould not load glyph for " << thischar << std::endl;
       continue; 
     }
-    /* ignore errors, jump to next glyph */ 
+    // ignore errors, jump to next glyph 
     
-    /* extract glyph image and store it in our table */
+    // extract glyph image and store it in our table
     
     FT_Glyph thisGlyph; 
     error = FT_Get_Glyph( face->glyph, &thisGlyph ); 
     
     if ( error ) {
-      std::cerr << "\tcould not get glyph for " << text[n] << std::endl;
+      std::cerr << "\tcould not get glyph for " << thischar << std::endl;
       continue; 
     }
-    /* ignore errors, jump to next glyph */ 
+    // ignore errors, jump to next glyph 
     
     FT_Glyph_Transform( thisGlyph, 0, &pen);
+    Py::Tuple xy(2);
+    xy[0] = Py::Float(pen.x);
+    xy[1] = Py::Float(pen.y);
+    xys[n] = xy;
     pen.x += face->glyph->advance.x;
     
     previous = glyph_index; 
     glyphs.push_back(thisGlyph);
   }
+
   // now apply the rotation
   for (unsigned int n=0; n<glyphs.size(); n++) 
     FT_Glyph_Transform(glyphs[n], &matrix, 0);
-}
 
-char FT2Font::set_text__doc__[] = 
-"set_text(s, angle)\n"
-"\n"
-"Set the text string and angle.\n"
-"You must call this before draw_glyphs_to_bitmap\n"
-;
-Py::Object
-FT2Font::set_text(const Py::Tuple & args) {
-  _VERBOSE("FT2Font::set_text");
-  args.verify_length(2);
-  text = Py::String(args[0]);
-  angle = Py::Float(args[1]);
   
-  angle = angle/360.0*2*3.14159;
-  //this computes width and height in subpixels so we have to divide by 64
-  matrix.xx = (FT_Fixed)( cos( angle ) * 0x10000L );
-  matrix.xy = (FT_Fixed)(-sin( angle ) * 0x10000L );
-  matrix.yx = (FT_Fixed)( sin( angle ) * 0x10000L );
-  matrix.yy = (FT_Fixed)( cos( angle ) * 0x10000L );
-  
-  load_glyphs();
-  
-  return Py::Object();
+  return xys;
 }
 
 
@@ -737,6 +810,8 @@ FT2Font::load_char(const Py::Tuple & args) {
   long charcode = Py::Int(args[0]);
   
   int error = FT_Load_Char( face, (unsigned long)charcode, FT_LOAD_DEFAULT);
+  //int error = FT_Load_Char( face, (unsigned long)charcode, FT_LOAD_LINEAR_DESIGN);
+  //int error = FT_Load_Char( face, (unsigned long)charcode, FT_LOAD_RENDER); 
   
   if (error)
     throw Py::RuntimeError(Printf("Could not load charcode %d", charcode).str());
@@ -808,7 +883,7 @@ FT2Font::draw_bitmap( FT_Bitmap*  bitmap,
 	{
 	  if ( i >= width || j >= height )
 	    continue;
-	  image.buffer[i + j*width] |= bitmap->buffer[q*bitmap->width + p];
+	  image.buffer[i + j*width] |= bitmap->buffer[p + q*bitmap->width];
 	  
 	}
     }
@@ -960,6 +1035,54 @@ FT2Font::draw_glyphs_to_bitmap(const Py::Tuple & args) {
     }
   
   return Py::Object();
+}
+
+
+char FT2Font::get_xys__doc__[] = 
+"get_xys()\n"
+"\n"
+"Get the xy locations of the current glyphs\n"
+;
+Py::Object
+FT2Font::get_xys(const Py::Tuple & args) {
+  
+  _VERBOSE("FT2Font::get_xys");
+  args.verify_length(0);
+  
+  FT_BBox string_bbox = compute_string_bbox();
+  Py::Tuple xys(glyphs.size());
+
+  for ( size_t n = 0; n < glyphs.size(); n++ )
+    {
+
+      FT_BBox bbox;
+      FT_Glyph_Get_CBox(glyphs[n], ft_glyph_bbox_pixels, &bbox);
+      
+      error = FT_Glyph_To_Bitmap(&glyphs[n],
+				 ft_render_mode_normal,
+				 0,
+				 //&pos[n],
+				 1  //destroy image; 
+				 );
+      if (error)
+	throw Py::RuntimeError("Could not convert glyph to bitmap");
+      
+      FT_BitmapGlyph bitmap = (FT_BitmapGlyph)glyphs[n];
+
+      
+      //bitmap left and top in pixel, string bbox in subpixel
+      FT_Int x = (FT_Int)(bitmap->left-string_bbox.xMin/64.);
+      FT_Int y = (FT_Int)(string_bbox.yMax/64.-bitmap->top+1);
+      //make sure the index is non-neg
+      x = x<0?0:x;
+      y = y<0?0:y;
+      Py::Tuple xy(2);
+      xy[0] = Py::Float(x);
+      xy[1] = Py::Float(y);
+      xys[n] = xy;
+    }
+  
+  return xys;
 }
 
 char FT2Font::draw_glyph_to_bitmap__doc__[] = 
@@ -1434,6 +1557,9 @@ FT2Font::init_type() {
 		     FT2Font::draw_glyph_to_bitmap__doc__);
   add_varargs_method("draw_glyphs_to_bitmap", &FT2Font::draw_glyphs_to_bitmap,
 		     FT2Font::draw_glyphs_to_bitmap__doc__);
+  add_varargs_method("get_xys", &FT2Font::get_xys,
+		     FT2Font::get_xys__doc__);
+
   add_varargs_method("get_glyph", &FT2Font::get_glyph,
 		     FT2Font::get_glyph__doc__);
   add_varargs_method("get_num_glyphs", &FT2Font::get_num_glyphs,
@@ -1457,6 +1583,8 @@ FT2Font::init_type() {
 		     FT2Font::get_glyph_name__doc__);
   add_varargs_method("get_charmap", &FT2Font::get_charmap,
 		     FT2Font::get_charmap__doc__);
+  add_varargs_method("get_kerning", &FT2Font::get_kerning,
+		     FT2Font::get_kerning__doc__);
   add_varargs_method("get_sfnt", &FT2Font::get_sfnt,
 		     FT2Font::get_sfnt__doc__);
   add_varargs_method("get_name_index", &FT2Font::get_name_index,
@@ -1550,6 +1678,9 @@ initft2font(void)
   d["EXTERNAL_STREAM"] 	= Py::Int(FT_FACE_FLAG_EXTERNAL_STREAM);
   d["ITALIC"] 		= Py::Int(FT_STYLE_FLAG_ITALIC);
   d["BOLD"] 		= Py::Int(FT_STYLE_FLAG_BOLD);
+  d["KERNING_DEFAULT"]  = Py::Int(FT_KERNING_DEFAULT);
+  d["KERNING_UNFITTED"]  = Py::Int(FT_KERNING_UNFITTED);
+  d["KERNING_UNSCALED"]  = Py::Int(FT_KERNING_UNSCALED);
   
   //initialize library    
   int error = FT_Init_FreeType( &_ft2Library ); 

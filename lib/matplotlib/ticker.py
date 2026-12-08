@@ -26,6 +26,8 @@ matplotlib.
 The basic generic  locators are
 
   * NullLocator     - No ticks
+  
+  * FixedLocator    - Tick locations are fixed
 
   * IndexLocator    - locator for index plots (eg where x = range(len(y))
   
@@ -73,8 +75,6 @@ axis.
   * FuncFormatter      - user defined function sets the labels
 
   * FormatStrFormatter - use a sprintf format string
-
-  * IndexFormatter     - cycle through fixed strings by tick position
   
   * ScalarFormatter    - default formatter for scalars; autopick the fmt string
 
@@ -495,7 +495,7 @@ class Base:
     def lt(self, x):
         'return the largest multiple of base < x'
         d,m = divmod(x, self._base)
-        if m==0: return (d-1)*self._base
+        if closeto(m,0) and not closeto(m/self._base,1): return (d-1)*self._base
         else: return d*self._base
 
     def le(self, x):
@@ -510,7 +510,7 @@ class Base:
     def gt(self, x):
         'return the largest multiple of base > x'
         d,m = divmod(x, self._base)
-        if closeto(m, self._base):
+        if closeto(m/self._base,1):
             #looks like floating point error
             return (d+2)*self._base
         else:

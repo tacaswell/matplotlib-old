@@ -1,3 +1,4 @@
+
 from __future__ import division, generators
 
 import math, sys
@@ -5,7 +6,7 @@ import math, sys
 from numerix import absolute, arange, array, asarray, ones, divide,\
      transpose, log, log10, Float, Float32, ravel, zeros,\
      Int16, Int32, Int, Float64, ceil, indices, \
-     shape, which, where, sqrt, asum
+     shape, which, where, sqrt, asum, compress, maximum, minimum
 
 import matplotlib.mlab
 from artist import Artist
@@ -13,7 +14,7 @@ from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, \
      allequal, dict_delall, strip_math, popd, popall, silent_list
 from collections import RegularPolyCollection, PolyCollection, LineCollection
-from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap
+from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap, looks_like_color
 import cm
 #from cm import ColormapJet, Grayscale, ScalarMappable
 from cm import ScalarMappable
@@ -27,11 +28,11 @@ from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
 
 from matplotlib.mlab import meshgrid, detrend_none, detrend_linear, \
-     window_none, window_hanning, linspace
+     window_none, window_hanning, linspace, prctile
 from matplotlib.numerix.mlab import flipud, amin, amax
 
 from matplotlib import rcParams
-from patches import Patch, Rectangle, Circle, Polygon, Wedge, Shadow, bbox_artist
+from patches import Patch, Rectangle, Circle, Polygon, Arrow, Wedge, Shadow, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bbox, Point, Value, Affine, NonseparableTransformation
@@ -315,13 +316,14 @@ class Axes(Artist):
                  frameon = True,
                  sharex=None, # use Axes instance's xaxis info
                  sharey=None, # use Axes instance's yaxis info
+                 label='',
                  ):
         Artist.__init__(self)
         self._position = map(makeValue, rect)
         # must be set before set_figure
         self._sharex = sharex
         self._sharey = sharey
-
+        self.set_label(label)
         self.set_figure(fig)
 
         # this call may differ for non-sep axes, eg polar
@@ -344,12 +346,36 @@ class Axes(Artist):
 
         self._contourHelper = ContourSupport(self)
         self._contourLabeler = ContourLabeler(self)
+
+        self.set_cursor_props((1,'k')) # set the cursor properties for axes
         
     def _init_axis(self):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = XAxis(self)
         self.yaxis = YAxis(self)
 
+    def set_cursor_props(self, *args):
+        """
+        Set the cursor property as
+        ax.set_cursor_props(linewidth, color)  OR
+        ax.set_cursor_props((linewidth, color))
+
+        ACCEPTS: a (float, color) tuple
+        """
+        if len(args)==1:
+            lw, c = args[0]
+        elif len(args)==2:
+            lw, c = args
+        else:
+            raise ValueError('args must be a (linewidth, color) tuple')
+        c =colorConverter.to_rgba(c)
+        self._cursorProps = lw, c
+
+    def get_cursor_props(self):
+        """return the cursor props as a linewidth, color tuple where
+        linewidth is a float and color is an RGBA tuple"""
+        return self._cursorProps
+        
     def set_figure(self, fig):
         """
         Set the Axes figure
@@ -758,6 +784,131 @@ class Axes(Artist):
         locator = self.yaxis.get_major_locator()
         self.set_ylim(locator.autoscale())
 
+
+    def quiver(self, U, V, *args, **kwargs ):
+        """
+        QUIVER( X, Y, U, V )
+        QUIVER( U, V )
+        QUIVER( X, Y, U, V, S)
+        QUIVER( U, V, S )
+        QUIVER( ..., color=None, width=1.0, cmap=None,norm=None )
+
+        Make a vector plot (U, V) with arrows on a grid (X, Y)
+
+        The optional arguments color and width are used to specify the color and width
+        of the arrow. color can be an array of colors in which case the arrows can be
+        colored according to another dataset.
+        
+        If cm is specied and color is None, the colormap is used to give a color
+        according to the vector's length.
+        
+        If color is a scalar field, the colormap is used to map the scalar to a color
+        If a colormap is specified and color is an array of color triplets, then the
+        colormap is ignored
+
+        width is a scalar that controls the width of the arrows
+
+        if S is specified it is used to scale the vectors. Use S=0 to disable automatic
+        scaling.
+        If S!=0, vectors are scaled to fit within the grid and then are multiplied by S.
+        
+
+        """
+        if not self._hold: self.cla()
+        do_scale = True
+        S = 1.0
+        if len(args)==0:
+            # ( U, V )
+            U = asarray(U)
+            V = asarray(V)
+            X,Y = meshgrid( arange(U.shape[0]), arange(U.shape[1]) )
+        elif len(args)==1:
+            # ( U, V, S )
+            U = asarray(U)
+            V = asarray(V)
+            X,Y = meshgrid( arange(U.shape[0]), arange(U.shape[1]) )
+            S = float(args[0])
+            do_scale = ( S != 0.0 )
+        elif len(args)==2:
+            # ( X, Y, U, V )
+            X = asarray(U)
+            Y = asarray(V)
+            U = asarray(args[0])
+            V = asarray(args[1])
+        elif len(args)==3:
+            # ( X, Y, U, V )
+            X = asarray(U)
+            Y = asarray(V)
+            U = asarray(args[0])
+            V = asarray(args[1])
+            S = float(args[2])
+            do_scale = ( S != 0.0 )
+
+        assert U.shape == V.shape
+        assert X.shape == Y.shape
+        assert U.shape == X.shape
+        
+        arrows = []
+        N = sqrt( U**2+V**2 )
+        if do_scale:
+            Nmax = maximum.reduce(maximum.reduce(N))
+            U *= (S/Nmax)
+            V *= (S/Nmax)
+            N /= Nmax
+            
+        alpha = kwargs.get('alpha', 1.0)
+        width = kwargs.get('width', 0.25)
+        norm = kwargs.get('norm', None)
+        cmap = kwargs.get('cmap', None)
+        vmin = kwargs.get('vmin', None)
+        vmax = kwargs.get('vmax', None)
+        color = kwargs.get('color', None)
+        shading = kwargs.get('shading', 'faceted')
+
+        C = None
+        I,J = U.shape
+        if color is not None and not looks_like_color(color):
+            clr = asarray(color)
+            if clr.shape==U.shape:
+                C = array([ clr[i,j] for i in xrange(I)  for j in xrange(J)])
+            elif clr.shape == () and color:
+                # a scalar (1, True,...)
+                C = array([ N[i,j] for i in xrange(I)  for j in xrange(J)])
+            else:
+                color = (0.,0.,0.,1.)
+        elif color is None:
+            color = (0.,0.,0.,1.)
+        else:
+            color = colorConverter.to_rgba( color, alpha )
+
+
+        arrows = [ Arrow(X[i,j],Y[i,j],U[i,j],V[i,j],0.1*S ).get_verts()
+                   for i in xrange(I) for j in xrange(J) ]
+        collection = PolyCollection(
+            arrows,
+            edgecolors = 'None',
+            facecolors = (color,),
+            antialiaseds = (0,),
+            linewidths = (width,),
+            )
+        if C is not None:
+            collection.set_array( C )
+        else:
+            collection.set_facecolor( (color,) )
+        collection.set_cmap(cmap)
+        collection.set_norm(norm)
+        if norm is not None:
+            collection.set_clim( vmin, vmax )
+        self.add_collection( collection )
+        lims = asarray(arrows)
+        _max = maximum.reduce( maximum.reduce( lims ))
+        _min = minimum.reduce( minimum.reduce( lims ))
+        self.update_datalim( [ tuple(_min), tuple(_max) ] )
+        self.autoscale_view()
+        return arrows
+                
+
+
     def bar(self, left, height, width=0.8, bottom=0,
             color='b', yerr=None, xerr=None, ecolor='k', capsize=3
             ):
@@ -845,7 +996,154 @@ class Axes(Artist):
         self.autoscale_view()
         return patches
 
+    def boxplot(self, x, notch=0, sym='b+', vert=1, whis=1.5):
+        """
+        boxplot(x, notch=0, sym='+', vert=1, whis=1.5)
 
+        Make a box and whisker plot for each column of x.
+        The box extends from the lower to upper quartile values
+        of the data, with a line at the median.  The whiskers
+        extend from the box to show the range of the data.  Flier
+        points are those past the end of the whiskers.
+        
+        notch = 0 (default) produces a rectangular box plot.  
+        notch = 1 will produce a notched box plot
+        
+        sym (default 'b+') is the default symbol for flier points.
+        Enter an empty string ('') if you don't want to show fliers.
+        
+        vert = 1 (default) makes the boxes vertical.
+        vert = 0 makes horizontal boxes.  This seems goofy, but
+        that's how Matlab did it.
+        
+        whis (default 1.5) defines the length of the whiskers as
+        a function of the inner quartile range.  They extend to the
+        most extreme data point within ( whis*(75%-25%) ) data range.
+
+        x is a Numeric array
+        
+        Returns a list of the lines added
+        
+        """
+        if not self._hold: self.cla()
+        holdStatus = self._hold
+        lines = []
+        x = asarray(x)
+        
+        # if we've got a vector, reshape it
+        rank = len(x.shape)
+        if 1 == rank:
+            x.shape = -1, 1
+        
+        row, col = x.shape
+        
+        # get some plot info
+        num_plots = range(1, col + 1)
+        box_width = col * min(0.15, 0.5/col)
+
+        # loop through columns, adding each to plot
+        self.hold(True)
+        for i in num_plots:
+            d = x[:,i-1]
+            # get median and quartiles
+            q1, med, q3 = prctile(d,[25,50,75])
+            # get high extreme
+            iq = q3 - q1
+            hi_val = q3 + whis*iq
+            wisk_hi = compress( d <= hi_val , d )
+            if len(wisk_hi) == 0:
+                wisk_hi = q3
+            else:
+                wisk_hi = max(wisk_hi)
+            # get low extreme
+            lo_val = q1 - whis*iq
+            wisk_lo = compress( d >= lo_val, d )
+            if len(wisk_lo) == 0:
+                wisk_lo = q1
+            else:
+                wisk_lo = min(wisk_lo)
+            # get fliers - if we are showing them
+            flier_hi = []
+            flier_lo = []
+            flier_hi_x = []
+            flier_lo_x = []
+            if len(sym) != 0:
+                flier_hi = compress( d > wisk_hi, d )
+                flier_lo = compress( d < wisk_lo, d )            
+                flier_hi_x = ones(flier_hi.shape[0]) * i
+                flier_lo_x = ones(flier_lo.shape[0]) * i            
+
+            # get x locations for fliers, whisker, whisker cap and box sides
+            box_x_min = i - box_width * 0.5
+            box_x_max = i + box_width * 0.5
+
+            wisk_x = ones(2) * i
+            
+            cap_x_min = i - box_width * 0.25
+            cap_x_max = i + box_width * 0.25
+            cap_x = [cap_x_min, cap_x_max]
+            
+            # get y location for median
+            med_y = [med, med]
+            
+            # calculate 'regular' plot
+            if notch == 0:
+                # make our box vectors
+                box_x = [box_x_min, box_x_max, box_x_max, box_x_min, box_x_min ]
+                box_y = [q1, q1, q3, q3, q1 ]                
+                # make our median line vectors
+                med_x = [box_x_min, box_x_max]
+            # calculate 'notch' plot
+            else:
+                notch_max = med + 1.57*iq/sqrt(row)
+                notch_min = med - 1.57*iq/sqrt(row)
+                if notch_max > q3:
+                    notch_max = q3
+                if notch_min < q1:
+                    notch_min = q1
+                # make our notched box vectors
+                box_x = [box_x_min, box_x_max, box_x_max, cap_x_max, box_x_max, box_x_max, box_x_min, box_x_min, cap_x_min, box_x_min, box_x_min ]
+                box_y = [q1, q1, notch_min, med, notch_max, q3, q3, notch_max, med, notch_min, q1]
+                # make our median line vectors
+                med_x = [cap_x_min, cap_x_max]
+                med_y = [med, med]
+            
+            # make a vertical plot . . .
+            if 1 == vert:                        
+                l = self.plot(wisk_x, [q1, wisk_lo], 'b--',
+                              wisk_x, [q3, wisk_hi], 'b--',
+                              cap_x, [wisk_hi, wisk_hi], 'k-',
+                              cap_x, [wisk_lo, wisk_lo], 'k-',
+                              box_x, box_y, 'b-',
+                              med_x, med_y, 'r-',
+                              flier_hi_x, flier_hi, sym,
+                              flier_lo_x, flier_lo, sym )
+                lines.extend(l)
+            # or perhaps a horizontal plot
+            else:
+                l = self.plot([q1, wisk_lo], wisk_x, 'b--',
+                              [q3, wisk_hi], wisk_x, 'b--',
+                              [wisk_hi, wisk_hi], cap_x, 'k-',
+                              [wisk_lo, wisk_lo], cap_x, 'k-',
+                              box_y, box_x, 'b-',
+                              med_y, med_x, 'r-',
+                              flier_hi, flier_hi_x, sym,
+                              flier_lo, flier_lo_x, sym )
+                lines.extend(l)
+            
+
+        # fix our axes/ticks up a little
+        if 1 == vert:        
+            self.set_xlim([0.5, 0.5+col])
+            self.set_xticks(num_plots)
+        else:
+            self.set_ylim([0.5, 0.5+col])
+            self.set_yticks(num_plots)
+        
+        # reset hold status
+        self.hold(holdStatus)
+
+        return lines
 
     def barh(self, x, y, height=0.8, left=0,
             color='b', yerr=None, xerr=None, ecolor='k', capsize=3
@@ -1324,7 +1622,7 @@ class Axes(Artist):
         self.xaxis.grid(b)
         self.yaxis.grid(b)
 
-    def hist(self, x, bins=10, normed=0, bottom=0):
+    def hist(self, x, bins=10, normed=0, bottom=0, **kwargs):
         """
         HIST(x, bins=10, normed=0, bottom=0)
 
@@ -1336,11 +1634,15 @@ class Axes(Artist):
         If normed is true, the first element of the return tuple will be the
         counts normalized to form a probability distribtion, ie,
         n/(len(x)*dbin)
+
+        kwargs are used to update the properties of the hist bars
         """
         if not self._hold: self.cla()
         n,bins = matplotlib.mlab.hist(x, bins, normed)
         width = 0.9*(bins[1]-bins[0])
         patches = self.bar(bins, n, width=width, bottom=bottom)
+        for p in patches:
+            p.update(kwargs)
         return n, bins, silent_list('Patch', patches)
 
     def hold(self, b=None):
@@ -1531,8 +1833,8 @@ class Axes(Artist):
 
         The location codes are
 
-          'best' : 0,          (currently not supported, defaults to upper right)
-          'upper right'  : 1,  (default)
+          'best' : 0,          (default)
+          'upper right'  : 1,
           'upper left'   : 2,
           'lower left'   : 3,
           'lower right'  : 4,
@@ -1572,13 +1874,13 @@ class Axes(Artist):
         if len(args)==0:
             labels = [line.get_label() for line in get_handles()]
             handles = get_handles()
-            loc = popd(kwargs, 'loc', 1)
+            loc = popd(kwargs, 'loc', 0)
 
         elif len(args)==1:
             # LABELS
             labels = args[0]
             handles = [h for h, label in zip(get_handles(), labels)]
-            loc = popd(kwargs, 'loc', 1)
+            loc = popd(kwargs, 'loc', 0)
 
         elif len(args)==2:
             if is_string_like(args[1]) or isinstance(args[1], int):
@@ -1588,7 +1890,7 @@ class Axes(Artist):
             else:
                 # LINES, LABELS
                 handles, labels = args
-                loc = popd(kwargs, 'loc', 1)
+                loc = popd(kwargs, 'loc', 0)
 
         elif len(args)==3:
             # LINES, LABELS, LOC
@@ -2108,7 +2410,7 @@ class Axes(Artist):
         for line in self._get_lines(*args, **kwargs):
             self.add_line(line)
             lines.append(line)
-
+        lines = [line for line in lines] # consume the generator
         self.autoscale_view()
         return lines
 
@@ -2227,7 +2529,10 @@ class Axes(Artist):
         self.grid(True)
         vmin, vmax = self.viewLim.intervaly().get_bounds()
         intv = vmax-vmin
-        step = 10*int(log10(intv))
+        logi = int(log10(intv))
+        if logi==0: logi=.1
+        step = 10*logi
+        #print vmin, vmax, step, intv, math.floor(vmin), math.ceil(vmax)+1
         ticks = arange(math.floor(vmin), math.ceil(vmax)+1, step)
         self.set_yticks(ticks)
 
@@ -3046,12 +3351,14 @@ class Axes(Artist):
 
             func(ax)  # where ax is the instance making the callback.
 
-        The following events can be connected to: %s
+        The following events can be connected to:
+
+          'xlim_changed','ylim_changed'
 
         The connection id is is returned - you can use this with
         disconnect to disconnect from the axes event
 
-        """ % ', '.join(Axes._events)
+        """ 
 
         if s not in Axes._events:
             raise ValueError('You can only connect to the following axes events: %s' % ', '.join(Axes._events))

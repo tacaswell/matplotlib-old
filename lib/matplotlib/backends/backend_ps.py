@@ -12,11 +12,11 @@ from matplotlib.afm import AFM
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase
 
-from matplotlib.cbook import is_string_like
+from matplotlib.cbook import is_string_like, reverse_dict
 from matplotlib.figure import Figure
 
 from matplotlib.font_manager import fontManager
-from matplotlib.ft2font import FT2Font
+from matplotlib.ft2font import FT2Font, KERNING_UNFITTED, KERNING_DEFAULT, KERNING_UNSCALED
 from matplotlib.mathtext import math_parse_s_ps, bakoma_fonts
 from matplotlib.text import Text
 
@@ -99,6 +99,7 @@ class RendererPS(RendererBase):
         self.fontsize = None
 
     def set_color(self, r, g, b, store=1):
+        # why is this comparison failing??
         if (r,g,b) != self.color:
             if r==g and r==b:
                 self._pswriter.write("%1.3f setgray\n"%r)
@@ -139,6 +140,7 @@ class RendererPS(RendererBase):
             out = ("/%s findfont\n"
                    "%1.3f scalefont\n"
                    "setfont\n" % (fontname,fontsize))
+
             self._pswriter.write(out)
             self.fontname = fontname
             self.fontsize = fontsize
@@ -192,7 +194,6 @@ class RendererPS(RendererBase):
         font = _fontd.get(key)
         if font is None:
             fname = fontManager.findfont(prop)
-
             font = FT2Font(str(fname))
             _fontd[key] = font
             if fname not in _type42:
@@ -404,6 +405,8 @@ grestore
         draw a Text instance
         """
         # local to avoid repeated attribute lookups
+
+        
         write = self._pswriter.write
         if debugPS:
             write("% text\n")
@@ -443,12 +446,15 @@ grestore
     """ % locals()
             self._draw_ps(ps, gc, None)
 
-        else:
-            if ismath:
-                return self.draw_mathtext(gc, x, y, s, prop, angle)
+        elif ismath:
+            return self.draw_mathtext(gc, x, y, s, prop, angle)
 
+        elif isinstance(s, unicode):
+            return self.draw_unicode(gc, x, y, s, prop, angle)
+        else:
             font = self._get_font_ttf(prop)
             font.set_text(s,0)
+
 
             self.set_color(*gc.get_rgb())
             self.set_font(font.get_sfnt()[(1,0,0,6)], prop.get_size_in_points())
@@ -466,7 +472,57 @@ grestore
     def new_gc(self):
         return GraphicsContextPS()
 
-    def draw_mathtext(self, gc, x, y, s, prop, angle):
+    def draw_unicode(self, gc, x, y, s, prop, angle):
+        """draw a unicode string.  ps doesn't have unicode support, so
+        we have to do this the hard way
+        """
+
+
+        font = self._get_font_ttf(prop)        
+
+        self.set_color(*gc.get_rgb())
+        self.set_font(font.get_sfnt()[(1,0,0,6)], prop.get_size_in_points())
+
+        cmap = font.get_charmap()
+        glyphd = reverse_dict(cmap)
+        lastgind = None
+        #print 'text', s
+        lines = []
+        thisx, thisy = 0,0
+        for c in s:
+            ccode = ord(c)
+            gind = glyphd.get(ccode)
+            if gind is None:
+                ccode = ord('?')
+                name = '.notdef'
+                gind = 0
+            else:
+                name = font.get_glyph_name(gind)
+            glyph = font.load_char(ccode)
+
+            if lastgind is not None:
+                kern = font.get_kerning(lastgind, gind, KERNING_UNFITTED)
+            else:
+                kern = 0
+            lastgind = gind
+            thisx += kern/64.0
+
+            lines.append('%f %f m /%s glyphshow'%(thisx, thisy, name))
+            thisx += glyph.linearHoriAdvance/65536.0             
+
+
+        thetext = '\n'.join(lines)
+        ps = """gsave
+%(x)f %(y)f translate
+%(angle)f rotate
+%(thetext)s
+grestore
+""" % locals()
+        self._pswriter.write(ps)
+                
+
+    def draw_mathtext(self, gc,
+        x, y, s, prop, angle):
         """
         Draw the math text using matplotlib.mathtext
         """
@@ -537,7 +593,6 @@ def encodeTTFasPS(fontfile):
     """
     Encode a TrueType font file for embedding in a PS file.
     """
-    fontfile = str(fontfile) # TODO: handle unicode filenames
     font = file(fontfile, 'rb')
     hexdata, data = [], font.read(65520)
     b2a_hex = binascii.b2a_hex
@@ -548,7 +603,7 @@ def encodeTTFasPS(fontfile):
         data  = font.read(65520)
         
     hexdata = ''.join(hexdata)[:-2] + '00>'
-    font    = FT2Font(fontfile)
+    font    = FT2Font(str(fontfile))
     
     headtab  = font.get_sfnt_table('head')
     version  = '%d.%d' % headtab['version']
@@ -723,8 +778,7 @@ class FigureCanvasPS(FigureCanvasBase):
                 print >>fh, l.strip()
         if not rcParams['ps.useafm']:
             for font in type42:
-                font = str(font)  # TODO: handle unicode filenames
-                print >>fh, "%%BeginFont: "+FT2Font(font).postscript_name
+                print >>fh, "%%BeginFont: "+FT2Font(str(font)).postscript_name
                 print >>fh, encodeTTFasPS(font)
                 print >>fh, "%%EndFont"
             print >>fh, "%%EndProlog"
@@ -817,10 +871,12 @@ _psDefs = [
     } bind def""",
     # angle1 angle2 rx ry x y  *ellipse*  -
     """/ellipse {
+      newpath
       matrix currentmatrix 7 1 roll
       translate
       scale
       0 0 1 5 3 roll arc
       setmatrix
+      closepath
     } bind def"""
 ]

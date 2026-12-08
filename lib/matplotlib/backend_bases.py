@@ -387,6 +387,7 @@ class GraphicsContextBase:
         self._linestyle = 'solid'
         self._linewidth = 1
         self._rgb = (0.0, 0.0, 0.0)
+        self._hatch = None
 
     def copy_properties(self, gc):
         'Copy properties from gc to self'
@@ -399,6 +400,7 @@ class GraphicsContextBase:
         self._linestyle = gc._linestyle
         self._linewidth = gc._linewidth
         self._rgb = gc._rgb
+        self._hatch = gc._hatch
 
     def get_alpha(self):
         """
@@ -547,6 +549,17 @@ class GraphicsContextBase:
         self._linestyle = style
         self.set_dashes(offset, dashes)
 
+    def set_hatch(self, hatch):
+        """
+        Sets the hatch style for filling
+        """
+        self._hatch = hatch
+
+    def get_hatch(self):
+        """
+        Gets the current hatch style
+        """
+        return self._hatch
 
 class Event:
     """
@@ -623,21 +636,28 @@ class LocationEvent(Event):
             # cannot check if event was in axes if no x,y info
             return
 
-        self.inaxes = None
+        self.inaxes = [] # Need to correctly handle overlapping axes
         for a in self.canvas.figure.get_axes():
             if self.x is not None and self.y is not None and a.in_axes(self.x, self.y):
-                self.inaxes = a
-                #self.x, self.y, a.transData.get_funcx().get_type(), a.transData.get_funcy().get_type()
+                self.inaxes.append(a)
+        
+        if len(self.inaxes) == 0: # None found
+            self.inaxes = None
+            return
+        elif (len(self.inaxes) > 1): # Overlap, get the highest zorder
+            axCmp = lambda x,y: cmp(x.zorder, y.zorder)
+            self.inaxes.sort(axCmp)
+            self.inaxes = self.inaxes[-1] # Use the highest zorder
+        else: # Just found one hit
+            self.inaxes = self.inaxes[0]
 
-                try: xdata, ydata = a.transData.inverse_xy_tup((self.x, self.y))
-                except ValueError:
-                    self.xdata  = None
-                    self.ydata  = None
-                else:
-                    self.xdata  = xdata
-                    self.ydata  = ydata
-
-                break
+        try: xdata, ydata = self.inaxes.transData.inverse_xy_tup((self.x, self.y))
+        except ValueError:
+            self.xdata  = None
+            self.ydata  = None
+        else:
+            self.xdata  = xdata
+            self.ydata  = ydata
 
 class MouseEvent(LocationEvent):
     """
@@ -869,7 +889,7 @@ class FigureCanvasBase:
         return value is a connection id that can be used with
         mpl_disconnect """
 
-        assert s in  (
+        legit = (
         'resize_event',
         'draw_event',
         'key_press_event',
@@ -879,6 +899,7 @@ class FigureCanvasBase:
         'motion_notify_event',
         )
 
+        if s not in legit: raise ValueError('Unrecognized event "%s"'%s)
         self.cid += 1
         self.callbacks.setdefault(s, {})[self.cid] = func
         return self.cid
@@ -1355,13 +1376,38 @@ class NavigationToolbar2:
             a.set_xlim((x1, x2))
             a.set_ylim((y1, y2))
 
-        if a.get_aspect() == 'equal': a.set_aspect('equal',True)
+        # Zoom with fixed aspect; modified for shared x-axes
+        aspect = a.get_aspect()
+        if aspect == 'equal' or aspect == 'scaled': 
+            self.fix_aspect_after_zoom(a)
+        else:
+            aspect_shared = ''
+            if a._sharex != None: aspect_shared = a._sharex.get_aspect()
+            if aspect_shared == 'equal' or aspect_shared == 'scaled':
+                self.fix_aspect_after_zoom(a._sharex)
+                
         self.draw()
         self._xypress = None
         self._button_pressed == None
 
         self.push_current()
         self.release(event)
+
+    def fix_aspect_after_zoom(self,a):
+        'Fix the aspect ratio after zooming in case of aspect equal or scaled'
+        lold,bold,wold,hold = a.get_position()
+        aspect = a.get_aspect()
+        a.set_aspect(aspect,True)
+        l,b,w,h = a.get_position()
+        if w != wold:  # width of axes was changed
+            ratio = w / wold
+            for ax in a.get_figure().axes:  # see if any subplot shares this axis
+                if ax._sharex == a:
+                    lax,bax,wax,hax = ax.get_position()
+                    wnew = ratio * wax
+                    lnew = lax
+                    if aspect == 'equal': lnew = lax - 0.5 * ( wnew - wax )
+                    ax.set_position( [lnew, bax, wnew, hax] )
 
     def draw(self):
         'redraw the canvases, update the locators'

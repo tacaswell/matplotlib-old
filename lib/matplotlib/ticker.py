@@ -173,8 +173,8 @@ class FixedFormatter(Formatter):
         self.seq = seq
         
     def __call__(self, x, pos=None):
-        'Return the format for tick val x at position pos'        
-        if pos>=len(self.seq): return ''
+        'Return the format for tick val x at position pos'
+        if pos is None or pos>=len(self.seq): return ''
         else: return self.seq[pos]
 
 class FuncFormatter(Formatter):

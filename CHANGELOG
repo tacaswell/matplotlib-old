@@ -1,27 +1,108 @@
+=======================================================================
+2006-1-9 Released 0.86
+
+2006-1-4 Changed to support numpy (new name for scipy_core) - TEO
+
+2006-1-4 Added Mark's scaled axes patch for shared axis
+
+2005-12-28 Added Chris Barker's build_wxagg patch - JDH
+
+2005-12-27 Altered numerix/scipy to support new scipy package
+           structure - TEO
+2005-12-20 Fixed Jame's Boyles date tick reversal problem - JDH
+
+2005-12-20 Added Jouni's rc patch to support lists of keys to set on -
+           JDH
+
+2005-12-12 Updated pyparsing and mathtext for some speed enhancements
+           (Thanks Paul McGuire) and minor fixes to scipy numerix and
+           setuptools
+
+2005-12-12 Matplotlib data is now installed as package_data in
+           the matplotlib module.  This gets rid of checking the
+           many possibilities in matplotlib._get_data_path() - CM
+
+2005-12-11 Support for setuptools/pkg_resources to build and use
+           matplotlib as an egg. Still allows matplotlib to exist
+           using a traditional distutils install. - ADS
+
+2005-12-03 Modified setup to build matplotlibrc based on compile time
+           findings.  It will set numerix in the order of scipy,
+           numarray, Numeric depending on which are founds, and
+           backend as in preference order GTKAgg, WXAgg, TkAgg, GTK,
+           Agg, PS
+
+2005-12-03 Modified scipy patch to support Numeric, scipy and numarray
+	   Some work remains to be done because some of the scipy
+	   imports are broken if only the core is installed.  Eg
+	   apparently we need from scipy.basic.fftpack import * rather
+	   than from scipy.fftpack import *
+
+2005-12-03 Applied some fixes to Nicholas Young's nonuniform image
+           patch
+
+2005-12-01 Applied Alex Gontmakher hatch patch - PS only for now
+
+2005-11-30 Added Rob McMullen's EMF patch
+
+2005-11-30 Added Daishi's patch for scipy
+
+2005-11-30 Fixed out of bounds draw markers segfault in agg
+
+2005-11-28 Got TkAgg blitting working 100% (cross fingers) correctly. - CM
+
+2005-11-27 Multiple changes in cm.py, colors.py, figure.py, image.py,
+           contour.py, contour_demo.py; new _cm.py, examples/image_masked.py.
+           1) Separated the color table data from cm.py out into
+           a new file, _cm.py, to make it easier to find the actual
+           code in cm.py and to add new colormaps.  Also added
+           some line breaks to the color data dictionaries. Everything
+           from _cm.py is imported by cm.py, so the split should be
+           transparent.
+           2) Enabled automatic generation of a colormap from
+           a list of colors in contour; see modified
+           examples/contour_demo.py.
+           3) Support for imshow of a masked array, with the
+           ability to specify colors (or no color at all) for
+           masked regions, and for regions that are above or
+           below the normally mapped region.  See
+           examples/image_masked.py.
+           4) In support of the above, added two new classes,
+           ListedColormap, and no_norm, to colors.py, and modified
+           the Colormap class to include common functionality. Added
+           a clip kwarg to the normalize class.  Reworked color
+           handling in contour.py, especially in the ContourLabeller
+           mixin.
+           - EF
+
+2005-11-25 Changed text.py to ensure color is hashable. EF
+
 2005-11-16 Changed the default default linewidth in rc to 1.0
 
 2005-11-16 Replaced agg_to_gtk_drawable with pure pygtk pixbuf code in
            backend_gtkagg.  When the equivalent is doe for blit, the
            agg extension code will no longer be needed
 
+2005-11-16 Added a maxdict item to cbook to prevent caches from
+           growing w/o bounds
+
 2005-11-15 Fixed a colorup/colordown reversal bug in finance.py --
            Thanks Gilles
 
-2005-11-15 New entries should be added at the top 2005-08-14 Applied
-           Jouni K Steppanen's boxplot patch SF patch#1349997 - JDH
+2005-11-15 Applied Jouni K Steppanen's boxplot patch SF patch#1349997
+           - JDH
+
+
+2005-11-09 added axisbelow attr for Axes to determine whether ticks and such
+  	   are above or below the actors
 
 2005-11-08 Added Nicolas' irregularly spaced image patch
+
 
 2005-11-08 Deprecated HorizontalSpanSelector and replaced with
            SpanSelection that takes a third arg, direction.  The
            new SpanSelector supports horizontal and vertical span
            selection, and the appropriate min/max is returned. - CM
-
-2005-11-16 Added a maxdict item to cbook to prevent caches from
-           growing w/o bounds
-
-2005-11-09 added axisbelow attr for Axes to determine whether ticks and such
-	 are above or below the actors
 
 2005-11-08 Added lineprops dialog for gtk
 
@@ -35,10 +116,9 @@
 2005-10-26 Added support for scatter legends - thanks John Gill
 
 2005-10-20 Fixed image clipping bug that made some tex labels
-           disappear.  Closes bug - JDH
+           disappear.   JDH
 
-2005-10-14 Removed aqrt from dvipng 1.6 alpha channel mask.  Where did
-           that come from?
+2005-10-14 Removed sqrt from dvipng 1.6 alpha channel mask.
 
 2005-10-14 Added width kwarg to hist function
 
@@ -55,6 +135,9 @@
            if the ContourSet has lines rather than polygons, the
            colorbar will follow suit. Fixed a bug introduced in
            0.84, in which contourf(...,colors=...) was broken - EF
+
+=======================================================================
+2005-09-19 Released 0.84
 
 2005-09-14 Added a new 'resize_event' which triggers a callback with a
            backend_bases.ResizeEvent object - JDH
@@ -91,7 +174,7 @@
            Added two new keyword args (cspacing and clabels) that are
            only relevant for ContourMappable images - JSWHIT
 
-2005-08-24 Fixes a PS image bug reported by Darren - JDH
+2005-08-24 Fixed a PS image bug reported by Darren - JDH
 
 2005-08-23 colors.py: change hex2color() to accept unicode strings as well as
            normal strings. Use isinstance() instead of types.IntType etc - SC
@@ -120,7 +203,7 @@
 
 2005-07-03 Fixed a bug related to TeX commands in backend_ps
 
-2005-08-03 Fixed SVG images to respect uppoer and lower origins.
+2005-08-03 Fixed SVG images to respect upper and lower origins.
 
 2005-08-03 Added flipud method to image and removed it from to_str.
 

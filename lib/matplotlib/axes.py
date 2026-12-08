@@ -5,7 +5,8 @@ import math, sys
 from numerix import absolute, arange, array, asarray, ones, divide,\
      transpose, log, log10, Float, Float32, ravel, zeros,\
      Int16, Int32, Int, Float64, ceil, indices, \
-     shape, which, where, sqrt, asum, compress, maximum, minimum
+     shape, which, where, sqrt, asum, compress, maximum, minimum, \
+     typecode
 
 import numerix.ma as ma
 
@@ -1278,7 +1279,7 @@ class Axes(Artist):
                window=window_hanning, noverlap=0, **kwargs):
         """
         COHERE(x, y, NFFT=256, Fs=2, detrend=detrend_none,
-              window=window_hanning, noverlap=0)
+              window=window_hanning, noverlap=0, **kwargs)
 
         cohere the coherence between x and y.  Coherence is the normalized
         cross spectral density
@@ -1309,10 +1310,10 @@ class Axes(Artist):
 
 
     def csd(self, x, y, NFFT=256, Fs=2, detrend=detrend_none,
-            window=window_hanning, noverlap=0):
+            window=window_hanning, noverlap=0, **kwargs):
         """
         CSD(x, y, NFFT=256, Fs=2, detrend=detrend_none,
-            window=window_hanning, noverlap=0)
+            window=window_hanning, noverlap=0, **kwargs)
 
         The cross spectral density Pxy by Welches average periodogram method.
         The vectors x and y are divided into NFFT length segments.  Each
@@ -1336,7 +1337,7 @@ class Axes(Artist):
         pxy.shape = len(freqs),
         # pxy is complex
 
-        self.plot(freqs, 10*log10(absolute(pxy)))
+        self.plot(freqs, 10*log10(absolute(pxy)), **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Cross Spectrum Magnitude (dB)')
         self.grid(True)
@@ -1977,9 +1978,9 @@ class Axes(Artist):
         xmax = asarray(xmax)
 
         if len(xmin)==1:
-            xmin = xmin*ones(y.shape, y.typecode())
+            xmin = xmin*ones(y.shape, typecode(y))
         if len(xmax)==1:
-            xmax = xmax*ones(y.shape, y.typecode())
+            xmax = xmax*ones(y.shape, typecode(y))
 
         if len(xmin)!=len(y):
             raise ValueError, 'xmin and y are unequal sized sequences'
@@ -2682,10 +2683,10 @@ class Axes(Artist):
         return ret
 
     def psd(self, x, NFFT=256, Fs=2, detrend=detrend_none,
-            window=window_hanning, noverlap=0):
+            window=window_hanning, noverlap=0, **kwargs):
         """
         PSD(x, NFFT=256, Fs=2, detrend=detrend_none,
-            window=window_hanning, noverlap=0)
+            window=window_hanning, noverlap=0, **kwargs)
 
         The power spectral density by Welches average periodogram method.  The
         vector x is divided into NFFT length segments.  Each segment is
@@ -2712,6 +2713,7 @@ class Axes(Artist):
 
             noverlap gives the length of the overlap between segments.
 
+            kwargs are passed to plot to control line props
         Returns the tuple Pxx, freqs
 
         For plotting, the power is plotted as 10*log10(pxx)) for decibels,
@@ -2727,7 +2729,7 @@ class Axes(Artist):
         pxx, freqs = matplotlib.mlab.psd(x, NFFT, Fs, detrend, window, noverlap)
         pxx.shape = len(freqs),
 
-        self.plot(freqs, 10*log10(pxx))
+        self.plot(freqs, 10*log10(pxx), **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Power Spectrum (dB)')
         self.grid(True)
@@ -3010,7 +3012,6 @@ class Axes(Artist):
             which depend on the number of decades in the plot
 
         """
-        # hi fernando
         if not self._hold: self.cla()
         d = {'basex': kwargs.get('basex', 10),
              'subsx': kwargs.get('subsx', None),
@@ -3042,7 +3043,6 @@ class Axes(Artist):
             which depend on the number of decades in the plot
 
         """
-        # hi fernando
         if not self._hold: self.cla()
 
         d = {'basey': kwargs.get('basey', 10),
@@ -3586,7 +3586,9 @@ class Axes(Artist):
         t.update(kwargs)
         self.texts.append(t)
 
-        if t.get_clip_on():  t.set_clip_box(self.bbox)
+        
+        #if t.get_clip_on():  t.set_clip_box(self.bbox)
+        if kwargs.has_key('clip_on'):  t.set_clip_box(self.bbox)
         return t
 
 
@@ -3623,9 +3625,9 @@ class Axes(Artist):
         ymax = asarray(ymax)
 
         if len(ymin)==1:
-            ymin = ymin*ones(x.shape, x.typecode())
+            ymin = ymin*ones(x.shape, typecode(x))
         if len(ymax)==1:
-            ymax = ymax*ones(x.shape, x.typecode())
+            ymax = ymax*ones(x.shape, typecode(x))
 
 
         if len(ymin)!=len(x):
@@ -3779,7 +3781,7 @@ class Axes(Artist):
         ds.sort()
         return ds[0][1]
 
-    def set_aspect(self,aspect='normal',fixLimits=False,alignment='center'):
+    def set_aspect(self,aspect='normal',fixLimits=False):
         """
         Set aspect to 'normal' or 'equal'
             'normal' means matplotlib determines aspect ratio
@@ -3790,15 +3792,13 @@ class Axes(Artist):
         fixLimits: False means data limits will be changed, but height and widths of axes preserved.
                    True means height or width will be changed, but data limits preserved
 
-        alignment is 'center' or 'lowerleft', only used when fixLimits is True
-
-        ACCEPTS: str, boolean, str
+        ACCEPTS: str, boolean
         """
 
         self._aspect = aspect
         if self._aspect == 'normal':
             self.set_position( self._originalPosition )
-        elif self._aspect == 'equal':
+        elif self._aspect == 'equal' or self._aspect == 'scaled':
             figW,figH = self.get_figure().get_size_inches()
             xmin,xmax = self.get_xlim()
             ymin,ymax = self.get_ylim()
@@ -3807,17 +3807,17 @@ class Axes(Artist):
                 axW = w * figW; axH = h * figH
                 if (xmax-xmin) / axW > (ymax-ymin) / axH:  # y axis too long
                     axH = axW * (ymax-ymin) / (xmax-xmin)
-                    if alignment == 'center':
+                    if self._aspect == 'equal':
                         axc = b + 0.5 * h
                         h = axH / figH; b = axc - 0.5 * h
-                    elif alignment == 'lowerleft':
+                    elif self._aspect == 'scaled':
                         h = axH / figH
                 else:  # x axis too long
                     axW = axH * (xmax-xmin) / (ymax-ymin)
-                    if alignment == 'center':
+                    if self._aspect == 'equal':
                         axc = l + 0.5 * w
                         w = axW / figW; l = axc - 0.5 * w
-                    elif alignment == 'lowerleft':
+                    elif self._aspect == 'scaled':
                         w = axW / figW
                 self.set_position( (l,b,w,h) )
             else:  # Change limits on axes

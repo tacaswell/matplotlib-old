@@ -263,7 +263,11 @@ from numerix import Int8, UInt8, Int16, UInt16, Int32, UInt32, Float32, Float64,
 from matplotlib.numerix.fft import fft
 from matplotlib.numerix.linear_algebra import inverse, eigenvectors
 
-from matplotlib.numerix.mlab import rand,randn,eye,tri,diag,fliplr,flipud,rot90,tril,triu,ptp,mean,msort,median,std,cumsum,prod,cumprod,trapz,diff,cov,corrcoef,squeeze,kaiser,blackman,bartlett,hanning,hamming,sinc,eig,svd,angle,roots,amin,  amax
+#from matplotlib.numerix.mlab import rand,randn,eye,tri,diag,fliplr,flipud,rot90,tril,triu,ptp,mean,msort,median,std,cumsum,prod,cumprod,trapz,diff,cov,corrcoef,squeeze,kaiser,blackman,bartlett,hanning,hamming,sinc,eig,svd,angle,roots,amin,  amax
+
+pymin, pymax = min, max
+from matplotlib.numerix.mlab import *
+min, max = pymin, pymax
 
 from matplotlib.mlab import linspace, window_hanning, window_none, conv, detrend, detrend_mean, detrend_none, detrend_linear, corrcoef, polyfit, polyval, vander, entropy, normpdf, levypdf, find, trapz, prepca, fix, rem, norm, orth, rank, sqrtm, prctile, center_matrix, meshgrid, rk4, exp_safe, amap, sum_flat, mean_flat, rms_flat, l1norm, l2norm, norm, frange, diagonal_matrix, base_repr, binary_repr, log2, ispower2, bivariate_normal
 
@@ -561,12 +565,12 @@ def axis(*v, **kwargs):
 
         axis('scaled') makes scale equal, changes lengths of axes while
           keeping limits of x and y axes fixed. Keeps lower left hand corner
-          in original position
+          in original position. Fixes axis limits.
 
         axis('tight') changes limits x and y axis such that all data is
           shown. If all data is already shown, it will move it to the center
           of the figure without modifying (xmax-xmin) or (ymax-ymin). Note
-          this is slightly different than in matlab.
+          this is slightly different than in matlab. Fixes axis limits.
 
         axis('normal') sets the axis to normal, i.e. turns equal scale off
 
@@ -587,13 +591,14 @@ def axis(*v, **kwargs):
             draw_if_interactive()
         elif s.lower()=='tight':
             ax.autoscale_view()
-            if ax.get_aspect() == 'equal':
-                ax.set_aspect('equal',True)
+            ax.set_autoscale_on(False)
             draw_if_interactive()
         elif s.lower()=='scaled':
-            ax.set_aspect('equal',True,'lowerleft')
+            ax.set_autoscale_on(False)
+            ax.set_aspect('scaled',True)
             draw_if_interactive()
         elif s.lower()=='normal':
+            ax.set_autoscale_on(True)
             ax.set_aspect('normal')
         else:
             raise ValueError('Unrecognized string %s to axis; try on or off' % s)
@@ -642,7 +647,7 @@ def axes(*args, **kwargs):
       sharex=otherax : the current axes shares xaxis attribute with otherax
       sharey=otherax : the current axes shares yaxis attribute with otherax
       polar=True|False : use a polar axes or not
-      
+
     Examples
 
       examples/axes_demo.py places custom axes.

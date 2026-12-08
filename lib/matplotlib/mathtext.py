@@ -135,7 +135,7 @@ from cStringIO import StringIO
 from matplotlib import verbose
 from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, \
      Combine, Group, Optional, Forward, NotAny, alphas, nums, alphanums, \
-     StringStart, StringEnd, ParseException, FollowedBy
+     StringStart, StringEnd, ParseException, FollowedBy, Regex
 
 from matplotlib.afm import AFM
 from matplotlib.cbook import enumerate, iterable, Bunch
@@ -636,6 +636,8 @@ class StandardPSFonts(Fonts):
         if tup is not None:
             return tup
 
+        if sym in "0123456789()" and font == 'it':
+            font = 'rm'
         basename = self.fontmap[font]
 
         if latex_to_standard.has_key(sym):
@@ -1255,8 +1257,20 @@ char = Word(alphanums + ' ', exact=1).leaveWhitespace()
 
 space = FollowedBy(bslash) + (Literal(r'\ ') | Literal(r'\/') | Group(Literal(r'\hspace{') + number + Literal('}'))).setParseAction(handler.space).setName('space')
 
+symbol = Regex("("+")|(".join(
+    [
+    r"\\[a-zA-Z0-9]+(?!{)",
+    r"[a-zA-Z0-9 ]",
+    r"[+\-*/]",
+    r"[<>=]",
+    r"[:,.;!]",
+    r"[!@%&]",
+    r"[[\]()]",
+    ])+")"
+               ).setParseAction(handler.symbol).leaveWhitespace()
+
 #~ symbol = (texsym ^ char ^ binop ^ relation ^ punctuation ^ misc ^ grouping  ).setParseAction(handler.symbol).leaveWhitespace()
-symbol = (texsym | char | binop | relation | punctuation | misc | grouping  ).setParseAction(handler.symbol).leaveWhitespace()
+_symbol = (texsym | char | binop | relation | punctuation | misc | grouping  ).setParseAction(handler.symbol).leaveWhitespace()
 
 subscript = Forward().setParseAction(handler.subscript).setName("subscript")
 superscript = Forward().setParseAction(handler.superscript).setName("superscript")

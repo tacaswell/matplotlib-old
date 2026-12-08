@@ -14,6 +14,9 @@ The GTKAgg and TkAgg will try to build if they detect pygtk or Tkinter
 respectively; set them to 0 if you do not want to build them
 """
 
+
+rc = dict(backend='PS', numerix='Numeric')
+
 # build the image support module - requires agg and Numeric or
 # numarray.  You can build the image module with either Numeric or
 # numarray or both.  By default, matplotlib will build support for
@@ -54,7 +57,17 @@ VERBOSE = False # insert lots of diagnostic prints in extension code
 import os
 if os.path.exists('MANIFEST'): os.remove('MANIFEST')
 
-from distutils.core import setup
+try:
+    # check if we have a reasonably recent copy of setuptools
+    from setuptools.command import bdist_egg 
+    has_setuptools = True
+except ImportError:
+    from distutils.core import setup
+    has_setuptools = False
+
+if has_setuptools:
+    from setuptools import setup
+    
 import sys,os
 import glob
 from distutils.core import Extension
@@ -72,9 +85,27 @@ for line in file('lib/matplotlib/__init__.py').readlines():
     if line[:11] == '__version__':
         exec(line)
         break
+    
+# Find the plat-lib dir where mpl will be installed.
+# This is where the mpl-data will be installed.
+from distutils.command.install import INSTALL_SCHEMES
 
+if has_setuptools: # EGG's make it simple
+    datapath = os.path.curdir
+# logic from distutils.command.install.finalize_options
+elif os.name == 'posix':
+    py_version_short = sys.version[0:3]
+    datapath = INSTALL_SCHEMES['unix_prefix']['platlib']
+    datapath = datapath.replace('$platbase/', '').replace('$py_version_short', py_version_short)
+else:
+    datapath = INSTALL_SCHEMES[os.name]['platlib'].replace('$base/', '')
+
+datapath = os.sep.join([datapath, 'matplotlib', 'mpl-data']) # This is where mpl data will be installed
+
+print 'installing data to', datapath
+
+# Specify all the required mpl data
 data = []
-
 data.extend(glob.glob('gui/*.glade'))
 data.extend(glob.glob('fonts/afm/*.afm'))
 data.extend(glob.glob('fonts/ttf/*.ttf'))
@@ -84,33 +115,38 @@ data.extend(glob.glob('images/*.png'))
 data.extend(glob.glob('images/*.ppm'))
 data.append('matplotlibrc')
 
-data_files=[('share/matplotlib', data),]
+data_files=[(datapath, data),]
 
 # Needed for CocoaAgg
-data_files.append(('share/matplotlib/Matplotlib.nib',
+data_files.append((os.sep.join([datapath, 'Matplotlib.nib']),
 		   glob.glob('lib/matplotlib/backends/Matplotlib.nib/*.nib')))
 
 # Figure out which array packages to provide binary support for
-# and define the NUMERIX value: Numeric, numarray, or both.
+# and append to the NUMERIX list.
+NUMERIX = []
+
 try:
     import Numeric
-    HAVE_NUMERIC=1
+    NUMERIX.append('Numeric')
+
 except ImportError:
-    HAVE_NUMERIC=0
+    pass
 try:
     import numarray
-    HAVE_NUMARRAY=1
+    NUMERIX.append('numarray')
 except ImportError:
-    HAVE_NUMARRAY=0
+    pass
+try:
+     import numpy
+     NUMERIX.append('numpy')
+except ImportError:
+     pass
 
-NUMERIX=["neither", "Numeric","numarray","both"][HAVE_NUMARRAY*2+HAVE_NUMERIC]
+if not NUMERIX:
+    raise RuntimeError("You must install one or more of numpy, Numeric, and numarray to build matplotlib")
 
 
-if NUMERIX == "neither":
-    raise RuntimeError("You must install Numeric, numarray, or both to build matplotlib")
-
-# This print interers with --version, which license depends on
-#print "Compiling matplotlib for:", NUMERIX
+rc['numerix'] = NUMERIX[-1]
 
 ext_modules = []
 
@@ -118,6 +154,7 @@ ext_modules = []
 BUILD_FT2FONT = 1
 BUILD_CONTOUR = 1
 
+# jdh
 packages = [
     'matplotlib',
     'matplotlib/backends',
@@ -176,18 +213,7 @@ if BUILD_GTK:
 
 if BUILD_GTK:
         build_gdk(ext_modules, packages, NUMERIX)
-
-if BUILD_GTKAGG:
-    try:
-        import gtk
-    except ImportError:
-        print 'GTKAgg requires pygtk'
-        BUILD_GTKAGG=0
-    except RuntimeError:
-        print 'pygtk present but import failed'
-if BUILD_GTKAGG:
-    BUILD_AGG = 1
-    build_gtkagg(ext_modules, packages, NUMERIX)
+        rc['backend'] = 'GTK'
 
 if BUILD_TKAGG:
     try: import Tkinter
@@ -195,7 +221,8 @@ if BUILD_TKAGG:
     else:
         BUILD_AGG = 1
         build_tkagg(ext_modules, packages, NUMERIX)
-
+        rc['backend'] = 'TkAgg'
+        
 if BUILD_WXAGG:
     try: import wxPython
     except ImportError:
@@ -207,9 +234,27 @@ if BUILD_WXAGG:
         build_wxagg(ext_modules, packages, NUMERIX,
             not (isinstance(BUILD_WXAGG, str) # don't about if BUILD_WXAGG
                  and BUILD_WXAGG.lower() == 'auto')) # is "auto"
+        rc['backend'] = 'WXAgg'
+
+if BUILD_GTKAGG:
+    try:
+        import gtk
+    except ImportError:
+        print 'GTKAgg requires pygtk'
+        BUILD_GTKAGG=0
+    except RuntimeError:
+        print 'pygtk present but import failed'
+
+if BUILD_GTKAGG:
+    BUILD_AGG = 1
+    build_gtkagg(ext_modules, packages, NUMERIX)
+    rc['backend'] = 'GTKAgg'
 
 if BUILD_AGG:
     build_agg(ext_modules, packages, NUMERIX)
+    if rc['backend'] == 'PS': rc['backend'] = 'Agg'
+
+
 
 if BUILD_FT2FONT:
     build_ft2font(ext_modules, packages)
@@ -227,7 +272,18 @@ for mod in ext_modules:
     if VERBOSE:
         mod.extra_compile_args.append('-DVERBOSE')
 
-setup(name="matplotlib",
+
+
+# packagers: set rc['numerix'] and rc['backend'] here to override the auto
+# defaults, eg
+#rc['numerix'] = numpy
+#rc['backend'] = GTKAgg
+template = file('matplotlibrc.template').read()
+file('matplotlibrc', 'w').write(template%rc)
+
+
+
+distrib = setup(name="matplotlib",
       version= __version__,
       description = "Matlab(TM) style python plotting package",
       author = "John D. Hunter",

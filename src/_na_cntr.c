@@ -11,7 +11,7 @@
     was written by following the Python "Extending and Embedding"
     tutorial.
 
-  $Id: cntr.c,v 1.4 2005/10/30 07:25:46 efiring Exp $
+  $Id: cntr.c,v 1.7 2006/01/05 00:33:59 teoliphant Exp $
  */
 
 #include <Python.h>
@@ -22,7 +22,11 @@
 #ifdef NUMARRAY
 #include "numarray/arrayobject.h"
 #else
+#ifdef NUMERIC
 #include "Numeric/arrayobject.h"
+#else
+#include "numpy/arrayobject.h"
+#endif
 #endif
 
 
@@ -1715,8 +1719,8 @@ init_na_cntr(void)
     Py_INCREF(&CntrType);
     PyModule_AddObject(m, "Cntr", (PyObject *)&CntrType);
 }
-
-#else
+#endif
+#ifdef NUMERIC
 PyMODINIT_FUNC
 init_nc_cntr(void)
 {
@@ -1735,7 +1739,27 @@ init_nc_cntr(void)
     Py_INCREF(&CntrType);
     PyModule_AddObject(m, "Cntr", (PyObject *)&CntrType);
 }
+#endif
 
+#ifdef SCIPY
+PyMODINIT_FUNC
+init_ns_cntr(void)
+{
+    PyObject* m;
+
+    if (PyType_Ready(&CntrType) < 0)
+        return;
+
+    m = Py_InitModule3("_ns_cntr", module_methods,
+                       "Contouring engine as an extension type (Scipy).");
+
+    if (m == NULL)
+      return;
+
+    import_array();
+    Py_INCREF(&CntrType);
+    PyModule_AddObject(m, "Cntr", (PyObject *)&CntrType);
+}
 #endif
 
 

@@ -1,25 +1,23 @@
 from __future__ import division
 
-import os, math
+import os
 import sys
 def fn_name(): return sys._getframe(1).f_code.co_name
 
 import matplotlib
 from matplotlib import verbose, MPLError
-from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
-     where, transpose, nonzero, indices, ones, nx
 
-import matplotlib.numerix as numerix
-from matplotlib.cbook import is_string_like, enumerate, onetrue
-from matplotlib.font_manager import fontManager
-
+from matplotlib._pylab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
      FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors
-from matplotlib._pylab_helpers import Gcf
+from matplotlib.cbook import is_string_like, enumerate
 from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
+from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
+     where, transpose, nonzero, indices, ones, nx
+import matplotlib.numerix as numerix
 
 from backend_gdk import RendererGDK
-from matplotlib.mathtext import math_parse_s_ft2font
 
 pygtk_version_required = (1,99,16)
 try:
@@ -83,8 +81,7 @@ def show(mainloop=True):
         manager.window.show()
         
     if mainloop and gtk.main_level() == 0:
-        if gtk.pygtk_version >= (2,4,0): gtk.main()
-        else:                            gtk.mainloop()
+        gtk.main()
 
 
 def new_figure_manager(num, *args, **kwargs):
@@ -122,8 +119,10 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
 
         self.set_flags(gtk.CAN_FOCUS)
         self.grab_focus()
-        self.set_size_request (int (figure.bbox.width()),
-                               int (figure.bbox.height()))
+        # widget can take any size, gtk.Window sets default size
+        #self.set_size_request (int (figure.bbox.width()),
+        #                       int (figure.bbox.height()))
+        
         self.set_double_buffered(False)
 
         self.connect('key_press_event',      self.key_press_event)
@@ -348,7 +347,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
         self.figure.set_figsize_inches(origWIn, origHIn)
-
+        self.figure.set_canvas(self)
 
 class FigureManagerGTK(FigureManagerBase):
     """
@@ -383,9 +382,18 @@ class FigureManagerGTK(FigureManagerBase):
         else:
             self.toolbar = None
 
+        # calculate size for window
+        w = int (self.canvas.figure.bbox.width())
+        h = int (self.canvas.figure.bbox.height())
+
         if self.toolbar != None:
             self.toolbar.show()
             self.vbox.pack_end(self.toolbar, False, False)
+
+            tb_w, tb_h = self.toolbar.size_request()
+            h += tb_h
+        self.window.set_default_size (w, h)
+
 
         def destroy(*args): Gcf.destroy(num)
         self.window.connect("destroy", destroy)
@@ -943,6 +951,7 @@ except:
 
 
 def error_msg_gtk(msg, parent=None):
+
     if parent: # find the toplevel gtk.Window
         parent = parent.get_toplevel()
         if not parent.flags() & gtk.TOPLEVEL:

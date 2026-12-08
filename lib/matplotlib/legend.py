@@ -216,8 +216,9 @@ The following dimensions are in axes coords
             if isinstance(handle, Line2D):
                 ydata = (y-HEIGHT/2)*ones(self._xdata.shape, Float)
                 legline = Line2D(self._xdata, ydata)
-                self._set_artist_props(legline)
-                legline.copy_properties(handle)
+                legline.update_from(handle)
+                self._set_artist_props(legline) # after update                
+                legline.set_clip_box(None)
                 legline.set_markersize(self.markerscale*legline.get_markersize())
                 legline.set_data_clipping(False)
                 ret.append(legline)
@@ -226,14 +227,17 @@ The following dimensions are in axes coords
                 p = Rectangle(xy=(min(self._xdata), y-3/4*HEIGHT),
                               width = self.handlelen, height=HEIGHT/2,
                               )
-                p.copy_properties(handle)
+                p.update_from(handle)
                 self._set_artist_props(p)
+                p.set_clip_box(None)
                 ret.append(p)
             elif isinstance(handle, LineCollection):
                 ydata = (y-HEIGHT/2)*ones(self._xdata.shape, Float)
                 legline = Line2D(self._xdata, ydata)
                 self._set_artist_props(legline)
+                legline.set_clip_box(None)
                 lw = handle.get_linewidths()[0]
+                style = handle.get_linewidths()[0]
                 color = handle.get_colors()[0]                
                 legline.set_color(color)
                 legline.set_linewidth(lw)

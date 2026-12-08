@@ -956,25 +956,30 @@ subscript = Forward().setParseAction(handler.subscript).setName("subscript")
 superscript = Forward().setParseAction(handler.superscript).setName("superscript")
 subsuperscript = Forward().setParseAction(handler.subsuperscript).setName("subsuperscript")
 
+font = Forward().setParseAction(handler.font).setName("font")
 
-group = Group( lbrace + OneOrMore(symbol^subscript^superscript^subsuperscript^space) + rbrace).setParseAction(handler.group).setName("group")
+
+group = Group( lbrace + OneOrMore(symbol^subscript^superscript^subsuperscript^space^font) + rbrace).setParseAction(handler.group).setName("group")
 #~ group = Group( lbrace + OneOrMore(subsuperscript | subscript | superscript | symbol | space ) + rbrace).setParseAction(handler.group).setName("group")
 
 #composite = Group( Combine(bslash + composite) + lbrace + symbol + rbrace + lbrace + symbol + rbrace).setParseAction(handler.composite).setName("composite")
 #~ composite = Group( Combine(bslash + composite) + group + group).setParseAction(handler.composite).setName("composite")
 composite = Group( Combine(bslash + overUnder) + group + group).setParseAction(handler.composite).setName("composite")
 
+
+
 accent = Group( Combine(bslash + accent) + Optional(lbrace) + symbol + Optional(rbrace)).setParseAction(handler.accent).setName("accent")
 
-#~ symgroup = symbol ^ group
-symgroup = symbol | group
+
+symgroup = font ^ group ^ symbol 
 
 subscript << Group( Optional(symgroup) + Literal('_') + symgroup  )
 superscript << Group( Optional(symgroup) + Literal('^') + symgroup  )
 subsuperscript << Group( symgroup + Literal('_') + symgroup + Literal('^') + symgroup  )
 
+font << Group( Combine(bslash + fontname) + group)
 
-font = Group( Combine(bslash + fontname) + group).setParseAction(handler.font).setName("font")
+
 
 expression = OneOrMore(
     space ^ font ^ accent ^ symbol ^ subscript ^ superscript ^ subsuperscript ^ group ^ composite  ).setParseAction(handler.expression).setName("expression")
@@ -1137,7 +1142,7 @@ def math_parse_s_ps(s, dpi, fontsize):
 
 math_parse_s_ps.cache = {}
 
-if __name__=='___main__':
+if 0: #__name__=='___main__':
     
     stests = [ 
             r'$dz/dt \/ = \/ \gamma x^2 \/ + \/ \rm{sin}(2\pi y+\phi)$',
@@ -1169,15 +1174,19 @@ if __name__=='___main__':
 
 
 if __name__=='__main__':
-    s = 'i'
-
     Element.fonts = DummyFonts()
-    handler.clear()
-    expression.parseString( s )
+    for i in range(5,20):
+        s = '$10^{%02d}$'%i
+        print 'parsing', s
+        w, h, fonts = math_parse_s_ft2font(s, dpi=27, fontsize=12, angle=0)
+    if 0:
+        Element.fonts = DummyFonts()
+        handler.clear()
+        expression.parseString( s )
 
-    handler.expr.set_size_info(12, 72)
+        handler.expr.set_size_info(12, 72)
 
-    # set the origin once to allow w, h compution
-    handler.expr.set_origin(0, 0)
-    for e in handler.symbols:
-        assert(hasattr(e, 'metrics'))
+        # set the origin once to allow w, h compution
+        handler.expr.set_origin(0, 0)
+        for e in handler.symbols:
+            assert(hasattr(e, 'metrics'))

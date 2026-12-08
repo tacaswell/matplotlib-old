@@ -10,7 +10,7 @@ from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, ones, nx
 
 import matplotlib.numerix as numerix
-from matplotlib.cbook import is_string_like, enumerate, onetrue
+from matplotlib.cbook import is_string_like, enumerate
 from matplotlib.font_manager import fontManager
 
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
@@ -188,6 +188,9 @@ class RendererGDK(RendererBase):
     def draw_text(self, gc, x, y, s, prop, angle, ismath):
         x, y = int(x), int(y)
 
+        if x <0 or y <0: # window has shrunk and text is off the edge
+            return
+
         if angle not in (0,90):
             verbose.report_error('The GTK backend cannot draw text at a %i degree angle, try GtkAgg instead' % angle)
 
@@ -231,9 +234,8 @@ class RendererGDK(RendererBase):
         # convert it to it's proper shape
         Xs.shape = imh, imw
 
-        pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
-                          #has_alpha=1, bits_per_sample=8, width=imw, height=imh)
-                          has_alpha=True, bits_per_sample=8, width=imw, height=imh)
+        pb = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, has_alpha=True,
+                            bits_per_sample=8, width=imw, height=imh)
 
         try:
             pa = pb.get_pixels_array()
@@ -276,6 +278,9 @@ class RendererGDK(RendererBase):
         x = int(x-h)
         y = int(y-w)
 
+        if x < 0 or y < 0: # window has shrunk and text is off the edge
+            return
+
         key = (x,y,s,angle,hash(prop))
         imageVert = self.rotated.get(key)
         if imageVert != None:
@@ -289,7 +294,7 @@ class RendererGDK(RendererBase):
                                   visual=gdrawable.get_visual(),
                                   width=w, height=h)
         if imageFlip == None or imageBack == None or imageVert == None:
-            verbose.report_error("Could not renderer vertical text", s)
+            verbose.report_error("Could not renderer vertical text")
             return
         imageFlip.set_colormap(self._cmap)
         for i in range(w):
@@ -566,3 +571,5 @@ class FigureCanvasGDK(FigureCanvasBase):
             error_msg('Format "%s" is not supported.\nSupported formats are %s.' %
                       (ext, ', '.join(IMAGE_FORMAT)),
                       parent=self)
+
+        self.figure.set_canvas(self)

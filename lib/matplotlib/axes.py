@@ -12,14 +12,14 @@ import matplotlib.mlab
 from artist import Artist
 from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, \
-     allequal, dict_delall, strip_math, popd, silent_list
+     allequal, dict_delall, strip_math, popd, popall, silent_list
 from collections import RegularPolyCollection, PolyCollection, LineCollection
 from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap
 import cm
 from cm import ColormapJet, Grayscale, ScalarMappable
 import _image
-from ticker import AutoLocator, LogLocator
-from ticker import ScalarFormatter, LogFormatter, LogFormatterExponent, LogFormatterMathtext
+from ticker import AutoLocator, LogLocator, NullLocator
+from ticker import ScalarFormatter, LogFormatter, LogFormatterExponent, LogFormatterMathtext, NullFormatter
 
 from image import AxesImage
 from legend import Legend
@@ -284,7 +284,14 @@ class _process_plot_var_args:
                 remaining=remaining[2:]
             #yield self._plot_2_args(remaining[:2])
             #remaining=args[2:]
-        
+
+BinOpType=type(zero())
+def makeValue(v):
+    if type(v) == BinOpType:
+        return v
+    else:
+        return Value(v)
+
 
 
 class Axes(Artist):
@@ -300,19 +307,31 @@ class Axes(Artist):
 
     """
 
+    scaled = {IDENTITY : 'linear',
+              LOG10 : 'log',
+              }
     def __init__(self, fig, rect,
                  axisbg = None, # defaults to rc axes.facecolor
-                 frameon = True):
+                 frameon = True,
+                 sharex=None, # use Axes instance's xaxis info
+                 sharey=None, # use Axes instance's yaxis info
+                 ):
         Artist.__init__(self)
-        self._position = [Value(val) for val in rect]
+        self._position = map(makeValue, rect)
+        # must be set before set_figure
+        self._sharex = sharex 
+        self._sharey = sharey
+
         self.set_figure(fig)
+
+        # this call may differ for non-sep axes, eg polar
+        self._init_axis()
+
 
         if axisbg is None: axisbg = rcParams['axes.facecolor']
         self._axisbg = axisbg
         self._frameon = frameon
-        self._xscale = 'linear'
-        self._yscale = 'linear'        
-
+        
 
         self._hold = rcParams['axes.hold']
         self._connected = {} # a dict from events to (id, func)    
@@ -321,6 +340,11 @@ class Axes(Artist):
         # funcs used to format x and y - fall back on major formatters
         self.fmt_xdata = None  
         self.fmt_ydata = None
+
+    def _init_axis(self):
+        "move this out of __init__ because non-separable axes don't use it"
+        self.xaxis = XAxis(self)
+        self.yaxis = YAxis(self)
         
     def set_figure(self, fig):
         """
@@ -353,11 +377,33 @@ ACCEPTS: a Figure instance"""
         set the dataLim and viewLim BBox attributes and the
         transData and transAxes Transformation attributes
         """
+        
+
+        if self._sharex is not None:
+            left=self._sharex.viewLim.ll().x()
+            right=self._sharex.viewLim.ur().x()
+        else:
+            left=zero()
+            right=one()
+        if self._sharey is not None:
+            bottom=self._sharey.viewLim.ll().y()
+            top=self._sharey.viewLim.ur().y()
+        else:
+            bottom=zero()
+            top=one()
+
+        self.viewLim = Bbox(Point(left, bottom), Point(right, top))
         self.dataLim = unit_bbox()
-        self.viewLim = unit_bbox()
+        
+        
         self.transData = get_bbox_transform(self.viewLim, self.bbox)
         self.transAxes = get_bbox_transform(unit_bbox(), self.bbox)
 
+        if self._sharex:
+            self.transData.set_funcx(self._sharex.transData.get_funcx())
+
+        if self._sharey:
+            self.transData.set_funcy(self._sharey.transData.get_funcy())
 
     def axhline(self, y=0, xmin=0, xmax=1, **kwargs):
         """\
@@ -561,12 +607,17 @@ major formatter
 
     def cla(self):
         'Clear the current axes'
+        
+        self.xaxis.cla()
+        self.yaxis.cla()
+        
 
-        # init these w/ some arbitrary numbers - they'll be updated as
-        # data is added to the axes
-
-        self.xaxis = XAxis(self)
-        self.yaxis = YAxis(self)
+        if self._sharex is not None:
+            self.xaxis.major = self._sharex.xaxis.major
+            self.xaxis.minor = self._sharex.xaxis.minor            
+        if self._sharey is not None:
+            self.yaxis.major = self._sharey.yaxis.major
+            self.yaxis.minor = self._sharey.yaxis.minor            
 
         self._get_lines = _process_plot_var_args()
         self._get_patches_for_fill = _process_plot_var_args('fill')
@@ -621,11 +672,11 @@ major formatter
 
     def get_xscale(self):
         'return the xaxis scale string: log or linear'
-        return self._xscale
+        return self.scaled[self.transData.get_funcx().get_type()]
 
     def get_yscale(self):
         'return the yaxis scale string: log or linear'
-        return self._yscale
+        return self.scaled[self.transData.get_funcy().get_type()]        
 
     def update_datalim(self, xys):
         'Update the data lim bbox with seq of xy tups'
@@ -634,6 +685,14 @@ major formatter
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata        
         self.dataLim.update(xys, not self.has_data())
+
+    def update_datalim_numerix(self, x, y):
+        'Update the data lim bbox with seq of xy tups'
+        # if no data is set currently, the bbox will ignore it's
+        # limits and set the bound to be the bounds of the xydata.
+        # Otherwise, it will compute the bounds of it's current data
+        # and the data in xydata        
+        self.dataLim.update_numerix(x, y, not self.has_data())
 
     def add_line(self, l):
         'Add a line to the list of plot lines'
@@ -645,12 +704,11 @@ major formatter
         if l.get_transform() != self.transData:
             xys = self._get_verts_in_data_coords(
                 l.get_transform(), zip(xdata, ydata))
-            xdata, ydata = zip(*xys)
-
-        corners = ( (amin(xdata), amin(ydata)), (amax(xdata), amax(ydata)) )
-
-        self.update_datalim(corners)
-
+            xdata = array([x for x,y in xys])
+            ydata = array([y for x,y in xys])
+            
+        self.update_datalim_numerix( xdata, ydata )        
+        #self.update_datalim(zip(xdata, ydata))
         self.lines.append(l)
 
     def _get_verts_in_data_coords(self, trans, xys):
@@ -667,8 +725,8 @@ major formatter
         p.set_clip_box(self.bbox)
         xys = self._get_verts_in_data_coords(
             p.get_transform(), p.get_verts())
+        #for x,y in xys: print x,y
         self.update_datalim(xys)
-
         self.patches.append(p)
 
     def add_table(self, tab):
@@ -909,146 +967,179 @@ Refs: Bendat & Piersol -- Random Data: Analysis and Measurement
         return cxy, freqs
 
 
-    def contour(self, z,
-                x = None,
-                y = None,
-                levels = None,
-                colors = None,                
-                linewidths = None,
-                alpha = 1.0,
-                fmt='%1.3f',
-                origin=None,
-                cmap = None):
+    def contour(self, *args, **kwargs):
         """\
-CONTOUR(z, x = None, y = None, levels = None, colors = None)
+CONTOUR(self, *args, **kwargs)
 
-plots contour lines of an image z
+Function signatures
 
-z is a 2D array of image values
-x and y are 2D arrays with coordinates of z values in the
-two directions. x and y do not need to be evenly spaced but must
-be of the same shape as z
+CONTOUR(Z) - make a contour plot of an array Z. The level
+         values are chosen automatically.
 
-levels can be a list of level values or the number of levels to be
-  plotted.  If levels == None, a default number of 7 evenly spaced
-  levels is plotted.
+CONTOUR(X,Y,Z) - X,Y specify the (x,y) coordinates of the surface
 
-colors is one of these:
+CONTOUR(Z,N) and CONTOUR(X,Y,Z,N) - draw N contour lines overriding
+                 the automatic value
 
-  - a tuple of matplotlib color args (string, float, rgb, etc),
-    different levels will be plotted in different colors in the order
-    specified
+CONTOUR(Z,V) and CONTOUR(X,Y,Z,V) - draw len(V) contour lines,
+               at the values specified in V (array, list, tuple)
 
-  - one string color, e.g. colors = 'r' or colors = 'red', all levels
-    will be plotted in this color
+CONTOUR(Z, **kwargs) - Use keyword args to control colors, linewidth,
+            origin, cmap ... see below
 
-  - if colors == None, the default colormap will be used
+Optional keywork args are shown with their defaults below (you must
+use kwargs for these):
 
-linewidths is one of:
+    * colors = None: one of these:
+      - a tuple of matplotlib color args (string, float, rgb, etc),
+      different levels will be plotted in different colors in the order
+      specified
 
-   - a number - all levels will be plotted with this linewidth,
-     e.g. linewidths = 0.6
+      -  one string color, e.g. colors = 'r' or colors = 'red', all levels
+      will be plotted in this color
 
-   - a tuple of numbers, e.g. linewidths = (0.4, 0.8, 1.2) different
-     levels will be plotted with different linewidths in the order
-     specified
+      - if colors == None, the default colormap will be used
 
-   - if linewidths == None, the default width in lines.linewidth in
-     .matplotlibrc is used
+    * alpha=1.0 : the alpha blending value
 
+    * cmap = None: a cm Colormap instance from matplotlib.cm.
 
-  
-reg is a 2D region number array with the same dimensions as x and
-  y. The values of reg should be positive region numbers, and zero fro
-  zones wich do not exist.
+    * fmt = '1.3f': a format string for adding a label to each collection.
+      Useful for auto-legending .
 
-triangle - triangulation array - must be the same shape as reg
+    * origin = None: 'upper'|'lower'|None.  If None, the rc value for image.origin
+      will be used
 
-alpha : the default transparency of contour lines
+    * linewidths = None: or one of these:
+      - a number - all levels will be plotted with this linewidth,
+        e.g. linewidths = 0.6
 
-fmt is a format string for adding a label to each collection.
-  Currently this is useful for auto-legending and may be useful down
-  the road for legend labeling
+      - a tuple of numbers, e.g. linewidths = (0.4, 0.8, 1.2) different
+        levels will be plotted with different linewidths in the order
+        specified
 
-origin = 'upper'|'lower'|None.  If None, the rc value for image.origin
-will be used
+      - if linewidths == None, the default width in lines.linewidth in
+        .matplotlibrc is used
 
-More information on reg and triangle arrays is in _contour.c
+    reg is a 1D region number array with of imax*(jmax+1)+1 size
+    The values of reg should be positive region numbers, and zero fro
+    zones wich do not exist.
 
-Return value is levels, collections where levels is a list of contour
-levels used and collections is a list of
-matplotlib.collections.LineCollection instances
+    triangle - triangulation array - must be the same shape as reg
 
-If cmap is not None, the collections list instance will have the
-mappable attribute attached, where mappable is a cm.ScalarMappable
-which contains the normalize instance and cmap instance and can be
-used for colorbar functionality
-"""
+    [L,C] = CONTOUR(...) returns a list of levels and a silent_list of LineCollections"""
 
+        class ContourMappable(ScalarMappable):
+            """
+            a class to allow contours to respond properly to change in cmaps, etc
+            """
+            def __init__(self, levels, collections, norm=None, cmap=None):
+                ScalarMappable.__init__(self, norm, cmap)
+                self.levels = levels
+                self.collections = collections    
+            def changed(self):
+                colors = [ (tuple(rgba),) for rgba in self.to_rgba(self.levels)]
+                for color, collection in zip(colors, self.collections):
+                    collection.set_color(color)
+                ScalarMappable.changed(self)
+            
+
+        if not self._hold: self.cla()
+
+        alpha = kwargs.get('alpha', 1.0)
+        linewidths = kwargs.get('linewidths', None)
+        fmt = kwargs.get('fmt', '%1.3f')
+        origin = kwargs.get('origin', None)
+        cmap = kwargs.get('cmap', None)
+        colors = kwargs.get('colors', None)
+
+        if cmap is not None: assert(isinstance(cmap, Colormap))   
+        if origin is not None: assert(origin in ['lower', 'upper'])
+        
         if colors is not None and cmap is not None:
             raise RuntimeError('Either colors or cmap must be None')
         if origin is None: origin = rcParams['image.origin']
-        
-        if origin == 'upper':
-            if x is not None: x = x[::-1]
-            if y is not None: y = y[::-1]
-            z = z[::-1]            
 
-        if not self._hold: self.cla()
-        if which[0] == "numeric":
-            z = array(z.tolist(),typecode = z.typecode())
-        if len(shape(z)) != 2:
-            raise TypeError("Input must be a 2D array.")
-        else:
-            jmax, imax = shape(z)
+        def autolev(z, N):
+            rz = ravel(z)
+            zmax = amax(rz)
+            zmin = amin(rz)
+            lev = linspace(zmin, zmax, N+2)[1:-1]
+            return lev
 
-        reg = ones((1,jmax*(imax+1)+1), typecode = 'i')
-        reg[0,:jmax+1]=0
-        reg[0,-jmax:]=0
+        def initialize_z(z):
+            if which[0] == "numeric":
+                if origin == 'upper': return array(z.tolist(),typecode = z.typecode())[::-1]
+                else: return array(z.tolist(),typecode = z.typecode())
+            else:
+                if origin == 'upper': return z[::-1]
+                else: return z
 
-        for j in range(0,jmax*(imax+1)+1, imax):
-            reg[0,j]=0
-
-        triangle = zeros((jmax,imax), typecode='s')
-        if x == None or y == None:
-            ind = indices((jmax,imax), 'd')
-            if x == None and y == None:
-                y, x = ind
-            elif x == None:
-                tmp, x = ind
-            elif y == None:
-                y, tmp = ind
-            
-        if len(shape(x)) != 2 or len(shape(y)) != 2:
-            raise TypeError("x and y must be  2D arrays.")
-
-        #triangle = zeros((jmax,imax), typecode='s')        
-        #if len(shape(x)) != 2 or len(shape(y)) != 2:
-        #    raise TypeError("x and y must be  2D arrays.")
-        #if x == None and y == None:
-        #    y, x = indices((jmax,imax), 'd')
+        def initialize_x_y(z):
+            if len(shape(z)) != 2:
+                raise TypeError("Input must be a 2D array.")
+            else: imax, jmax = shape(z)
+            self.set_xlim((0,jmax-1))
+            self.set_ylim((0,imax-1))
+            return meshgrid(arange(jmax), arange(imax))
 
 
-        if x == None and y == None:
-            y, x = indices((jmax,imax), 'd')
+        if len(args) == 1:
+            z = initialize_z(args[0])
+            x, y = initialize_x_y(z)
+            lev = autolev(z,7)
+        elif len(args) == 2:
+            z = initialize_z(args[0])
+            x, y = initialize_x_y(z)
+            if type(args[1]) == int:
+                N = args[1]
+                lev = autolev(z,N)
+            elif iterable(args[1]) and len(shape(args[1])) == 1:
+                lev = array([float(fl) for fl in args[1]])
+            else:
+                raise TypeError("Illegal arguments to contour, see help(contour) ")
+        elif len(args) == 3:
+            x,y,z = args
+            if len(shape(x)) != 2 or len(shape(y)) != 2 or len(shape(z)) !=2:
+                raise TypeError("X, Y and Z must be  2D arrays.")
+            z = initialize_z(z)
+            self.set_xlim((min(ravel(x)), max(ravel(x))))
+            self.set_ylim((min(ravel(y)), max(ravel(y))))
+            lev = autolev(z,7)
 
-        rz = ravel(z)
-        zmax = amax(rz)
-        zmin = amin(rz)
+        elif len(args) == 4:
+            x,y = args[0], args[1]
+            z = initialize_z(args[2])
+            self.set_xlim((min(ravel(x)), max(ravel(x))))
+            self.set_ylim((min(ravel(y)), max(ravel(y))))
+            if len(shape(x)) != 2 or len(shape(y)) != 2 or len(shape(z)) !=2:
+                raise TypeError("X, Y and Z must be  2D arrays.")
+            if type(args[3]) == int:
+                N = args[3]
+                lev = autolev(z, N)
+            elif iterable(args[3]) and len(shape(args[3])) == 1:
+                lev = array([float(fl) for fl in args[3]])
+            else:
+                raise TypeError("Illegal arguments to contour, see help(contour) ")
 
-        def autolev(N):
-            return linspace(zmin, zmax, N+2)[1:-1]
-        
-        if levels is None: lev = autolev(7)
-        else:            
-            try: Nlev = int(levels)
-            except TypeError:
-                lev = list(levels)            
-            else: lev = autolev(Nlev)
-
-        
-        
         Nlev = len(lev)
+
+        def initialize_reg_tri(z):
+            imax, jmax = shape(z)
+            
+            reg = ones((1,jmax*(imax+1)+1), typecode = 'i')
+            reg[0,:jmax+1]=0
+            reg[0,-jmax:]=0
+            for j in range(0,jmax*(imax+1)+1, jmax):
+                reg[0,j]=0
+
+            triangle = zeros((imax,jmax), typecode='s')
+
+            return reg, triangle
+
+        reg,triangle = initialize_reg_tri(z)
+
+        collections = []
 
         if colors is not None:
 
@@ -1064,14 +1155,13 @@ used for colorbar functionality
             tcolors = [(colorConverter.to_rgba(c, alpha),) for c in colors]
             mappable = None
         else:
-            mappable = ScalarMappable(cmap=cmap)
+            mappable = ContourMappable(lev, collections, cmap=cmap)
             mappable.set_array(z)
             mappable.autoscale()
             tcolors = [ (tuple(rgba),) for rgba in mappable.to_rgba(lev)]
 
-            
         if linewidths == None:
-            tlinewidths = [linewidths] *Nlev
+            tlinewidths = [rcParams['lines.linewidth']] *Nlev
         else:
             if iterable(linewidths) and len(linewidths) < Nlev:
                 linewidths = list(linewidths) * int(ceil(Nlev/len(linewidths)))
@@ -1079,44 +1169,35 @@ used for colorbar functionality
                 linewidths = [linewidths] * Nlev
             tlinewidths = [(w,) for w in linewidths]
 
-                                      
+
         args = zip(lev, tcolors, tlinewidths)
 
         levels = []
-        collections = []
 
-        region = 0  
+        region = 0
         for level, color, width  in args:
-            ntotal, nparts  = _contour.GcInit1(x, y, reg, triangle, region, z, level)
-            np = zeros((nparts,), Int)
+            ntotal, nparts  = _contour.GcInit1(x, y, reg, triangle, 
+                                               region, z, level)
+            np = zeros((nparts,), typecode='l')
             xp = zeros((ntotal, ), Float64)
             yp = zeros((ntotal,), Float64)
             nlist = _contour.GcTrace(np, xp, yp)
-            #print min(ravel(triangle)), max(ravel(triangle))
-            col = LineCollection(nlist, colors=color, linewidths = width)
+            col = LineCollection(nlist)
+            col.set_color(color)
+            col.set_linewidth(width)
+            """
+            if level < 0:
+                col.set_linestyle((0, (6.,6.)),)
+            """
             col.set_label(fmt%level)
             self.add_collection(col)
             levels.append(level)
-            #col.set_linestyle('dashed') # dashed|dotted|solid|dashdot
-            #dashes = 0, (4,2,8,1)
-            #col.set_linestyle( (dashes,) ) # offset, onoffseq
             collections.append(col)
-
-        if x is not None:
-            rx = ravel(x)
-            self.set_xlim((min(rx), max(rx)))
-        else:
-            self.set_xlim([0,imax])
-
-        if y is not None:
-            ry = ravel(y)
-            self.set_ylim((min(ry), max(ry)))
-        else:
-            self.set_ylim([0,jmax])
-
+        
         collections = silent_list('LineCollection', collections)
         collections.mappable = mappable
         return levels, collections
+
 
 
 
@@ -1166,6 +1247,7 @@ Refs:
         "Draw everything (plot lines, axes, labels)"
         if not self.get_visible(): return 
         renderer.open_group('axes')
+        
         self.transData.freeze()  # eval the lazy objects
         self.transAxes.freeze()  # eval the lazy objects
         if self.axison:
@@ -1206,10 +1288,11 @@ Refs:
         artists.extend(self.lines)
         artists.extend(self.texts)
 
-        dsu = [ (a.zorder, a) for a in artists]
+        # keep track of i to guarantee stable sort for python 2.2
+        dsu = [ (a.zorder, i, a) for i, a in enumerate(artists)]
         dsu.sort()
         
-        for zorder, a in dsu:
+        for zorder, i, a in dsu:
             a.draw(renderer)
 
         self.title.draw(renderer)
@@ -1748,11 +1831,13 @@ log scaling:
 
   * basex: base of the x logarithm
 
-  * subsx: the location of the minor ticks; None defaults to range(2,basex)
+  * subsx: the location of the minor ticks; None defaults to autosubs,
+    which depend on the number of decades in the plot
 
   * basey: base of the y logarithm
 
-  * subsy: the location of the minor yticks; None defaults to range(2,basey)    
+  * subsy: the location of the minor yticks; None defaults to autosubs,
+    which depend on the number of decades in the plot
         """
         if not self._hold: self.cla()
 
@@ -1767,7 +1852,11 @@ log scaling:
         self.set_yscale('log', **dy)
         dict_delall( kwargs, ('basex', 'basey', 'subsx', 'subsy')) 
 
+        b =  self._hold
+        self._hold = True # we've already processed the hold
         l = self.plot(*args, **kwargs)
+        self._hold = b    # restore the hold
+
         return l
 
 
@@ -2229,6 +2318,7 @@ to all those lines, eg
 
 Neither line will be antialiased.
         """
+        
         if not self._hold: self.cla()
         lines = []
         for line in self._get_lines(*args, **kwargs): 
@@ -2602,18 +2692,22 @@ plot or set_xscale.  Notable, for log scaling:
 
     * basex: base of the logarithm
 
-    * subsx: the location of the minor ticks; None defaults to
-      range(2,basex)
+    * subsx: the location of the minor ticks; None defaults to autosubs,
+    which depend on the number of decades in the plot
 
         """
-
+        # hi fernando
+        if not self._hold: self.cla()
         d = {'basex': kwargs.get('basex', 10),
              'subsx': kwargs.get('subsx', None),
              }
              
         self.set_xscale('log', **d)
         dict_delall( kwargs, ('basex', 'subsx')) 
+        b =  self._hold
+        self._hold = True # we've already processed the hold
         l = self.plot(*args, **kwargs)
+        self._hold = b    # restore the hold
         return l
 
 
@@ -2630,16 +2724,23 @@ plot or set_yscale.  Notable, for log scaling:
 
     * basey: base of the logarithm
 
-    * subsy: the location of the minor ticks; None defaults to
-      range(2,basey)
+    * subsy: the location of the minor ticks; None defaults to autosubs,
+    which depend on the number of decades in the plot
 
         """
+        # hi fernando
+        if not self._hold: self.cla()
+
         d = {'basey': kwargs.get('basey', 10),
              'subsy': kwargs.get('subsy', None),
              }
         self.set_yscale('log', **d)
         dict_delall( kwargs, ('basey', 'subsy')) 
+        b =  self._hold
+        self._hold = True # we've already processed the hold
         l = self.plot(*args, **kwargs)
+        self._hold = b    # restore the hold
+
         return l
 
 
@@ -2710,6 +2811,9 @@ If emit is false, do not trigger an event
 
 ACCEPTS: len(2) sequence of floats
         """
+        vmin, vmax = v
+        if self.transData.get_funcx().get_type()==LOG10 and min(vmin, vmax)<=0:
+            raise ValueError('Cannot set nonpositive limits with log transform')
         self.viewLim.intervalx().set_bounds(*v)
         if emit: self._send_xlim_event()
 
@@ -2724,24 +2828,28 @@ If value is 'log', the additional kwargs have the following meaning
 
     * basex: base of the logarithm
 
-    * subsx: the location of the minor ticks; None defaults to range(2,basex)
+    * subsx: the location of the minor ticks; None defaults to autosubs,
+    which depend on the number of decades in the plot
 
 ACCEPTS: str
         """
 
-        if subsx is None: subsx = range(2, basex)
+        #if subsx is None: subsx = range(2, basex)
         assert(value.lower() in ('log', 'linear', ))
-        self._xscale = value
         if value == 'log':
             self.xaxis.set_major_locator(LogLocator(basex))
             self.xaxis.set_major_formatter(LogFormatterMathtext(basex))
-            self.xaxis.set_minor_locator(LogLocator(basex,subsx))
+            self.xaxis.set_minor_locator(LogLocator(basex,subsx))            
             self.transData.get_funcx().set_type(LOG10)
+            minx, maxx = self.get_xlim()
+            if min(minx, maxx)<=0:
+                self.autoscale_view()
         elif value == 'linear':
             self.xaxis.set_major_locator(AutoLocator())
             self.xaxis.set_major_formatter(ScalarFormatter())
+            self.xaxis.set_minor_locator(NullLocator())
+            self.xaxis.set_minor_formatter(NullFormatter())        
             self.transData.get_funcx().set_type( IDENTITY )
-        
 
     def set_xticklabels(self, labels, fontdict=None, **kwargs):
         """\
@@ -2789,6 +2897,9 @@ not trigger an event.
 
 ACCEPTS: len(2) sequence of floats
         """
+        vmin, vmax = v
+        if self.transData.get_funcy().get_type()==LOG10 and min(vmin, vmax)<=0:
+            raise ValueError('Cannot set nonpositive limits with log transform')
         self.viewLim.intervaly().set_bounds(*v)
         if emit: self._send_ylim_event()
         
@@ -2803,25 +2914,29 @@ If value is 'log', the additional kwargs have the following meaning
     * basey: base of the logarithm
 
     * subsy: the location of the minor ticks; None are the default
-      range(2,basex)
+      is to autosub
 
 ACCEPTS: str      
         """
 
-        if subsy is None: subsy = range(2, basey)
+        #if subsy is None: subsy = range(2, basey)
         assert(value.lower() in ('log', 'linear', ))
-        self._yscale = value
+
         if value == 'log':
             self.yaxis.set_major_locator(LogLocator(basey))
             self.yaxis.set_major_formatter(LogFormatterMathtext(basey))
             self.yaxis.set_minor_locator(LogLocator(basey,subsy))
             self.transData.get_funcy().set_type(LOG10)
+            miny, maxy = self.get_ylim()
+            if min(miny, maxy)<=0:
+                self.autoscale_view()
+
         elif value == 'linear':
             self.yaxis.set_major_locator(AutoLocator())
             self.yaxis.set_major_formatter(ScalarFormatter())
+            self.yaxis.set_minor_locator(NullLocator())
+            self.yaxis.set_minor_formatter(NullFormatter())        
             self.transData.get_funcy().set_type( IDENTITY )
-
-            
 
     def set_yticklabels(self, labels, fontdict=None, **kwargs):
         """\
@@ -3077,7 +3192,12 @@ axes
         return t
     
 
-
+    def toggle_log_lineary(self):
+        'toggle between log and linear on the y axis'
+        funcy = self.transData.get_funcy().get_type()
+        if funcy==LOG10: self.set_yscale('linear')
+        elif funcy==IDENTITY: self.set_yscale('log')
+        
     def vlines(self, x, ymin, ymax, color='k'):
         """\
 VLINES(x, ymin, ymax, color='k')
@@ -3332,10 +3452,9 @@ class PolarAxes(Axes):
         self.rgridlines = []        
         Axes.__init__(self, *args, **kwarg)
 
-    def _popall(self, seq):
-        'empty a list'
-        for i in range(len(seq)): seq.pop()
-        
+    def _init_axis(self):
+        "nuthin to do"
+        pass
     def _set_lim_and_transforms(self):
         """
         set the dataLim and viewLim BBox attributes and the
@@ -3454,7 +3573,7 @@ instances
 ACCEPTS: sequence of floats
         """
 
-        self._popall(self.rgridlines)
+        popall(self.rgridlines)
         theta = linspace(0,2*math.pi, self.RESOLUTION)
         ls = rcParams['grid.linestyle']
         color = rcParams['grid.color']
@@ -3467,7 +3586,7 @@ ACCEPTS: sequence of floats
             self.rgridlines.append(line)
 
 
-        self._popall(self.rgridlabels)
+        popall(self.rgridlabels)
 
         
         color = rcParams['tick.color']
@@ -3513,7 +3632,7 @@ instances
 
 ACCEPTS: sequence of floats
         """
-        self._popall(self.thetagridlines)
+        popall(self.thetagridlines)
         ox, oy = 0,0
         ls = rcParams['grid.linestyle']
         color = rcParams['grid.color']
@@ -3526,7 +3645,7 @@ ACCEPTS: sequence of floats
             line.set_transform(self.transData)
             self.thetagridlines.append(line)
 
-        self._popall(self.thetagridlabels)
+        popall(self.thetagridlabels)
 
         color = rcParams['tick.color']
 
@@ -3604,7 +3723,20 @@ ACCEPTS: sequence of floats
     def set_ylabel(self, ylabel, fontdict=None, **kwargs):
         'ylabel not implemented'
         raise NotImplementedError('ylabel not defined for polar axes (yet)')
-        
+
+
+    def get_xscale(self):
+        'return the xaxis scale string'
+        return 'polar'
+
+    def get_yscale(self):
+        'return the yaxis scale string'
+        return 'polar'
+
+    def toggle_log_lineary(self):
+        'toggle between log and linear axes ignored for polar'
+        pass
+    
 class PolarSubplot(SubplotBase, PolarAxes):
     """
     Create a polar subplot with
@@ -3623,3 +3755,30 @@ class PolarSubplot(SubplotBase, PolarAxes):
         SubplotBase.__init__(self, *args)        
         PolarAxes.__init__(self, fig, [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
 
+
+"""
+# this is some discarded code I was using to find the minimum positive
+# data point for some log scaling fixes.  I realized there was a
+# cleaner way to do it, but am keeping this around as an example for
+# how to get the data out of the axes.  Might want to make something
+# like this a method one day, or better yet make get_verts and Artist
+# method
+
+            minx, maxx = self.get_xlim()
+            if minx<=0 or maxx<=0:
+                # find the min pos value in the data
+                xs = []
+                for line in self.lines:
+                    xs.extend(line.get_xdata())
+                for patch in self.patches:
+                    xs.extend([x for x,y in patch.get_verts()])
+                for collection in self.collections:
+                    xs.extend([x for x,y in collection.get_verts()])
+                posx = [x for x in xs if x>0]
+                if len(posx):
+
+                    minx = min(posx)
+                    maxx = max(posx)
+                    # warning, probably breaks inverted axis
+                    self.set_xlim((0.1*minx, maxx))
+"""

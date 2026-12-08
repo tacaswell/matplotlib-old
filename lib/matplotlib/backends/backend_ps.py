@@ -23,7 +23,7 @@ from matplotlib import get_data_path
 
 from matplotlib.numerix import fromstring, UInt8, Float32, equal, alltrue
 import binascii
-
+import re
 
 backend_version = 'Level II'
 defaultPaperSize = 8.5,11               # TODO: make this configurable
@@ -49,6 +49,14 @@ def _num_to_str(val):
 
 def _nums_to_str(*args):
     return ' '.join(map(_num_to_str,args))
+
+def quote_ps_string(s):
+    "Quote dangerous characters of S for use in a PostScript string constant."
+    s=s.replace("\\", "\\\\")
+    s=s.replace("(", "\\(")
+    s=s.replace(")", "\\)")
+    s=re.sub(r"[^ -~\n]", lambda x: r"\%03o"%ord(x.group()), s)
+    return s
 
 
 _fontd = {}
@@ -95,24 +103,24 @@ class RendererPS(RendererBase):
     def set_color(self, r, g, b, store=1):
         if (r,g,b) != self.color:
             if r==g and r==b:
-                self._pswriter.write("%s setgray\n"%_num_to_str(r))
+                self._pswriter.write("%1.3f setgray\n"%r)
             else:
-                self._pswriter.write("%s setrgbcolor\n"%_nums_to_str(r,g,b))
+                self._pswriter.write("%1.3f %1.3f %1.3f setrgbcolor\n"%(r,g,b))
             self.color = (r,g,b)
 
     def set_linewidth(self, linewidth):
         if linewidth != self.linewidth:
-            self._pswriter.write("%s setlinewidth\n"%_num_to_str(linewidth))
+            self._pswriter.write("%1.3f setlinewidth\n"%linewidth)
             self.linewidth = linewidth
 
     def set_linejoin(self, linejoin):
         if linejoin != self.linejoin:
-            self._pswriter.write("%s setlinejoin\n"%_num_to_str(linejoin))
+            self._pswriter.write("%d setlinejoin\n"%linejoin)
             self.linejoin = linejoin
 
     def set_linecap(self, linecap):
         if linecap != self.linecap:
-            self._pswriter.write("%s setlinecap\n"%_num_to_str(linecap))
+            self._pswriter.write("%d setlinecap\n"%linecap)
             self.linecap = linecap
 
     def set_linedash(self, offset, seq):        
@@ -129,9 +137,10 @@ class RendererPS(RendererBase):
 
     def set_font(self, fontname, fontsize):
         if (fontname,fontsize) != (self.fontname,self.fontsize):
-            self._pswriter.write("/%s findfont\n"%fontname)
-            self._pswriter.write("%s scalefont\n"%_num_to_str(fontsize))
-            self._pswriter.write("setfont\n")
+            out = ("/%s findfont\n"
+                   "%1.3f scalefont\n"
+                   "setfont\n" % (fontname,fontsize))
+            self._pswriter.write(out)
             self.fontname = fontname
             self.fontsize = fontsize
 
@@ -205,9 +214,10 @@ class RendererPS(RendererBase):
         rgbat = im.as_str(flipud)
         rgba = fromstring(rgbat[2], UInt8)
         rgba.shape = (rgbat[0], rgbat[1], 4)
-        r = rgba[:,:,0].astype(Float32)
-        g = rgba[:,:,1].astype(Float32)
-        b = rgba[:,:,2].astype(Float32)
+        rgba_f = rgba.astype(Float32)
+        r = rgba_f[:,:,0]
+        g = rgba_f[:,:,1]
+        b = rgba_f[:,:,2]
         gray = (r*rc + g*gc + b*bc).astype(UInt8)
         return rgbat[0], rgbat[1], gray.tostring()
 
@@ -269,18 +279,61 @@ grestore
         """
         Draw a single line from x0,y0 to x1,y1
         """
-        ps = '%s m\n' % _nums_to_str(x0,y0)
-        ps += '%s l' % _nums_to_str(x1,y1)
+        ps = '%1.3f %1.3f m %1.3f %1.3f l'%(x0, y0, x1, y1)
         self._draw_ps(ps, gc, None, "line")
+
+    def _draw_markers(self, gc, path, x, y, transform):
+        """
+        Draw the markers defined by path at each of the positions in x
+        and y.  path coordinates are points, x and y coords will be
+        transformed by the transform
+        """
+        if debugPS:
+            self._pswriter.write("% markers\n")
+
+        if transform.need_nonlinear():
+            x,y = transform.nonlinear_only_numerix(x, y)
+
+        # the a,b,c,d,tx,ty affine which transforms x and y
+        vec6 = transform.as_vec6_val()
+        # this defines a single vertex.  We need to define this as ps
+        # function, properly stroked and filled with linewidth etc,
+        # and then simply iterate over the x and y and call this
+        # function at each position.  Eg, this is the path that is
+        # relative to each x and y offset.
+        ps = []
+        for p in path:
+            code = p[0]
+            if code==MOVETO:
+                mx, my = p[1:]
+                ps.append('%1.3f %1.3f m')
+            elif code==LINETO:
+                mx, my = p[1:]
+                ps.append('%1.3f %1.3f l')
+            elif code==ENDPOLY:
+                fill = p[1]
+                if fill:  # we can get the fill color here
+                    rgba = p[2:]
+                    
+        vertfunc = 'some magic ps function that draws the marker relative to an x,y point'
+        # the gc contains the stroke width and color as always
+        for i in xrange(len(x)):
+            # for large numbers of markers you may need to chunk the
+            # output, eg dump the ps in 1000 marker batches
+            thisx = x[i]
+            thisy = y[i]
+            # apply affine transform x and y to define marker center
+            #draw_marker_here
+
+        print 'I did nothing!'
 
     def _draw_lines(self, gc, points):
         """
         Draw many lines.  'points' is a list of point coordinates.
         """
-        ps=[]
-        ps.append("%s m"%_nums_to_str(*points[0]))
-        for x,y in points[1:]:
-            ps.append("%s l"%_nums_to_str(x,y))
+        # inline this for performance
+        ps = ["%1.3f %1.3f m" % points[0]] 
+        ps.extend(["%1.3f %1.3f l" % point for point in points[1:] ])
         self._draw_ps("\n".join(ps), gc, None)
 
     def draw_lines(self, gc, x, y):
@@ -290,10 +343,17 @@ grestore
         """
         if debugPS:
             self._pswriter.write("% lines\n")
-        points=zip(x,y)
-        while points:
-            self._draw_lines(gc,points[0:1000])
-            del(points[0:1000])
+        start  = 0
+        end    = 1000
+        points = zip(x,y)
+        
+        while 1:
+            to_draw = points[start:end]
+            if not to_draw:
+                break
+            self._draw_lines(gc,to_draw)
+            start = end
+            end   += 1000
 
     def draw_point(self, gc, x, y):
         """
@@ -311,11 +371,10 @@ grestore
         If rgbFace is not None, fill the poly with it.  gc
         is a GraphicsContext instance
         """
-        ps = "%s m\n" % _nums_to_str(*points[0])
-        for x,y in points[1:]:
-            ps += "%s l\n" % _nums_to_str(x, y)
-        ps += "closepath"
-        self._draw_ps(ps, gc, rgbFace, "polygon")
+        ps = ["%s m\n" % _nums_to_str(*points[0])]
+        ps.extend([ "%s l\n" % _nums_to_str(x, y) for x,y in points[1:] ])
+        ps.append("closepath")
+        self._draw_ps(''.join(ps), gc, rgbFace, "polygon")
         
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
         """
@@ -332,27 +391,28 @@ grestore
         """
         draw a Text instance
         """
-
+        # local to avoid repeated attribute lookups
+        write = self._pswriter.write
         if ismath:
             return self.draw_mathtext(gc, x, y, s, prop, angle)
         if debugPS:
-            self._pswriter.write("% text\n")
+            write("% text\n")
         
         font = self._get_font(prop)
         font.set_text(s,0)
 
         self.set_color(*gc.get_rgb())
         self.set_font(font.get_sfnt()[(1,0,0,6)], prop.get_size_in_points())
-        self._pswriter.write("%s m\n"%_nums_to_str(x,y))
+        write("%s m\n"%_nums_to_str(x,y))
         if angle:
-            self._pswriter.write("gsave\n")
-            self._pswriter.write("%s rotate\n"%_num_to_str(angle))
+            write("gsave\n")
+            write("%s rotate\n"%_num_to_str(angle))
         descent = font.get_descent() / 64.0
         if descent:
-            self._pswriter.write("0 %s rmoveto\n"%_num_to_str(descent))
-        self._pswriter.write("(%s) show\n"%s)
+            write("0 %s rmoveto\n"%_num_to_str(descent))
+        write("(%s) show\n"%quote_ps_string(s))
         if angle:
-            self._pswriter.write("grestore\n")
+            write("grestore\n")
 
     def new_gc(self):
         return GraphicsContextPS()
@@ -381,8 +441,11 @@ grestore
         Emit the PostScript sniplet 'ps' with all the attributes from 'gc'
         applied.  'ps' must consist of PostScript commands to construct a path.
         """
+        # local variable eliminates all repeated attribute lookups
+        write = self._pswriter.write
+        
         if debugPS and command:
-            self._pswriter.write("% "+command+"\n")
+            write("% "+command+"\n")
 
         cliprect = gc.get_clip_rectangle()
         self.set_color(*gc.get_rgb())
@@ -395,20 +458,20 @@ grestore
         self.set_linecap(cint)
         self.set_linedash(*gc.get_dashes())
         if cliprect:
-            self._pswriter.write("gsave\n")
-        if cliprect:
             x,y,w,h=cliprect
-            self._pswriter.write('%s clipbox\n' % _nums_to_str(w,h,x,y))
-        self._pswriter.write(ps.strip()+'\n')
+            write('gsave\n%1.3f %1.3f %1.3f %1.3f clipbox\n' % (w,h,x,y))
+        # Jochen, is the strip necessary? - this could be a honking big string
+        write(ps.strip())  
+        write("\n")        
         if rgbFace:
             #print 'rgbface', rgbFace
-            self._pswriter.write("gsave\n")
+            write("gsave\n")
             self.set_color(store=0, *rgbFace)
-            self._pswriter.write("fill\n")
-            self._pswriter.write("grestore\n")
-        self._pswriter.write("stroke\n")
+            write("fill\ngrestore\n")
+
+        write("stroke\n")
         if cliprect:
-            self._pswriter.write("grestore\n")
+            write("grestore\n")
 
 
 class GraphicsContextPS(GraphicsContextBase):
@@ -434,13 +497,15 @@ def encodeTTFasPS(fontfile):
     """
     fontfile = str(fontfile) # TODO: handle unicode filenames
     font = file(fontfile, 'rb')
-    hexdata, data = '', font.read(65520)
-    while len(data):
-        hexdata += '<'+'\n'.join([binascii.b2a_hex(data[j:j+36]).upper() \
-                   for j in range(0, len(data), 36)])+'>\n'
+    hexdata, data = [], font.read(65520)
+    b2a_hex = binascii.b2a_hex
+    while data:
+        hexdata.append('<%s>\n' %
+                       '\n'.join([b2a_hex(data[j:j+36]).upper()
+                                  for j in range(0, len(data), 36)]) )
         data  = font.read(65520)
-    
-    hexdata = hexdata[:-2] + '00>'
+        
+    hexdata = ''.join(hexdata)[:-2] + '00>'
     font    = FT2Font(fontfile)
     
     headtab  = font.get_sfnt_table('head')
@@ -468,18 +533,18 @@ def encodeTTFasPS(fontfile):
     italicang= '(%d.%d)' % posttab['italicAngle']
 
     numglyphs = font.num_glyphs
-    glyphs = ''
+    glyphs = []
     for j in range(numglyphs):
-        glyphs += '/%s %d def' % (font.get_glyph_name(j), j)
+        glyphs.append('/%s %d def' % (font.get_glyph_name(j), j))
         if j != 0 and j%4 == 0:
-            glyphs += '\n'
+            glyphs.append('\n')
         else:
-            glyphs += ' '
-    
-    data = '%%!PS-TrueType-%(version)s-%(revision)s\n' % locals()
+            glyphs.append(' ')
+    glyphs = ''.join(glyphs)
+    data = ['%%!PS-TrueType-%(version)s-%(revision)s\n' % locals()]
     if maxmemory:
-        data += '%%%%VMusage: %(minmemory)d %(maxmemory)d' % locals()
-    data += """%(dictsize)d dict begin
+        data.append('%%%%VMusage: %(minmemory)d %(maxmemory)d' % locals())
+    data.append("""%(dictsize)d dict begin
 /FontName /%(fontname)s def
 /FontMatrix [1 0 0 1 0 0] def
 /FontType 42 def
@@ -501,8 +566,8 @@ end readonly def
 /CharStrings %(numglyphs)d dict dup begin
 %(glyphs)s
 end readonly def
-FontName currentdict end definefont pop""" % locals()
-    return data
+FontName currentdict end definefont pop""" % locals())
+    return ''.join(data)
 
 
 class FigureCanvasPS(FigureCanvasBase):

@@ -68,7 +68,8 @@ def show():
         manager.show()
     import matplotlib
     matplotlib.interactive(True)
-    os.environ['PYTHONINSPECT'] = '1'
+    if rcParams['tk.pythoninspect']:
+        os.environ['PYTHONINSPECT'] = '1'
     if show._needmain:
         Tk.mainloop()
         show._needmain = False
@@ -158,7 +159,7 @@ class FigureCanvasTkAgg(FigureCanvasAgg):
 
         agg = self.switch_backends(FigureCanvasAgg)
         agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
-
+        self.figure.set_canvas(self)
 
     def motion_notify_event(self, event):
         x = event.x
@@ -285,6 +286,7 @@ class FigureManagerTkAgg(FigureManagerBase):
         if self.window is not None:
             #print 'calling window destroy'
             self.window.destroy()
+            pass
         self.window = None
 
 class AxisMenu:

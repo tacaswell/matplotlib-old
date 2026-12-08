@@ -6,17 +6,18 @@ variety of line styles, markers and colors
 # TODO: expose cap and join style attrs
 from __future__ import division
 
-import sys
+import sys, math
 
 from numerix import Float, alltrue, arange, array, logical_and,\
-     nonzero, searchsorted, take, asarray, ones, where, less, ravel
+     nonzero, searchsorted, take, asarray, ones, where, less, ravel, \
+     greater, logical_and, cos, sin, pi
 from matplotlib import verbose
 from artist import Artist
 from cbook import iterable, is_string_like
-from collections import RegularPolyCollection, PolyCollection
 from colors import colorConverter
 from patches import bbox_artist
-from transforms import lbwh_to_bbox
+from path import MOVETO, LINETO, ENDPOLY
+from transforms import lbwh_to_bbox, LOG10
 from matplotlib import rcParams
 
 TICKLEFT, TICKRIGHT, TICKUP, TICKDOWN = range(4)
@@ -30,7 +31,7 @@ lineMarkers =    {'.':1, ',':1, 'o':1, '^':1, 'v':1, '<':1, '>':1, 's':1,
                   TICKDOWN:1,
                   'None':1
                   }
-
+    
 class Line2D(Artist):
     _lineStyles =  {
         '-'    : '_draw_solid',
@@ -94,6 +95,7 @@ class Line2D(Artist):
 
         """
         Artist.__init__(self)
+
         #convert sequences to numeric arrays
         if not iterable(xdata):
             raise RuntimeError('xdata must be a sequence')
@@ -140,9 +142,15 @@ class Line2D(Artist):
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
 
+        self._logcache = None
             
     def get_window_extent(self, renderer):
-        x, y = self._get_numeric_clipped_data_in_range()
+        self._newstyle = hasattr(renderer, 'draw_markers')
+        if self._newstyle:
+            x = self._x
+            y = self._y
+        else:
+            x, y = self._get_numeric_clipped_data_in_range()
 
 
         x, y = self._transform.numerix_x_y(x, y)
@@ -193,6 +201,8 @@ ACCEPTS: (array xdata, array ydata)
             raise RuntimeError('xdata and ydata must be the same length')
 
         if self._useDataClipping: self._xsorted = self._is_sorted(self._x)
+
+        self._logcache = None
         
     def set_data_clipping(self, b):
         """
@@ -210,23 +220,47 @@ ACCEPTS: [True | False]
     
     def _get_numeric_clipped_data_in_range(self):
         # if the x or y clip is set, only plot the points in the
-        # clipping region
+        # clipping region.  If log scale is set, only pos data will be
+        # returned
+
         try: self._xc, self._yc
         except AttributeError: x, y = self._x, self._y
         else: x, y = self._xc, self._yc
 
+        try: logx = self._transform.get_funcx().get_type()==LOG10
+        except RuntimeError: logx = False  # non-separable
+        
+        try: logy = self._transform.get_funcy().get_type()==LOG10
+        except RuntimeError: logy = False  # non-separable
+        
+        if not logx and not logy:
+            return x, y
+
+        if self._logcache is not None:
+            waslogx, waslogy, xcache, ycache = self._logcache
+            if logx==waslogx and waslogy==logy:            
+                return xcache, ycache
             
+        Nx = len(x)
+        Ny = len(y)
+
+        if logx: indx = greater(x, 0)
+        else:    indx = ones(len(x))
+
+        if logy: indy = greater(y, 0)
+        else:    indy = ones(len(y))
+
+        ind = nonzero(logical_and(indx, indy))
+        x = take(x, ind)
+        y = take(y, ind)
+
+        self._logcache = logx, logy, x, y
         return x, y
 
     def draw(self, renderer):
         #renderer.open_group('line2d')
-        x, y = self._get_numeric_clipped_data_in_range()
-        if len(x)==0: return 
 
-        #xys = self._transform.seq_xy_tups(zip(x,y))
-        #xy, yt = zip(*xys)
-
-        xt, yt = self._transform.numerix_x_y(x, y)
+        self._newstyle = hasattr(renderer, 'draw_markers')
         gc = renderer.new_gc()
         gc.set_foreground(self._color)
         gc.set_antialiased(self._antialiased)
@@ -234,6 +268,16 @@ ACCEPTS: [True | False]
         gc.set_alpha(self._alpha)
         if self.get_clip_on():
             gc.set_clip_rectangle(self.clipbox.get_bounds())
+
+        
+        if self._newstyle:
+            # transform in backend
+            xt = self._x
+            yt = self._y
+        else:    
+            x, y = self._get_numeric_clipped_data_in_range()
+            if len(x)==0: return 
+            xt, yt = self._transform.numerix_x_y(x, y)
 
 
         lineFunc = getattr(self, self._lineFunc)
@@ -267,8 +311,11 @@ ACCEPTS: [True | False]
 
         
     def _set_clip(self):
+
         
         if not self._useDataClipping: return
+        #self._logcache = None
+        
         try: self._xmin, self._xmax
         except AttributeError: indx = arange(len(self._x))
         else:
@@ -402,7 +449,7 @@ ACCEPTS: array
         except AttributeError: pass
             
         self.set_data(x, self._y)
-
+        
     def set_ydata(self, y):
         """
 Set the data array for y
@@ -427,6 +474,8 @@ ACCEPTS: (xmin, xmax)
         self._xmin, self._xmax = xmin, xmax
         self._set_clip()
 
+
+        
     def set_yclip(self, *args):
         """
 Set the y clipping range for data clipping to ymin, ymax
@@ -462,14 +511,22 @@ ACCEPTS: sequence of on/off ink in points
         yt2[0:-1:2], yt2[1::2]=yt, yt
         gc.set_linestyle('solid')
         gc.set_capstyle('projecting')
-        renderer.draw_lines(gc, xt2, yt2)    
+
+        if self._newstyle:
+            renderer.draw_lines(gc, xt2, yt2, self._transform)
+        else:
+            renderer.draw_lines(gc, xt2, yt2)
 
     def _draw_solid(self, renderer, gc, xt, yt):
         if len(xt)<2: return
         gc.set_linestyle('solid')
         gc.set_capstyle('projecting')   
 
-        renderer.draw_lines(gc, xt,yt)
+        if self._newstyle:
+            renderer.draw_lines(gc, xt, yt, self._transform)
+        else:
+            renderer.draw_lines(gc, xt, yt)
+
 
     def _draw_dashed(self, renderer, gc, xt, yt):
         if len(xt)<2: return
@@ -478,14 +535,23 @@ ACCEPTS: sequence of on/off ink in points
             gc.set_dashes(0, self._dashSeq)
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
-        renderer.draw_lines(gc, xt, yt)
+
+        if self._newstyle:
+            renderer.draw_lines(gc, xt, yt, self._transform)
+        else:
+            renderer.draw_lines(gc, xt, yt)
+
 
     def _draw_dash_dot(self, renderer, gc, xt, yt):
         if len(xt)<2: return
         gc.set_linestyle('dashdot')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
-        renderer.draw_lines(gc, xt, yt)
+        if self._newstyle:
+            renderer.draw_lines(gc, xt, yt, self._transform)
+        else:
+            renderer.draw_lines(gc, xt, yt)
+
 
 
     def _draw_dotted(self, renderer, gc, xt, yt):
@@ -494,16 +560,42 @@ ACCEPTS: sequence of on/off ink in points
         gc.set_linestyle('dotted')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter')
-        renderer.draw_lines(gc, xt, yt)
-
+        if self._newstyle:
+            renderer.draw_lines(gc, xt, yt, self._transform)
+        else:
+            renderer.draw_lines(gc, xt, yt)
         
     def _draw_point(self, renderer, gc, xt, yt):
-        for (x,y) in zip(xt, yt):
-            renderer.draw_arc(gc, None, x, y, 1, 1, 0.0, 360.0)
+        if self._newstyle:
+            rgbFace = self._get_rgb_face()
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, -0.5, -0.5),
+                (LINETO, -0.5, 0.5),
+                (LINETO, 0.5, 0.5),
+                (LINETO, 0.5, -0.5),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_arc(gc, None, x, y, 1, 1, 0.0, 360.0)
 
     def _draw_pixel(self, renderer, gc, xt, yt):
-        for (x,y) in zip(xt, yt):
-            renderer.draw_point(gc, x, y)
+        if self._newstyle:
+            rgbFace = self._get_rgb_face()            
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, -0.5, -0.5),
+                (LINETO, -0.5, 0.5),
+                (LINETO, 0.5, 0.5),
+                (LINETO, 0.5, -0.5),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_point(gc, x, y)
 
 
     def _draw_circle(self, renderer, gc, xt, yt):
@@ -511,93 +603,184 @@ ACCEPTS: sequence of on/off ink in points
         w = h = renderer.points_to_pixels(self._markersize)
         
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):
-            renderer.draw_arc(gc, rgbFace,
-                              x, y, w, h, 0.0, 360.0)
+
+        if self._newstyle:
+            N = 50.0
+            r = w/2.
+            rads = (2*math.pi/N)*arange(N)
+            xs = r*cos(rads)
+            ys = r*sin(rads)
+            verts = [(MOVETO, xs[0], ys[0])]
+            verts.extend([(LINETO, x, y) for x, y in zip(xs[1:], ys[1:])])
+            CLOSE = self._get_close(rgbFace)
+            verts.append(CLOSE)
+            renderer.draw_markers(gc, verts, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_arc(gc, rgbFace,
+                                  x, y, w, h, 0.0, 360.0)
         
 
-    def _draw_circle_collection(self, renderer):        
-        colors = ( colorConverter.to_rgba(self._color, self.get_alpha()), )
-        collection = RegularPolyCollection(
-            self.figure.dpi,
-            numsides=20, rotation=0, sizes=(self._markersize,),
-            facecolors = colors,
-            offsets = zip(self._x, self._y),
-            transOffset = self._transform,             
-            )
-        collection.draw(renderer)
-        
 
     def _draw_triangle_up(self, renderer, gc, xt, yt):
+
         
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):
-            verts = ( (x, y+offset),
-                      (x-offset, y-offset),
-                      (x+offset, y-offset) )
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, 0, offset),
+                (LINETO, -offset, -offset),
+                (LINETO, offset, -offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                verts = ( (x, y+offset),
+                          (x-offset, y-offset),
+                          (x+offset, y-offset) )
+                renderer.draw_polygon(gc, rgbFace, verts)
 
 
     def _draw_triangle_down(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x-offset, y+offset),
-                      (x+offset, y+offset),
-                      (x, y-offset))
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, -offset, offset),
+                (LINETO, offset, offset),
+                (LINETO, 0, -offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x-offset, y+offset),
+                          (x+offset, y+offset),
+                          (x, y-offset))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_triangle_left(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x-offset, y),
-                      (x+offset, y-offset),
-                      (x+offset, y+offset))
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, -offset, 0),
+                (LINETO, offset, -offset),
+                (LINETO, offset, offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x-offset, y),
+                          (x+offset, y-offset),
+                          (x+offset, y+offset))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
 
     def _draw_triangle_right(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x+offset, y),
-                      (x-offset, y-offset),
-                      (x-offset, y+offset))
-            renderer.draw_polygon(gc, rgbFace, verts)
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, offset, 0),
+                (LINETO, -offset, -offset),
+                (LINETO, -offset, offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x+offset, y),
+                          (x-offset, y-offset),
+                          (x-offset, y+offset))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
-            
+
+    def _get_close(self, rgbFace):
+        if rgbFace is None:
+            CLOSE = ENDPOLY, 0
+        else:
+            r,g,b = rgbFace
+            CLOSE = ENDPOLY, 1, r, g, b, self._alpha
+        return CLOSE
 
     def _draw_square(self, renderer, gc, xt, yt):
         side = renderer.points_to_pixels(self._markersize)
         offset = side*0.5
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            renderer.draw_rectangle(
-                gc, rgbFace,
-                x-offset, y-offset, side, side) 
+        
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, -offset, -offset),
+                (LINETO, -offset, offset),
+                (LINETO, offset, offset),
+                (LINETO, offset, -offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+
+            for (x,y) in zip(xt, yt):            
+                renderer.draw_rectangle(
+                    gc, rgbFace,
+                    x-offset, y-offset, side, side) 
 
     def _draw_diamond(self, renderer, gc, xt, yt):
         offset = 0.6*renderer.points_to_pixels(self._markersize)
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x+offset, y),
-                      (x, y-offset),
-                      (x-offset, y),
-                      (x, y+offset))
-            renderer.draw_polygon(gc, rgbFace, verts)
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, offset, 0),
+                (LINETO, 0, -offset),
+                (LINETO, -offset, 0),
+                (LINETO, 0, offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+
+
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x+offset, y),
+                          (x, y-offset),
+                          (x-offset, y),
+                          (x, y+offset))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_thin_diamond(self, renderer, gc, xt, yt):
         offset = 0.7*renderer.points_to_pixels(self._markersize)
         xoffset = 0.6*offset
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x+xoffset, y),
-                      (x, y-offset),
-                      (x-xoffset, y),
-                      (x, y+offset))
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, xoffset, 0),
+                (LINETO, 0, -offset),
+                (LINETO, -xoffset, 0),
+                (LINETO, 0, offset),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x+xoffset, y),
+                          (x, y-offset),
+                          (x-xoffset, y),
+                          (x, y+offset))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_pentagon(self, renderer, gc, xt, yt):
         offset = 0.6*renderer.points_to_pixels(self._markersize)
@@ -606,115 +789,251 @@ ACCEPTS: sequence of on/off ink in points
         offsetX2 = offset*0.59
         offsetY2 = offset*0.81
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x, y+offset),
-                      (x-offsetX1, y+offsetY1),
-                      (x-offsetX2, y-offsetY2),
-                      (x+offsetX2, y-offsetY2),
-                      (x+offsetX1, y+offsetY1))
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, 0, offset),
+                (LINETO, -offsetX1, offsetY1),
+                (LINETO, -offsetX2, -offsetY2),
+                (LINETO, +offsetX2, -offsetY2),
+                (LINETO, +offsetX1, offsetY1),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x, y+offset),
+                          (x-offsetX1, y+offsetY1),
+                          (x-offsetX2, y-offsetY2),
+                          (x+offsetX2, y-offsetY2),
+                          (x+offsetX1, y+offsetY1))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_hexagon1(self, renderer, gc, xt, yt):
         offset = 0.6*renderer.points_to_pixels(self._markersize)
         offsetX1 = offset*0.87
         offsetY1 = offset*0.5
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x, y+offset),
-                      (x-offsetX1, y+offsetY1),
-                      (x-offsetX1, y-offsetY1),
-                      (x, y-offset),
-                      (x+offsetX1, y-offsetY1),
-                      (x+offsetX1, y+offsetY1))
-            renderer.draw_polygon(gc, rgbFace, verts)
+
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, 0, offset),
+                (LINETO, -offsetX1, offsetY1),
+                (LINETO, -offsetX1, -offsetY1),
+                (LINETO, 0, -offset),
+                (LINETO, offsetX1, -offsetY1),
+                (LINETO, offsetX1, offsetY1),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x, y+offset),
+                          (x-offsetX1, y+offsetY1),
+                          (x-offsetX1, y-offsetY1),
+                          (x, y-offset),
+                          (x+offsetX1, y-offsetY1),
+                          (x+offsetX1, y+offsetY1))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_hexagon2(self, renderer, gc, xt, yt):
         offset = 0.6*renderer.points_to_pixels(self._markersize)
         offsetX1 = offset*0.5
         offsetY1 = offset*0.87
         rgbFace = self._get_rgb_face()
-        for (x,y) in zip(xt, yt):            
-            verts = ( (x+offset, y),
-                      (x+offsetX1, y+offsetY1),
-                      (x-offsetX1, y+offsetY1),
-                      (x-offset, y),
-                      (x-offsetX1, y-offsetY1),
-                      (x+offsetX1, y-offsetY1))
-            renderer.draw_polygon(gc, rgbFace, verts)
+        if self._newstyle:
+            CLOSE = self._get_close(rgbFace)
+            path = (
+                (MOVETO, offset, 0),
+                (LINETO, offsetX1, offsetY1),
+                (LINETO, -offsetX1, offsetY1),
+                (LINETO, -offset, 0),
+                (LINETO, -offsetX1, -offsetY1),
+                (LINETO, offsetX1, -offsetY1),
+                CLOSE
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+
+
+            for (x,y) in zip(xt, yt):            
+                verts = ( (x+offset, y),
+                          (x+offsetX1, y+offsetY1),
+                          (x-offsetX1, y+offsetY1),
+                          (x-offset, y),
+                          (x-offsetX1, y-offsetY1),
+                          (x+offsetX1, y-offsetY1))
+                renderer.draw_polygon(gc, rgbFace, verts)
 
     def _draw_vline(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):            
-            renderer.draw_line(gc, x, y-offset, x, y+offset)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, -offset),
+                (LINETO, 0, offset),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):            
+                renderer.draw_line(gc, x, y-offset, x, y+offset)
 
     def _draw_hline(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x-offset, y, x+offset, y)
+        if self._newstyle:
+            path = (
+                (MOVETO, -offset, 0),
+                (LINETO, offset, 0),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x-offset, y, x+offset, y)
 
     def _draw_tickleft(self, renderer, gc, xt, yt):
         offset = renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x-offset, y, x, y)
+        if self._newstyle:
+            path = (
+                (MOVETO, -offset, 0),
+                (LINETO, 0, 0),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x-offset, y, x, y)
 
     def _draw_tickright(self, renderer, gc, xt, yt):
 
         offset = renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x+offset, y)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, offset, 0),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x+offset, y)
 
     def _draw_tickup(self, renderer, gc, xt, yt):
         offset = renderer.points_to_pixels(self._markersize)
-
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x, y+offset)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, 0, offset),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x, y+offset)
 
     def _draw_tickdown(self, renderer, gc, xt, yt):
         offset = renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y-offset, x, y)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, -offset),
+                (LINETO, 0, 0),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y-offset, x, y)
 
     def _draw_plus(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x-offset, y, x+offset, y)
-            renderer.draw_line(gc, x, y-offset, x, y+offset)
+        if self._newstyle:
+            path = (
+                (MOVETO, -offset, 0),
+                (LINETO, offset, 0),
+                (MOVETO, 0, -offset),
+                (LINETO, 0, offset),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x-offset, y, x+offset, y)
+                renderer.draw_line(gc, x, y-offset, x, y+offset)
 
     def _draw_tri_down(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         offset1 = offset*0.8
         offset2 = offset*0.5
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x, y-offset)
-            renderer.draw_line(gc, x, y, x+offset1, y+offset2)
-            renderer.draw_line(gc, x, y, x-offset1, y+offset2)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, 0, -offset),
+                (MOVETO, 0, 0),
+                (LINETO, offset1, offset2),
+                (MOVETO, 0, 0),
+                (LINETO, -offset1, offset2),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x, y-offset)
+                renderer.draw_line(gc, x, y, x+offset1, y+offset2)
+                renderer.draw_line(gc, x, y, x-offset1, y+offset2)
 
     def _draw_tri_up(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         offset1 = offset*0.8
         offset2 = offset*0.5
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x, y+offset)
-            renderer.draw_line(gc, x, y, x+offset1, y-offset2)
-            renderer.draw_line(gc, x, y, x-offset1, y-offset2)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, 0, offset),
+                (MOVETO, 0, 0),
+                (LINETO, offset1, -offset2),
+                (MOVETO, 0, 0),
+                (LINETO, -offset1, -offset2),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x, y+offset)
+                renderer.draw_line(gc, x, y, x+offset1, y-offset2)
+                renderer.draw_line(gc, x, y, x-offset1, y-offset2)
 
     def _draw_tri_left(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         offset1 = offset*0.8
         offset2 = offset*0.5
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x-offset, y)
-            renderer.draw_line(gc, x, y, x+offset2, y+offset1)
-            renderer.draw_line(gc, x, y, x+offset2, y-offset1)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, -offset, 0),
+                (MOVETO, 0, 0),
+                (LINETO, offset2, offset1),
+                (MOVETO, 0, 0),
+                (LINETO, offset2, -offset1),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x-offset, y)
+                renderer.draw_line(gc, x, y, x+offset2, y+offset1)
+                renderer.draw_line(gc, x, y, x+offset2, y-offset1)
 
     def _draw_tri_right(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
         offset1 = offset*0.8
         offset2 = offset*0.5
-        for (x,y) in zip(xt, yt):
-            renderer.draw_line(gc, x, y, x+offset, y)
-            renderer.draw_line(gc, x, y, x-offset2, y+offset1)
-            renderer.draw_line(gc, x, y, x-offset2, y-offset1)
+        if self._newstyle:
+            path = (
+                (MOVETO, 0, 0),
+                (LINETO, offset, 0),
+                (MOVETO, 0, 0),
+                (LINETO, -offset2, offset1),
+                (MOVETO, 0, 0),
+                (LINETO, -offset2, -offset1),
+                )
+            renderer.draw_markers(gc, path, xt, yt, self._transform)
+        else:
+            for (x,y) in zip(xt, yt):
+                renderer.draw_line(gc, x, y, x+offset, y)
+                renderer.draw_line(gc, x, y, x-offset2, y+offset1)
+                renderer.draw_line(gc, x, y, x-offset2, y-offset1)
 
     def _draw_x(self, renderer, gc, xt, yt):
         offset = 0.5*renderer.points_to_pixels(self._markersize)
@@ -722,22 +1041,23 @@ ACCEPTS: sequence of on/off ink in points
             renderer.draw_line(gc, x-offset, y-offset, x+offset, y+offset)
             renderer.draw_line(gc, x-offset, y+offset, x+offset, y-offset)
 
-    def copy_properties(self, line):
-        'copy properties from line to self'
-        self._linestyle = line._linestyle
-        self._linewidth = line._linewidth
-        self._color = line._color
-        self._markersize = line._markersize        
-        self._markerfacecolor = line._markerfacecolor
-        self._markeredgecolor = line._markeredgecolor
-        self._markeredgewidth = line._markeredgewidth
-        self._dashSeq = line._dashSeq
+    def update_from(self, other):
+        'copy properties from other to self'
+        Artist.update_from(self, other)        
+        self._linestyle = other._linestyle
+        self._linewidth = other._linewidth
+        self._color = other._color
+        self._markersize = other._markersize        
+        self._markerfacecolor = other._markerfacecolor
+        self._markeredgecolor = other._markeredgecolor
+        self._markeredgewidth = other._markeredgewidth
+        self._dashSeq = other._dashSeq
 
-        self._linestyle = line._linestyle
-        self._marker = line._marker
-        self._lineFunc = line._lineStyles[line._linestyle]
-        self._markerFunc = line._markers[line._marker]
-        self._useDataClipping = line._useDataClipping
+        self._linestyle = other._linestyle
+        self._marker = other._marker
+        self._lineFunc = other._lineStyles[other._linestyle]
+        self._markerFunc = other._markers[other._marker]
+        self._useDataClipping = other._useDataClipping
 
     def _get_rgb_face(self):
         if (self._markerfacecolor is None or

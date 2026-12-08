@@ -4,8 +4,10 @@
 
 #ifndef _TRANSFORMS_H
 #define _TRANSFORMS_H
+#include <stdexcept>
 #include <iostream>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include "CXX/Extensions.hxx"
 
@@ -136,6 +138,20 @@ private:
 };
 
 
+class MinPositive {
+public:
+  MinPositive() : val(std::numeric_limits<double>::max()) {};
+  ~MinPositive() {};
+  
+
+  //update the minimum positive value with float
+  void update( double x) {
+    if (x>0 && x<val) val = x; 
+  }
+
+  double val;
+};
+
 
 class Interval: public Py::PythonExtension<Interval> {
 public:
@@ -162,6 +178,7 @@ public:
 
   //update the interval to contain all points in seq of floats
   Py::Object update( const Py::Tuple &args);
+
 
   // x is in the open interval
   Py::Object contains_open( const Py::Tuple &args) {
@@ -219,14 +236,37 @@ public:
 
   Py::Object val1( const Py::Tuple &args) {return Py::Object(_val1);}
   Py::Object val2( const Py::Tuple &args) {return Py::Object(_val2);}
+  Py::Object minpos( const Py::Tuple &args) {
+    
+    double valpos = std::numeric_limits<double>::max();
+    if (_minpos!=NULL) 
+      valpos = _minpos->val;
+    
 
+    double val1 = _val1->val();
+    double val2 = _val2->val();
+
+    if (val1<0 && val2<0) {
+      valpos = -1.0;
+    }
+    else {
+      if (val1>0 && val1<valpos) valpos = val1;
+      if (val2>0 && val2<valpos) valpos = val2;
+    }
+    return Py::Float(valpos);
+
+  }
   
+  void set_minpos(MinPositive* p) {_minpos = p;}
   
 private:
   LazyValue* _val1;
   LazyValue* _val2;
-
+  MinPositive* _minpos;
 };
+
+
+
 
 class Bbox: public Py::PythonExtension<Bbox> {
 public:
@@ -248,16 +288,21 @@ public:
   Py::Object get_bounds(const Py::Tuple &args);
 
   Py::Object intervalx(const Py::Tuple &args) {
-    return Py::asObject( new Interval( _ll->x_api(), _ur->x_api()));
+    Interval* intv = new Interval( _ll->x_api(), _ur->x_api());
+    intv->set_minpos(&_posx);
+    return Py::asObject( intv);
   }
 
   Py::Object intervaly(const Py::Tuple &args) {
-    return Py::asObject( new Interval( _ll->y_api(), _ur->y_api()));
+    Interval* intv = new Interval( _ll->y_api(), _ur->y_api());
+    intv->set_minpos(&_posy);
+    return Py::asObject( intv);
   }
 
 
   // update the current bbox with data from xy tuples
   Py::Object update(const Py::Tuple &args);
+  Py::Object update_numerix( const Py::Tuple &args);
   Py::Object contains(const Py::Tuple &args);
 
   Py::Object width(const Py::Tuple &args) {
@@ -305,6 +350,8 @@ private:
 
   Point *_ll;
   Point *_ur;
+  MinPositive _posx, _posy;
+
 };
 
 
@@ -333,6 +380,10 @@ public:
     return Py::Object();
   }
 
+  int get_type_api() const {
+    return (int)_type;
+  }
+
   Py::Object get_type(const Py::Tuple &args) {
     return Py::Int((int)_type);
   }
@@ -346,7 +397,8 @@ public:
     if (_type==IDENTITY) return x;
     else if (_type==LOG10) {
       if (x<=0) {
-	throw Py::ValueError("Cannot take log of nonpositive value");
+	//throw Py::ValueError("test throw");  
+	throw std::domain_error("Cannot take log of nonpositive value");
 	
       }
       return log10(x);
@@ -417,6 +469,42 @@ public:
 
   static void init_type(void);
 
+  //return whether a nonlinear transform is needed
+  virtual bool need_nonlinear_api() {return true;}; 
+  Py::Object need_nonlinear(const Py::Tuple& args) {
+    return Py::Int(need_nonlinear_api());
+  }
+
+  //all derived classes must implement these
+  // do the nonlinear transformation compenent in place
+  virtual void nonlinear_only_api(double *x, double *y) {}; // do nothing
+
+  // the affine for the linear part
+  virtual void affine_params_api(double* a, double* b, double* c, double*d, double* tx, double* ty)=0;
+
+  Py::Object as_vec6_val(const Py::Tuple &args) {
+    double a,b,c,d,tx,ty;
+    
+    try { 
+      affine_params_api(&a, &b, &c, &d, &tx, &ty);
+    }
+  catch(...) {
+    throw Py::ValueError("Domain error on as_vec6_val in Transformation::as_vec6_val");  
+  }
+
+    Py::Tuple ret(6);
+    ret[0] = Py::Float(a);
+    ret[1] = Py::Float(b);
+    ret[2] = Py::Float(c);
+    ret[3] = Py::Float(d);
+    ret[4] = Py::Float(tx);
+    ret[5] = Py::Float(ty);
+    return ret;
+    
+  }
+
+
+
   // for custom methods of derived classes to work in pycxx, the base
   // class must define them all.  I define them, and raise by default.
   // Ugly, yes.  for bbox transforms
@@ -438,12 +526,14 @@ public:
 
   // for affine transforms 
   virtual Py::Object as_vec6(const Py::Tuple &args);
+  
 
   // for all children
   Py::Object xy_tup(const Py::Tuple &args);
   Py::Object seq_xy_tups(const Py::Tuple &args);
   Py::Object seq_x_y(const Py::Tuple &args);
   Py::Object numerix_x_y(const Py::Tuple &args);
+  Py::Object nonlinear_only_numerix(const Py::Tuple &args);
   Py::Object inverse_xy_tup(const Py::Tuple &args);
   virtual Py::Object deepcopy(const Py::Tuple &args) =0;
 
@@ -451,8 +541,23 @@ public:
   Py::Object freeze(const Py::Tuple &args) {
       // evaluate the lazy objects  
     if (!_frozen) {
-      eval_scalars();
-      if (_usingOffset) _transOffset->eval_scalars();
+      try {
+	eval_scalars();
+      }
+      catch(...) {
+	throw Py::ValueError("Domain error on eval_scalars in Transformation::freeze");  
+      }
+
+      if (_usingOffset) {
+	try {
+	  _transOffset->eval_scalars();
+	}
+	catch(...) {
+	  throw Py::ValueError("Domain error on eval_scalars in transoffset Transformation::eval_scalars");  
+	}
+
+      }
+      
       _frozen = true;
     }
     return Py::Object();
@@ -495,6 +600,7 @@ public:
   Py::Object set_bbox1(const Py::Tuple &args);
   Py::Object set_bbox2(const Py::Tuple &args);
 
+  void affine_params_api(double* a, double* b, double* c, double*d, double* tx, double* ty);
 protected:
   Bbox *_b1, *_b2;
   double _sx, _sy, _tx, _ty;      // the bbox transform params
@@ -513,11 +619,20 @@ public:
   static void init_type(void);
 
 
+
+  bool need_nonlinear_api() {
+    return !(_funcx->get_type_api()==Func::IDENTITY &&
+	     _funcy->get_type_api()==Func::IDENTITY);
+  }
+
+  Py::Object as_vec6_val(const Py::Tuple &args);
   Py::Object get_funcx(const Py::Tuple &args);
   Py::Object get_funcy(const Py::Tuple &args);
   Py::Object set_funcx(const Py::Tuple &args);
   Py::Object set_funcy(const Py::Tuple &args);
   Py::Object set_offset(const Py::Tuple &args);  
+
+  void nonlinear_only_api(double *x, double *y);
   std::pair<double, double> & operator()(const double &x, const double &y);
   std::pair<double, double> & inverse_api(const double &x, const double &y);
   
@@ -544,6 +659,7 @@ public:
   
   Py::Object deepcopy(const Py::Tuple &args) ;
 
+  void nonlinear_only_api(double *x, double *y);
 
 protected:
   FuncXY *_funcxy;
@@ -560,13 +676,18 @@ public:
 
   static void init_type(void);
 
+  bool need_nonlinear_api() {
+    return false;
+  }
+
   Py::Object as_vec6(const Py::Tuple &args);
 
   std::pair<double, double> & operator()(const double &x, const double &y);
   std::pair<double, double> & inverse_api(const double &x, const double &y);
   void eval_scalars(void);
   Py::Object deepcopy(const Py::Tuple &args);
-  
+
+  void affine_params_api(double* a, double* b, double* c, double*d, double* tx, double* ty);  
 private:
   LazyValue *_a;
   LazyValue *_b;

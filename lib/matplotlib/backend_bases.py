@@ -54,6 +54,7 @@ class RendererBase:
         """
         return points  
 
+        
     def get_text_extent(self, text):
         """
         Get the text extent in window coords
@@ -91,6 +92,27 @@ class RendererBase:
         """
         pass  # derived must override
 
+    def _draw_marker(self, gc, path, x, y, trans):
+        """
+        This method is currently uncderscore hidden because the
+        draw_markers method is being used as a sentinel for newstyle
+        backend drawing
+        
+        Draw the marker specified in path with graphics context gx at
+        each of the locations in arrays x and y.  trans is a
+        matplotlib.transforms.Transformation instance used to
+        transform x and y to display coords.  It consists of an
+        optional ) nonlinear component and an affine.  You can access
+        these two components as
+
+        if transform.need_nonlinear():
+          x,y = transform.nonlinear_only_numerix(x, y)
+        # the a,b,c,d,tx,ty affine which transforms x and y
+        vec6 = transform.as_vec6_val()
+        ...backend dependent affine...
+        """
+        pass
+    
     def draw_poly_collection(
         self, verts, transform, clipbox, facecolors, edgecolors,
         linewidths, antialiaseds, offsets, transOffset):
@@ -569,9 +591,16 @@ class LocationEvent(Event):
         for a in self.canvas.figure.get_axes():
             if self.x is not None and self.y is not None and a.in_axes(self.x, self.y):
                 self.inaxes = a
-                xdata, ydata = a.transData.inverse_xy_tup((self.x, self.y))
-                self.xdata  = xdata
-                self.ydata  = ydata
+                #self.x, self.y, a.transData.get_funcx().get_type(), a.transData.get_funcy().get_type()
+                
+                try: xdata, ydata = a.transData.inverse_xy_tup((self.x, self.y))
+                except ValueError:
+                    self.xdata  = None
+                    self.ydata  = None
+                else:
+                    self.xdata  = xdata
+                    self.ydata  = ydata
+
                 break
 
 class MouseEvent(LocationEvent):
@@ -604,21 +633,8 @@ class MouseEvent(LocationEvent):
         button pressed None, 1, 2, 3
         """
         LocationEvent.__init__(self, name, canvas, x, y)
-        self.x = x
-        self.y = y
         self.button = button
         self.key = key
-
-        self.inaxes = None
-        for a in self.canvas.figure.get_axes():
-            if a.in_axes(self.x, self.y):
-                self.inaxes = a
-                xdata, ydata = a.transData.inverse_xy_tup((self.x, self.y))
-                self.xdata  = xdata
-                self.ydata  = ydata
-                break
-
-
 
 class KeyEvent(LocationEvent):
     """
@@ -662,6 +678,7 @@ class FigureCanvasBase:
               )
 
     def __init__(self, figure):
+        figure.set_canvas(self)
         self.figure = figure
         self.cid = 0
         # a dictionary from event name to a dictionary that maps cid->func
@@ -795,6 +812,8 @@ class FigureManagerBase:
         self.canvas = canvas
         self.num = num
 
+        self.canvas.mpl_connect('key_press_event', self.key_press)
+        
     def clf(self):
         'clear the figure'
         verbose.report_error('Deprectated; use fig.clf() instead')
@@ -804,6 +823,24 @@ class FigureManagerBase:
     def destroy(self):
         pass
 
+    def key_press(self, event):
+
+        # these bindings happen whether you are over an axes or not
+        #if event.key == 'q':  
+        #    self.destroy() # how cruel to have to destroy oneself!
+        #    return
+        
+        if event.inaxes is None: return
+        
+        # the mouse has to be over an axes to trigger these
+        if event.key == 'g':  
+            event.inaxes.grid()
+            self.canvas.draw()
+        elif event.key == 'l':  
+            event.inaxes.toggle_log_lineary()
+            self.canvas.draw()
+            
+        
 # cursors
 class Cursors:  #namespace
     HAND, POINTER, SELECT_REGION, MOVE = range(4)

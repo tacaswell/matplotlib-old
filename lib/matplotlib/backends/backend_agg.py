@@ -84,7 +84,13 @@ from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font
 from matplotlib.mathtext import math_parse_s_ft2font
 
-from _backend_agg import RendererAgg as _RendererAgg
+
+import matplotlib.numerix
+
+if matplotlib.numerix.which[0] == "numarray":
+    from _na_backend_agg import RendererAgg as _RendererAgg
+else:
+    from _nc_backend_agg import RendererAgg as _RendererAgg
 
 backend_version = 'v2.2'
 _fontd = {}     # a map from fname to font instances
@@ -107,6 +113,7 @@ class RendererAgg(RendererBase):
         self.draw_polygon = self._renderer.draw_polygon
         self.draw_rectangle = self._renderer.draw_rectangle
         self.draw_lines = self._renderer.draw_lines
+        self.draw_markers = self._renderer.draw_markers
         self.draw_image = self._renderer.draw_image
         self.draw_line_collection = self._renderer.draw_line_collection
         self.draw_poly_collection = self._renderer.draw_poly_collection
@@ -257,6 +264,10 @@ class RendererAgg(RendererBase):
     def tostring_rgb(self):
         if __debug__: verbose.report('RendererAgg.tostring_rgb', 'debug-annoying')
         return self._renderer.tostring_rgb()
+
+    def tostring_argb(self):
+        if __debug__: verbose.report('RendererAgg.tostring_argb', 'debug-annoying')
+        return self._renderer.tostring_argb()
         
     def buffer_rgba(self):
         if __debug__: verbose.report('RendererAgg.buffer_rgba', 'debug-annoying')
@@ -310,6 +321,10 @@ class FigureCanvasAgg(FigureCanvasBase):
     def tostring_rgb(self):
         if __debug__: verbose.report('FigureCanvasAgg.tostring_rgb', 'debug-annoying')
         return self.renderer.tostring_rgb()
+
+    def tostring_argb(self):
+        if __debug__: verbose.report('FigureCanvasAgg.tostring_argb', 'debug-annoying')
+        return self.renderer.tostring_argb()
         
     def buffer_rgba(self):
         if __debug__: verbose.report('FigureCanvasAgg.buffer_rgba', 'debug-annoying')
@@ -390,3 +405,4 @@ class FigureCanvasAgg(FigureCanvasBase):
         self.figure.dpi.set(origDPI)
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
+        self.figure.set_canvas(self)

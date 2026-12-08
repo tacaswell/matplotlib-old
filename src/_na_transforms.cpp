@@ -44,7 +44,7 @@ LazyValue::compare(const Py::Object &other) {
   else ret=1;
   return ret;
 }
-
+ 
 Py::Object 
 LazyValue::number_add( const Py::Object &o ) {
   _VERBOSE("LazyValue::number");
@@ -132,7 +132,7 @@ Point::~Point()
 }
 
 Interval::Interval(LazyValue* val1, LazyValue* val2) : 
-  _val1(val1), _val2(val2) {
+  _val1(val1), _val2(val2), _minpos(NULL) {
   _VERBOSE("Interval::Interval");
   Py_INCREF(val1);
   Py_INCREF(val2);
@@ -170,10 +170,10 @@ Interval::update(const Py::Tuple &args) {
 
   for (size_t i=0; i<Nval; ++i) {
     thisval = Py::Float(vals[i]);
-
     if (thisval<minx) minx = thisval;
     if (thisval>maxx) maxx = thisval;
-  } 
+    _minpos->update(thisval);
+  }  
 
 
   _val1->set_api(minx);
@@ -183,6 +183,7 @@ Interval::update(const Py::Tuple &args) {
 
 Bbox::Bbox(Point* ll, Point* ur) : _ll(ll), _ur(ur) {
   _VERBOSE("Bbox::Bbox");
+  
   Py_INCREF(ll);
   Py_INCREF(ur);
 };
@@ -377,14 +378,89 @@ Bbox::update(const Py::Tuple &args) {
     tup = xys[i];
     double x = Py::Float(tup[0]);
     double y = Py::Float(tup[1]);
-
+    _posx.update(x);
+    _posy.update(y);
     if (x<minx) minx=x;
     if (x>maxx) maxx=x;
     if (y<miny) miny=y;
     if (y>maxy) maxy=y;
-
+    
   } 
 
+
+  _ll->x_api()->set_api(minx);
+  _ll->y_api()->set_api(miny);
+  _ur->x_api()->set_api(maxx);
+  _ur->y_api()->set_api(maxy);
+  return Py::Object();
+}
+
+Py::Object 
+Bbox::update_numerix(const Py::Tuple &args) {
+  //update the boox from the numerix arrays x and y
+  _VERBOSE("Bbox::update_numerix");
+
+  args.verify_length(3);
+
+  Py::Object xo = args[0];
+  Py::Object yo = args[1];
+
+  PyArrayObject *x = (PyArrayObject *) PyArray_ContiguousFromObject(xo.ptr(), PyArray_DOUBLE, 1, 1); 
+  
+  if (x==NULL) 
+    throw Py::TypeError("Bbox::update_numerix expected numerix array");
+
+  
+  PyArrayObject *y = (PyArrayObject *) PyArray_ContiguousFromObject(yo.ptr(), PyArray_DOUBLE, 1, 1); 
+
+  if (y==NULL) 
+    throw Py::TypeError("Bbox::update_numerix expected numerix array");
+
+  
+  size_t Nx = x->dimensions[0];
+  size_t Ny = y->dimensions[0];
+  
+  if (Nx!=Ny) 
+    throw Py::ValueError("x and y must be equal length sequences");
+
+  //don't use current bounds when updating box if ignore==1
+
+
+  if (Nx==0) return Py::Object();
+
+  double minx = _ll->xval();
+  double maxx = _ur->xval();
+  double miny = _ll->yval();
+  double maxy = _ur->yval();
+
+  double thisx, thisy;
+  int ignore = Py::Int(args[2]);  
+  if (ignore) {
+    thisx = *(double *)(x->data);
+    thisy = *(double *)(y->data);
+    minx=thisx;
+    maxx=thisx;
+    miny=thisy;
+    maxy=thisy;
+  }
+
+  for (size_t i=0; i< Nx; ++i) {
+
+    thisx = *(double *)(x->data + i*x->strides[0]);
+    thisy = *(double *)(y->data + i*y->strides[0]);
+    _posx.update(thisx);
+    _posy.update(thisy);
+    if (thisx<minx) minx=thisx;
+    if (thisx>maxx) maxx=thisx;
+    if (thisy<miny) miny=thisy;
+    if (thisy>maxy) maxy=thisy;
+
+
+  }
+
+  Py_XDECREF(x);
+  Py_XDECREF(y);
+ 
 
   _ll->x_api()->set_api(minx);
   _ll->y_api()->set_api(miny);
@@ -405,7 +481,14 @@ Func::map(const Py::Tuple &args) {
   args.verify_length(1);
   double xin = Py::Float(args[0]);
   
-  double xout = this->operator()(xin);
+  double xout;
+  try {
+    xout = this->operator()(xin);
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on Func::map");  
+  }
+
   return Py::Float(xout);
 
 };
@@ -430,7 +513,13 @@ FuncXY::map(const Py::Tuple &args) {
   double xin = Py::Float(args[0]);
   double yin = Py::Float(args[1]);
   
-  std::pair<double, double> xy = this->operator()(xin, yin);
+  std::pair<double, double> xy;
+  try {
+    xy = this->operator()(xin, yin);
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on FuncXY nonlinear transform");  
+  }
 
   Py::Tuple ret(2);
   double xout = xy.first;
@@ -476,6 +565,7 @@ Transformation::as_vec6(const Py::Tuple & args) {
   throw Py::RuntimeError("This transformation does not support as_vec6");
   return Py::Object();
 }
+
 
 
 Py::Object
@@ -586,7 +676,13 @@ Transformation::inverse_xy_tup(const Py::Tuple & args) {
   double xin = Py::Float(tup[0]);
   double yin = Py::Float(tup[1]);
 
-  if (!_frozen) eval_scalars();
+  try {
+    if (!_frozen) eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on invser_xy_tup");  
+  }
+
   
   inverse_api(xin, yin);
   Py::Tuple ret(2);
@@ -601,7 +697,13 @@ Transformation::xy_tup(const Py::Tuple & args) {
   _VERBOSE("Transformation::xy_tup");
   args.verify_length(1);
 
-  if (!_frozen) eval_scalars();
+  try {
+    if (!_frozen) eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on nonlinear transform");  
+  }
+
 
   Py::SeqBase<Py::Object> xytup = args[0];
   double x = Py::Float(xytup[0]);
@@ -609,7 +711,13 @@ Transformation::xy_tup(const Py::Tuple & args) {
   
 
   Py::Tuple out(2);
-  this->operator()(x, y);
+  try {
+    this->operator()(x, y);
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on nTransformation::xy_tup operator()(x,y)");  
+  }
+
   out[0] = Py::Float( xy.first ); 
   out[1] = Py::Float( xy.second ); 
   return out;
@@ -630,7 +738,13 @@ Transformation::seq_x_y(const Py::Tuple & args) {
     throw Py::ValueError("x and y must be equal length sequences");
 
   // evaluate the lazy objects  
-  if (!_frozen) eval_scalars();
+  try {
+    if (!_frozen) eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on Transformation::seq_x_y");  
+  }
+
 
   Py::Tuple xo(Nx);
   Py::Tuple yo(Nx);
@@ -639,7 +753,13 @@ Transformation::seq_x_y(const Py::Tuple & args) {
   for (size_t i=0; i< Nx; ++i) {
     double thisx = Py::Float(x[i]);
     double thisy = Py::Float(y[i]);
-    this->operator()(thisx, thisy);
+    try {
+      this->operator()(thisx, thisy);
+    }
+    catch(...) {
+      throw Py::ValueError("Domain error on Transformation::seq_x_y operator()(thisx, thisy)");  
+    }
+
     xo[i] = Py::Float( xy.first );
     yo[i] = Py::Float( xy.second );
   }
@@ -678,7 +798,13 @@ Transformation::numerix_x_y(const Py::Tuple & args) {
     throw Py::ValueError("x and y must be equal length sequences");
 
   // evaluate the lazy objects  
-  if (!_frozen) eval_scalars();
+  try {
+    if (!_frozen) eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on Transformation::numerix_x_y");  
+  }
+
 
   int dimensions[1];
   dimensions[0] = Nx;
@@ -703,9 +829,87 @@ Transformation::numerix_x_y(const Py::Tuple & args) {
     double thisx = *(double *)(x->data + i*x->strides[0]);
     double thisy = *(double *)(y->data + i*y->strides[0]);
     //std::cout << "calling operator " << thisx << " " << thisy << " " << std::endl;
-    this->operator()(thisx, thisy);
+    try {
+      this->operator()(thisx, thisy);
+    }
+    catch(...) {
+      throw Py::ValueError("Domain error on Transformation::numerix_x_y");  
+    }
+
     *(double *)(retx->data + i*retx->strides[0]) = xy.first;
     *(double *)(rety->data + i*rety->strides[0]) = xy.second;
+  }
+  
+  Py_XDECREF(x);
+  Py_XDECREF(y);
+
+  Py::Tuple ret(2);
+  ret[0] = Py::Object((PyObject*)retx);
+  ret[1] = Py::Object((PyObject*)rety);
+  Py_XDECREF(retx);
+  Py_XDECREF(rety);
+  return ret;
+}
+
+Py::Object
+Transformation::nonlinear_only_numerix(const Py::Tuple & args) {
+  _VERBOSE("Transformation::nonlinear_only_numerix");
+  args.verify_length(2);
+
+
+  Py::Object xo = args[0];
+  Py::Object yo = args[1];
+
+  PyArrayObject *x = (PyArrayObject *) PyArray_ContiguousFromObject(xo.ptr(), PyArray_DOUBLE, 1, 1); 
+  
+  if (x==NULL) 
+    throw Py::TypeError("Transformation::nonlinear_only_numerix expected numerix array");
+
+  
+  PyArrayObject *y = (PyArrayObject *) PyArray_ContiguousFromObject(yo.ptr(), PyArray_DOUBLE, 1, 1); 
+  
+  if (y==NULL) 
+    throw Py::TypeError("Transformation::nonlinear_only_numerix expected numerix array");
+
+  
+  size_t Nx = x->dimensions[0];
+  size_t Ny = y->dimensions[0];
+  
+  if (Nx!=Ny) 
+    throw Py::ValueError("x and y must be equal length sequences");
+
+  int dimensions[1];
+  dimensions[0] = Nx;
+
+  
+  PyArrayObject *retx = (PyArrayObject *)PyArray_FromDims(1,dimensions,PyArray_DOUBLE);
+  if (retx==NULL) {
+    Py_XDECREF(x);
+    Py_XDECREF(y);
+    throw Py::RuntimeError("Could not create return x array");
+  }
+
+  PyArrayObject *rety = (PyArrayObject *)PyArray_FromDims(1,dimensions,PyArray_DOUBLE);
+  if (rety==NULL) {
+    Py_XDECREF(x);
+    Py_XDECREF(y);
+    throw Py::RuntimeError("Could not create return x array");
+  }
+
+  for (size_t i=0; i< Nx; ++i) {
+
+    double thisx = *(double *)(x->data + i*x->strides[0]);
+    double thisy = *(double *)(y->data + i*y->strides[0]);
+    //std::cout << "calling operator " << thisx << " " << thisy << " " << std::endl;
+    try {
+      this->nonlinear_only_api(&thisx, &thisy);
+    }
+    catch(...) {
+      throw Py::ValueError("Domain error on this->nonlinear_only_api(&thisx, &thisy) in Transformation::nonlinear_only_numerix");  
+    }
+
+    *(double *)(retx->data + i*retx->strides[0]) = thisx;
+    *(double *)(rety->data + i*rety->strides[0]) = thisy;
   }
   
   Py_XDECREF(x);
@@ -726,10 +930,16 @@ Transformation::seq_xy_tups(const Py::Tuple & args) {
   
   Py::SeqBase<Py::Object> xytups = args[0];
   
+
   size_t Nx = xytups.length();
 
-  if (!_frozen) eval_scalars();
-
+  try {
+    if (!_frozen) eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on Transformation::seq_xy_tups");  
+  }
+  
   Py::Tuple ret(Nx);
   Py::SeqBase<Py::Object> xytup;
   
@@ -741,7 +951,13 @@ Transformation::seq_xy_tups(const Py::Tuple & args) {
     double thisx = Py::Float(xytup[0]);
     double thisy = Py::Float(xytup[1]);
 
-    this->operator()(thisx, thisy);
+    try {
+      this->operator()(thisx, thisy);
+    }
+    catch(...) {
+      throw Py::ValueError("Domain error on nonlinear Transformation::seq_xy_tups operator()(thisx, thisy)");  
+    }
+
 
     Py::Tuple out(2);
     out[0] = Py::Float( xy.first );
@@ -805,6 +1021,26 @@ BBoxTransformation::set_bbox2(const Py::Tuple & args) {
   return Py::Object();
 }
 
+void
+BBoxTransformation::affine_params_api(double* a, double* b, double* c, double* d, double* tx, double* ty) {
+  //get the scale and translation factors of the separable transform
+  //sx, sy, tx, ty
+    if (!_frozen) eval_scalars();
+    *a = _sx;
+    *b = 0.0;
+    *c = 0.0;
+    *d = _sy;
+    
+    *tx = _tx;
+    *ty = _ty;
+
+    if (_usingOffset) {
+      *tx  += _xot;
+      *ty  += _yot;
+    }
+
+}
+
 SeparableTransformation::SeparableTransformation(Bbox *b1, Bbox *b2, Func *funcx, Func *funcy) : 
     BBoxTransformation(b1, b2), 
     _funcx(funcx), _funcy(funcy)  {
@@ -861,12 +1097,21 @@ SeparableTransformation::set_funcy(const Py::Tuple & args) {
 
 
 
+void 
+SeparableTransformation::nonlinear_only_api(double *x, double *y) {
+
+  double thisx = _funcx->operator()(*x);
+  double thisy = _funcy->operator()(*y);
+  *x = thisx;
+  *y = thisy;
+}
 
 std::pair<double, double>&
 SeparableTransformation::operator()(const double& x, const double& y) {
   _VERBOSE("SeparableTransformation::operator");
 
   // calling function must first call eval_scalars
+  
   double fx = _funcx->operator()(x);
   double fy = _funcy->operator()(y);
   
@@ -910,13 +1155,19 @@ SeparableTransformation::inverse_api(const double &x, const double &y) {
 }
 
 
+
 void 
 SeparableTransformation::eval_scalars(void) {
   _VERBOSE("SeparableTransformation::eval_scalars");
-  double xminIn  = _funcx->operator()( _b1->ll_api()->xval() );
-  double xmaxIn  = _funcx->operator()( _b1->ur_api()->xval() );
-  double yminIn  = _funcy->operator()( _b1->ll_api()->yval() );
-  double ymaxIn  = _funcy->operator()( _b1->ur_api()->yval() );
+  double xminIn;
+  double xmaxIn;
+  double yminIn;
+  double ymaxIn;
+  
+  xminIn  = _funcx->operator()( _b1->ll_api()->xval() );
+  xmaxIn  = _funcx->operator()( _b1->ur_api()->xval() );
+  yminIn  = _funcy->operator()( _b1->ll_api()->yval() );
+  ymaxIn  = _funcy->operator()( _b1->ur_api()->yval() );
 
   double xminOut  = _b2->ll_api()->xval();
   double xmaxOut  = _b2->ur_api()->xval();
@@ -957,10 +1208,11 @@ SeparableTransformation::eval_scalars(void) {
   }
 
   if (_usingOffset) {
-    _transOffset->eval_scalars();
-    _transOffset->operator()(_xo, _yo);
-    _xot = _transOffset->xy.first;
-    _yot = _transOffset->xy.second;
+    
+      _transOffset->eval_scalars();
+      _transOffset->operator()(_xo, _yo);
+      _xot = _transOffset->xy.first;
+      _yot = _transOffset->xy.second;
   }
 }
 
@@ -1002,6 +1254,14 @@ NonseparableTransformation::set_funcxy(const Py::Tuple & args) {
   _funcxy = static_cast<FuncXY*>(args[0].ptr());
   Py_INCREF(_funcxy);
   return Py::Object();
+}
+
+void 
+NonseparableTransformation::nonlinear_only_api(double *x, double *y) {
+
+  xy = _funcxy->operator()(*x,*y);
+  *x = xy.first;
+  *y = xy.second;
 }
 
 
@@ -1147,6 +1407,17 @@ Affine::~Affine() {
 }
 
 
+void
+Affine::affine_params_api(double* a, double* b, double* c, double*d, double* tx, double* ty) {
+
+  *a = _a->val();
+  *b = _b->val();
+  *c = _c->val();
+  *d = _d->val();
+  *tx = _tx->val();
+  *ty = _ty->val();
+
+}  
 Py::Object 
 Affine::as_vec6(const Py::Tuple &args) {
   _VERBOSE("Affine::as_vec6");
@@ -1233,13 +1504,21 @@ Affine::eval_scalars(void) {
     _xot = _transOffset->xy.first;
     _yot = _transOffset->xy.second;
   }
+
+  _VERBOSE("Affine::eval_scalars DONE");
 }
 
 Py::Object 
 Affine::deepcopy(const Py::Tuple &args) {
   _VERBOSE("Affine::deepcopy");
   args.verify_length(0);
-  eval_scalars();
+  try {
+    eval_scalars();
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on Affine deepcopy");  
+  }
+
   return Py::asObject( new Affine( new Value(_aval),new Value(_bval), new Value(_cval),
                                    new Value(_dval),new Value(_txval),new Value(_tyval) ));
 }
@@ -1465,6 +1744,8 @@ Interval::init_type()
   add_varargs_method("span", &Interval::span, "span()\n");
   add_varargs_method("val1", &Interval::val1, "val1()\n");
   add_varargs_method("val2", &Interval::val2, "val2()\n");
+  add_varargs_method("minpos", &Interval::minpos, "minpos()\n");
+
 }
 
 void 
@@ -1485,6 +1766,7 @@ Bbox::init_type()
 
   add_varargs_method("get_bounds", &Bbox::get_bounds, "get_bounds()\n");
   add_varargs_method("update" , &Bbox::update, "update(xys, ignore)\n");
+  add_varargs_method("update_numerix" , &Bbox::update_numerix, "update_numerix(x, u, ignore)\n");
   add_varargs_method("width", 	&Bbox::width, "width()\n");
   add_varargs_method("height", 	&Bbox::height, "height()\n");
   add_varargs_method("xmax", 	&Bbox::xmax, "xmax()\n");
@@ -1542,7 +1824,7 @@ Transformation::init_type()
 
   add_varargs_method("get_funcx",   &Transformation::get_funcx,  "get_funcx(); return the Func instance on x\n");
   add_varargs_method("get_funcy",   &Transformation::get_funcy,  "get_funcy(); return the Func instance on y\n");
-
+ 
   add_varargs_method("set_funcx",   &Transformation::set_funcx,  "set_funcx(); set the Func instance on x\n");
   add_varargs_method("set_funcy",   &Transformation::set_funcy,  "set_funcy(); set the Func instance on y\n");
  
@@ -1553,12 +1835,15 @@ Transformation::init_type()
   add_varargs_method("xy_tup",   &Transformation::xy_tup,  "xy_tup(xy)\n");
   add_varargs_method("seq_x_y",  &Transformation::seq_x_y, "seq_x_y(x, y)\n");
   add_varargs_method("numerix_x_y",  &Transformation::numerix_x_y, "numerix_x_y(x, y)\n");
+  add_varargs_method("nonlinear_only_numerix",  &Transformation::nonlinear_only_numerix, "nonlinear_only_numerix\n");
+  add_varargs_method("need_nonlinear",  &Transformation::need_nonlinear, "need_nonlinear\n");
   add_varargs_method("seq_xy_tups", &Transformation::seq_xy_tups, "seq_xy_tups(seq)\n");  
   add_varargs_method("inverse_xy_tup",   &Transformation::inverse_xy_tup,  "inverse_xy_tup(xy)\n");
 
   add_varargs_method("set_offset",   &Transformation::set_offset,  "set_offset(xy, trans)\n");
 
   add_varargs_method("as_vec6", &Transformation::as_vec6, "as_vec6(): return the affine as length 6 list of Values\n");
+  add_varargs_method("as_vec6_val", &Transformation::as_vec6_val, "as_vec6_val(): return the affine as length 6 list of float\n");
   add_varargs_method("deepcopy", &Transformation::deepcopy, "deepcopy()\n");
 
 }
@@ -1617,3 +1902,4 @@ DL_EXPORT(void)
   d["IDENTITY"] = Py::Int((int)Func::IDENTITY);
   d["POLAR"] = Py::Int((int)FuncXY::POLAR);;
 };
+ 

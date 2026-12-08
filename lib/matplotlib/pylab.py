@@ -46,6 +46,7 @@ _Plotting commands
   ishold   - return the hold state of the current axes
   legend   - make an axes legend
   loglog   - a log log plot
+  matshow  - display a matrix in a new figure preserving aspect
   pcolor   - make a pseudocolor plot
   pie      - make a pie chart
   plot     - make a line plot
@@ -133,15 +134,15 @@ _Statistics
 
   corrcoef  - correlation coefficient
   cov       - covariance matrix
-  max       - the maximum along dimension m
+  amax       - the maximum along dimension m
   mean      - the mean along dimension m
   median    - the median along dimension m
-  min       - the minimum along dimension m
+  amin       - the minimum along dimension m
   norm      - the norm of vector x
   prod      - the product along dimension m
   ptp       - the max-min along dimension m
   std       - the standard deviation along dimension m
-  sum       - the sum along dimension m
+  asum       - the sum along dimension m
 
 _Time series analysis
 
@@ -182,19 +183,20 @@ Most of the other commands are from Numeric, MLab and FFT, with the
 exception of those in mlab.py provided by matplotlib.
 """
 
-
+import gzip
 import cm
 import _pylab_helpers
 import mlab  #so I can override hist, psd, etc...
 
 from axes import Axes, PolarAxes
+import backends
 from backends import new_figure_manager, error_msg, \
      draw_if_interactive, show
 
 from cbook import flatten, is_string_like, exception_to_str, popd, silent_list, iterable
 from colors import normalize
 from cm import ColormapJet, Grayscale, get_cmap
-from figure import Figure
+from figure import Figure, figaspect
 import image
 from matplotlib import rcParams, rcParamsDefault, get_backend
 from backend_bases import FigureCanvasBase
@@ -244,8 +246,6 @@ from matplotlib.numerix.mlab import rand,randn,eye,tri,diag,fliplr,flipud,rot90,
 
 from matplotlib.mlab import linspace, window_hanning, window_none, conv, detrend, detrend_mean, detrend_none, detrend_linear, corrcoef, polyfit, polyval, vander, entropy, normpdf, levypdf, find, trapz, prepca, fix, rem, norm, orth, rank, sqrtm, prctile, center_matrix, meshgrid, rk4, exp_safe, amap, sum_flat, mean_flat, rms_flat, l1norm, l2norm, norm, frange, diagonal_matrix, base_repr, binary_repr, log2, ispower2, bivariate_normal
 
-    
-    
 
 """
 problem syms
@@ -335,6 +335,7 @@ def plotting():
     loglog   - a log log plot
     imread   - load image file into array
     imshow   - plot image data
+    matshow  - display a matrix in a new figure preserving aspect
     pcolor   - make a pseudocolor plot
     plot     - make a line plot
     psd      - make a plot of power spectral density
@@ -485,16 +486,31 @@ Set/Get the axis properties::
     
 def axes(*args, **kwargs):
     """
-    Add an axes at positon rect specified by::
+Add an axes at positon rect specified by::
 
-    axes() by itself creates a default full subplot(111) window axis
+axes() by itself creates a default full subplot(111) window axis
 
-    axes(rect, axisbg='w') where rect=[left, bottom, width, height] in
-    normalized (0,1) units.  axisbg is the background color for the
-    axis, default white
+axes(rect, axisbg='w') where rect=[left, bottom, width, height] in
+normalized (0,1) units.  axisbg is the background color for the
+axis, default white
 
-    axes(h) where h is an axes instance makes h the
-    current axis An Axes instance is returned
+axes(h) where h is an axes instance makes h the
+current axis An Axes instance is returned
+
+kwargs:
+
+  axisbg=color   : the axes background color
+  frameon=False  : don't display the frame
+  sharex=otherax : the current axes shares xaxis attribute with otherax
+  sharey=otherax : the current axes shares yaxis attribute with otherax
+
+Examples
+
+  examples/axes_demo.py places custom axes.
+  examples/shared_axis_demo.py uses sharex and sharey
+
+
+    
     """
 
     nargs = len(args)
@@ -594,10 +610,10 @@ def close(*args):
             _pylab_helpers.Gcf.destroy(arg)
         elif isinstance(arg, Figure):
             for manager in _pylab_helpers.Gcf.get_all_fig_managers():
-                if manager.figure==arg:
+                if manager.canvas.figure==arg:
                     _pylab_helpers.Gcf.destroy(manager.num)
         else:
-            error_msg('Unrecognized argument type to close')
+            error_msg('Unrecognized argument type %s to close'%type(arg))
     else:
         error_msg('close takes 0 or 1 arguments')
 
@@ -741,9 +757,19 @@ def figlegend(handles, labels, loc, **kwargs):
     l=  gcf().legend(handles, labels, loc, **kwargs)
     draw_if_interactive()
     return l
+
+def savefig(*args, **kwargs):    
+    fig = gcf()
+    try: ret =  fig.savefig(*args, **kwargs)
+    except RuntimeError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError(msg)
+    else: return ret
+savefig.__doc__ = Figure.savefig.__doc__
     
 
-def figure(num=1,
+def figure(num=None, # autoincrement if None, else integer from 1-N
            figsize   = None, # defaults to rc figure.figsize
            dpi       = None, # defaults to rc figure.dpi
            facecolor = None, # defaults to rc figure.facecolor
@@ -751,20 +777,27 @@ def figure(num=1,
            frameon = True,
            ):
     """
-    figure(num = 1, figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
+    figure(num = None, figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
 
 
-    Create a new figure and return a handle to it
+    Create a new figure and return a handle to it.  If num=None, the
+    figure number will be incremented and a new figure will be
+    created.
 
-    If figure(num) already exists, make it active and return the
-    handle to it.
+
+    If num is an integer, and figure(num) already exists, make it
+    active and return the handle to it.  If figure(num) does not exist
+    it will be created.  Numbering starts at 1, matlab style
 
       figure(1)
 
-    figsize - width in height x inches; defaults to rc figure.figsize
-    dpi     - resolution; defaults to rc figure.dpi
-    facecolor - the background color; defaults to rc figure.facecolor
-    edgecolor - the border color; defaults to rc figure.edgecolor
+
+    kwargs:
+
+      figsize - width in height x inches; defaults to rc figure.figsize
+      dpi     - resolution; defaults to rc figure.dpi
+      facecolor - the background color; defaults to rc figure.facecolor
+      edgecolor - the border color; defaults to rc figure.edgecolor
 
     rcParams gives the default values from the .matplotlibrc file
 
@@ -779,6 +812,15 @@ def figure(num=1,
     if num==0:
         error_msg('Figure number can not be 0.\n' + \
                   'Hey, give me a break, this is matlab(TM) compatability')
+        return 
+
+
+    if num is None:
+        allnums = [f.num for f in _pylab_helpers.Gcf.get_all_fig_managers()]
+        if allnums:
+            num = max(allnums) + 1
+        else:
+            num = 1
 
     figManager = _pylab_helpers.Gcf.get_fig_manager(num)
     if figManager is None:
@@ -892,38 +934,51 @@ def imread(*args, **kwargs):
 imread.__doc__ = _imread.__doc__
 
 
-def load(fname):
+def load(fname,comments='%'):
     """
     Load ASCII data from fname into an array and return the array.
 
     The data must be regular, same number of values in every row
 
-    fname can be a filename or a file handle
+    fname can be a filename or a file handle.  Support for gzipped files is
+    automatic, if the filename ends in .gz
 
     matfile data is not currently supported, but see
     Nigel Wade's matfile ftp://ion.le.ac.uk/matfile/matfile.tar.gz
 
     Example usage:
 
-    x,y = load('test.dat')  # data in two columns
+    X = load('test.dat')  # data in two columns
+    t = X[:,0]
+    y = X[:,1]
+
+    Alternatively, you can do
+
+    t,y = transpose(load('test.dat')) # for  two column data
+    
 
     X = load('test.dat')    # a matrix of data
 
     x = load('test.dat')    # a single column of data
 
+    comments is the character used to indicate the start of a comment
+    in the file
+
     """
 
     if is_string_like(fname):
-        fh = file(fname)
+        if fname.endswith('.gz'):
+            fh = gzip.open(fname)
+        else:
+            fh = file(fname)
     elif hasattr(fname, 'seek'):
         fh = fname
     else:
         raise ValueError('fname must be a string or file handle')
-    
     X = []
     numCols = None
     for line in fh:
-        line = line[:line.find('%')].strip()
+        line = line[:line.find(comments)].strip()
         if not len(line): continue
         row = [float(val) for val in line.split()]
         thisLen = len(row)
@@ -947,12 +1002,14 @@ def rcdefaults():
     draw_if_interactive()
 rcdefaults.__doc__ =   matplotlib.rcdefaults.__doc__
 
-def save(fname, X, fmt='%1.4f'):
+def save(fname, X, fmt='%.18e'):
     """
     Save the data in X to file fname using fmt string to convert the
     data to strings
 
-    fname can be a filename or a file handle    
+    fname can be a filename or a file handle.  If the filename ends in .gz,
+    the file is automatically saved in compressed gzip format.  The load()
+    command understands gzipped files transparently.
 
     Example usage:
 
@@ -964,7 +1021,10 @@ def save(fname, X, fmt='%1.4f'):
     """
 
     if is_string_like(fname):
-        fh = file(fname, 'w')
+        if fname.endswith('.gz'):
+            fh = gzip.open(fname,'wb')
+        else:
+            fh = file(fname,'w')
     elif hasattr(fname, 'seek'):
         fh = fname
     else:
@@ -982,28 +1042,6 @@ def save(fname, X, fmt='%1.4f'):
     if origShape is not None:
         X.shape = origShape
 
-def savefig(*args, **kwargs):
-    """
-    SAVEFIG(fname, dpi=150, facecolor='w', edgecolor='w',
-            orientation='portrait'):
-
-    Save the current figure to filename fname.  dpi is the resolution
-    in dots per inch.
-
-    Output file types currently supported are jpeg and png and will be
-    deduced by the extension to fname
-
-    facecolor and edgecolor are the colors os the figure rectangle
-
-    orientation is either 'landscape' or 'portrait' - not supported on
-    all backends; currently only on postscript output."""
-
-    for key in ('dpi', 'facecolor', 'edgecolor'):
-        if not kwargs.has_key(key):
-            kwargs[key] = rcParams['savefig.%s'%key]
-
-    manager = get_current_fig_manager()
-    manager.canvas.print_figure(*args, **kwargs)
 
 class _ObjectInspector:
 
@@ -1224,16 +1262,55 @@ def subplot(*args, **kwargs):
     argument 'axisbg', which takes a color string or gdk.Color as value, as in
 
     subplot(211, axisbg='y')
+
+    See help(axes) for additional information on axes and subplot
+    keyword arguments.
+
+    New subplots that overlap old will delete the old axes.  If you do
+    not want this behavior, use fig.add_subplot or the axes command.  Eg
+
+      from pylab import *
+      plot([1,2,3])  # implicitly creates subplot(111)
+      subplot(211)   # overlaps, subplot(111) is killed
+      plot(rand(12), rand(12))
+
     """
     
     try:
-        a = gcf().add_subplot(*args, **kwargs)        
+        fig = gcf()
+        a = fig.add_subplot(*args, **kwargs)        
+        bbox = a.bbox
+        byebye = []
+        for other in fig.axes:
+            if other==a: continue
+            if bbox.overlaps(other.bbox):
+                byebye.append(other)
+        for ax in byebye: delaxes(ax)
+        
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
         raise RuntimeError, msg
     draw_if_interactive()
     return a
+
+
+def twinx(ax=None):
+    """
+    Make a second axes overlay ax (or the current axes if ax is None)
+    sharing the xaxis.  The ticks for ax2 will be placed on the right,
+    and the ax2 instance is returned.  See examples/two_scales.py
+    """
+    if ax is None:
+        ax=gca()
+
+
+    ax2 = gcf().add_axes(ax.get_position(), sharex=ax, frameon=False)
+    ax2.yaxis.tick_right()
+    ax2.yaxis.set_label_position('right')
+
+    draw_if_interactive()
+    return ax2
 
 
 def title(s, *args, **kwargs):
@@ -1510,8 +1587,6 @@ def yticks(*args, **kwargs):
              silent_list('Text yticklabel', labels)
              )
 
-
-
 def polar(*args, **kwargs):
     """
     POLAR(theta, r)
@@ -1522,10 +1597,9 @@ def polar(*args, **kwargs):
     ax = gca(polar=True)
     return ax.plot(*args, **kwargs)
 
-
 def over(func, *args, **kwargs):
     """
-Call func(*args, **kwargs) with hold(True) and then restore the hold state
+    Call func(*args, **kwargs) with hold(True) and then restore the hold state
     """
     h = ishold()
     hold(True)
@@ -1540,6 +1614,93 @@ def ion():
     'turn interactive mode on'
     matplotlib.interactive(True)
 
+def switch_backend(newbackend):
+    close('all')
+    global new_figure_manager, error_msg,  draw_if_interactive, show
+    matplotlib.use(newbackend)
+    reload(backends)
+    from backends import new_figure_manager, error_msg, \
+         draw_if_interactive, show
+
+def matshow(*args,**kw):
+    """Display an array as a matrix in a new figure window.
+
+    The origin is set at the upper left hand corner and rows (first dimension
+    of the array) are displayed horizontally.  The aspect ratio of the figure
+    window is that of the array, as long as it is possible to fit it within
+    your screen with no stretching.  If the window dimensions can't accomodate
+    this (extremely tall/wide arrays), some stretching will inevitably occur.
+
+    Tick labels for the xaxis are placed on top by default.
+
+    matshow() calls imshow() with args and **kwargs, but by default it sets
+    interpolation='nearest' (unless you override it).  All other arguments and
+    keywords are passed to imshow(), so see its docstring for further details.
+
+    Special keyword arguments which are NOT passed to imshow():
+
+      - fignum(None): by default, matshow() creates a new figure window with
+      automatic numbering.  If fignum is given as an integer, the created
+      figure will use this figure number.  Because of how matshow() tries to
+      set the figure aspect ratio to be the one of the array, if you provide
+      the number of an already existing figure, strange things may happen.
+
+      - returnall(False): by default, the return value is a figure instance.
+      With 'returnall=True', a (figure, axes, image) tuple is returned.
+
+
+    Example usage:
+    
+    def samplemat(dims):
+        aa = zeros(dims)
+        for i in range(min(dims)):
+            aa[i,i] = i
+        return aa
+
+    dimlist = [(12,12),(128,64),(64,512),(2048,256)]
+
+    for d in dimlist:
+        fig, ax, im = matshow(samplemat(d))
+    show()
+    """
+
+    # Preprocess args for our purposes
+    arr = args[0]
+    # Extract unique keywords we can't pass to imshow
+    fignum = popd(kw,'fignum',None)
+    retall = popd(kw,'returnall',False)
+
+    # Extract actual aspect ratio of array and make appropriately sized figure
+    w,h = figaspect(arr)
+    fig = figure(fignum,figsize=(w,h))
+    ax  = fig.add_axes([0.15, 0.09, 0.775, 0.775])
+
+    ax.xaxis.tick_top()
+    ax.title.set_y(1.05) # raise it up a bit for tick top
+
+    # imshow call: use 'lower' origin (we'll flip axes later)
+    kw['origin'] = 'lower'
+    # Also set a 'free' aspect ratio b/c we've already done our best to fix
+    # it, while preserving the dimension sanity checks.  At this point, if a
+    # bit of rescaling is needed, so be it.  Otherwise, we'd get the nasty
+    # white bands we're working so hard to prevent.
+    kw['aspect'] = 'free'
+    # Unless overridden, don't interpolate
+    kw.setdefault('interpolation','nearest')
+    # All other keywords go through to imshow.
+    im = ax.imshow(*args,**kw)
+    
+    # set the x and y lim to equal the matrix dims
+    nr,nc = arr.shape[:2]
+    ax.set_xlim((0,nc))
+    ax.set_ylim((nr,0))
+    
+    draw_if_interactive()
+    if retall:
+        return fig, ax, im
+    else:
+        return fig
+    
 ### The following functions were autogenerated by the boilerplate.py
 ### script.  They are simple wrappers around the Axes methods of the
 ### same name
@@ -1868,10 +2029,9 @@ def loglog(*args, **kwargs):
         error_msg(msg)
         hold(b)
     else:
-        draw_if_interactive()
-        
+        draw_if_interactive()        
         hold(b)
-        return ret
+    return ret
 loglog.__doc__ = Axes.loglog.__doc__ + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
@@ -2461,29 +2621,30 @@ __nxall__ = [
 
 __plotting_all__ = [
     # plotting
+
     'plotting', 'colormaps', 'get_current_fig_manager', 'connect',
     'disconnect', 'get_plot_commands', 'raise_msg_to_str', 'axis',
     'axes', 'delaxes', 'clim', 'close', 'clf', 'colorbar', 'draw',
     'figtext', 'figimage', 'figlegend', 'figure', 'gca', 'gcf', 'gci',
     'get', 'hold', 'ishold', 'isinteractive', 'imread', 'load', 'rc',
-    'rcdefaults', 'save', 'savefig', 'set', 'subplot', 'title',
-    'xlabel', 'ylabel', 'xlim', 'ylim', 'xticks', 'rgrids',
+    'rcdefaults', 'save', 'savefig', 'set', 'subplot', 'twinx',
+    'title', 'xlabel', 'ylabel', 'xlim', 'ylim', 'xticks', 'rgrids',
     'thetagrids', 'yticks', 'polar', 'over', 'ioff', 'ion', 'axhline',
     'axhspan', 'axvline', 'axvspan', 'bar', 'barh', 'cohere',
     'contour', 'csd', 'errorbar', 'fill', 'hist', 'hlines', 'imshow',
-    'loglog', 'pcolor', 'pcolor_classic', 'pie', 'plot', 'plot_date',
-    'psd', 'scatter', 'scatter_classic', 'semilogx', 'semilogy',
-    'specgram', 'spy', 'spy2', 'stem', 'vlines', 'cla', 'grid',
-    'legend', 'table', 'text', 'autumn', 'bone', 'cool', 'copper',
-    'flag', 'gray', 'hot', 'hsv', 'jet', 'pink', 'prism', 'spring',
-    'summer', 'winter',
+    'loglog', 'matshow', 'pcolor', 'pcolor_classic', 'pie', 'plot',
+    'plot_date', 'psd', 'scatter', 'scatter_classic', 'semilogx',
+    'semilogy', 'specgram', 'spy', 'spy2', 'stem', 'vlines', 'cla',
+    'grid', 'legend', 'table', 'text', 'autumn', 'bone', 'cool',
+    'copper', 'flag', 'gray', 'hot', 'hsv', 'jet', 'pink', 'prism',
+    'spring', 'summer', 'winter',
 
     # classes and modules
 
     'Line2D', 'Polygon', 'Rectangle', 'Circle', 'Text', 'cm',
     'get_cmap', 'normalize',
 
-    'show', 'rcParams'
+    'show', 'rcParams', 'switch_backend'
     ]
 
 

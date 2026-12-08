@@ -140,9 +140,9 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
-__version__  = '0.71'
-__revision__ = '$Revision: 1.30 $'
-__date__     = '$Date: 2005/01/21 19:52:47 $'
+__version__  = '0.72'
+__revision__ = '$Revision: 1.37 $'
+__date__     = '$Date: 2005/02/14 15:11:18 $'
 
 import sys, os
 import distutils.sysconfig
@@ -297,6 +297,12 @@ def _get_data_path():
     path = os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')
     if os.path.isdir(path): return path
 
+    path = '/usr/local/share/matplotlib'
+    if os.path.isdir(path): return path
+
+    path = '/usr/share/matplotlib'
+    if os.path.isdir(path): return path
+
     path = os.path.join(os.sep.join(__file__.split(os.sep)[:-1]), 
                         'share','matplotlib')
     if os.path.isdir(path): return path
@@ -394,11 +400,16 @@ def validate_color(s):
         try: return float(s)
         except ValueError:
             raise ValueError('Could not convert "%s" to float' % s)
-        
-    if len(s)==6 and s.isalnum: # looks like hex
+
+    
+    if len(s)==6 and s.isalnum(): # looks like hex
         return '#' + s
 
-    raise ValueError('"s" does not look like color arg')
+    if s.isalpha(): 
+        #assuming a color name, hold on
+        return s
+
+    raise ValueError('"s" does not look like color arg')    
 
 def validate_comma_sep_str(s):
     'return a list'
@@ -558,6 +569,7 @@ defaultParams = {
     'savefig.orientation' : [ 'portait', validate_orientation],  # edgecolor; white
 
     'tk.window_focus'   : [ False, validate_bool],  # Maintain shell focus for TkAgg
+    'tk.pythoninspect'   : [ False, validate_bool],  # Set PYTHONINSPECT
     'plugins.directory' : ['.matplotlib_plugins', str], # where plugin directory is locate
 
     }
@@ -762,8 +774,8 @@ def rcdefaults():
 
 _knownBackends = {
     'Agg':1, 'Cairo':1, 'FltkAgg':1, 'GD':1, 'GDK':1, 'GTK':1, 'GTKAgg':1,
-    'GTKCairo':1, 'Paint':1, 'PS':1, 'SVG':1, 'Template':1, 'TkAgg':1, 'WX':1,
-    'WXAgg':1, }
+    'GTKCairo':1, 'Paint':1, 'PS':1, 'QtAgg':1, 'SVG':1, 'Template':1,
+    'TkAgg':1, 'WX':1, 'WXAgg':1, }
 
 
 known = _knownBackends.keys()

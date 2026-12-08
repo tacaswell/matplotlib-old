@@ -1,25 +1,16 @@
 #include <functional>
 #include <limits>
 
+#include <math.h>
 
 #include "_transforms.h"
 #include "mplutils.h"
-#include "MPL_isnan.h"
 
-#ifdef NUMARRAY
-#   include "numarray/arrayobject.h"
-#else
-#   ifdef NUMERIC
-#       include "Numeric/arrayobject.h"
-#   else
-#       define PY_ARRAY_TYPES_PREFIX NumPy
-#       include "numpy/arrayobject.h"
-#   endif
-#endif
+#include "numpy/arrayobject.h"
+#include "MPL_isnan.h"
 
 Value::~Value() {
   _VERBOSE("Value::~Value");
-
 }
 
 Py::Object
@@ -42,7 +33,7 @@ Value::get(const Py::Tuple & args) {
 int
 LazyValue::compare(const Py::Object &other) {
   if (!check(other))
-    throw Py::TypeError("Can on compare LazyValues with LazyValues");
+    throw Py::TypeError("Can only compare LazyValues with LazyValues");
   LazyValue* pother = static_cast<LazyValue*>(other.ptr());
   double valself = val();
   double valother = pother->val();
@@ -168,25 +159,37 @@ Interval::update(const Py::Tuple &args) {
 
   double minx = _val1->val();
   double maxx = _val2->val();
+  int reversed = 0;
+  if (minx > maxx) {
+    reversed = 1;
+    double tmp = minx;
+    minx = maxx;
+    maxx = tmp;
+  }
+
+
 
   double thisval;
+  thisval = Py::Float(vals[0]);
   if (ignore) {
-    thisval = Py::Float(vals[0]);
     minx = thisval;
     maxx = thisval;
   }
 
 
   for (size_t i=0; i<Nval; ++i) {
-    thisval = Py::Float(vals[i]);
     if (thisval<minx) minx = thisval;
     if (thisval>maxx) maxx = thisval;
     _minpos->update(thisval);
   }
 
-
-  _val1->set_api(minx);
-  _val2->set_api(maxx);
+  if (reversed) {
+    _val1->set_api(maxx);
+    _val2->set_api(minx);
+  } else {
+    _val1->set_api(minx);
+    _val2->set_api(maxx);
+  }
   return Py::Object();
 }
 
@@ -467,19 +470,29 @@ Bbox::update(const Py::Tuple &args) {
 
   double minx = _ll->xval();
   double maxx = _ur->xval();
+  int xreversed = 0;
+  if (minx > maxx) {
+    xreversed = 1;
+    double tmp = minx;
+    minx = maxx;
+    maxx = tmp;
+  }
+
+
   double miny = _ll->yval();
   double maxy = _ur->yval();
+  int yreversed = 0;
+  if (miny > maxy) {
+    yreversed = 1;
+    double tmp = miny;
+    miny = maxy;
+    maxy = tmp;
+  }
 
   Py::Tuple tup;
   if (ignore) {
-    tup = xys[0];
-    double x = Py::Float(tup[0]);
-    double y = Py::Float(tup[1]);
-
-    minx=x;
-    maxx=x;
-    miny=y;
-    maxy=y;
+    minx = miny = std::numeric_limits<double>::max();
+    maxx = maxy = std::numeric_limits<double>::min();
   }
 
 
@@ -487,20 +500,31 @@ Bbox::update(const Py::Tuple &args) {
     tup = xys[i];
     double x = Py::Float(tup[0]);
     double y = Py::Float(tup[1]);
+    if (MPL_isnan64(x) || MPL_isnan64(y)) continue;
     _posx.update(x);
     _posy.update(y);
     if (x<minx) minx=x;
     if (x>maxx) maxx=x;
     if (y<miny) miny=y;
     if (y>maxy) maxy=y;
-
   }
 
+  if (xreversed) {
+    _ll->x_api()->set_api(maxx);
+    _ur->x_api()->set_api(minx);
+  } else {
+    _ll->x_api()->set_api(minx);
+    _ur->x_api()->set_api(maxx);
+  }
 
-  _ll->x_api()->set_api(minx);
-  _ll->y_api()->set_api(miny);
-  _ur->x_api()->set_api(maxx);
-  _ur->y_api()->set_api(maxy);
+  if (yreversed) {
+    _ll->y_api()->set_api(maxy);
+    _ur->y_api()->set_api(miny);
+  } else {
+    _ll->y_api()->set_api(miny);
+    _ur->y_api()->set_api(maxy);
+  }
+
   return Py::Object();
 }
 
@@ -533,8 +557,24 @@ Bbox::update_numerix_xy(const Py::Tuple &args) {
 
   double minx = _ll->xval();
   double maxx = _ur->xval();
+  int xreversed = 0;
+  if (minx > maxx) {
+    xreversed = 1;
+    double tmp = minx;
+    minx = maxx;
+    maxx = tmp;
+  }
+
+
   double miny = _ll->yval();
   double maxy = _ur->yval();
+  int yreversed = 0;
+  if (miny > maxy) {
+    yreversed = 1;
+    double tmp = miny;
+    miny = maxy;
+    maxy = tmp;
+  }
 
   double thisx, thisy;
   //don't use current bounds on first update
@@ -564,10 +604,21 @@ Bbox::update_numerix_xy(const Py::Tuple &args) {
 
   Py_XDECREF(xyin);
   if (ngood) {
-    _ll->x_api()->set_api(minx);
-    _ll->y_api()->set_api(miny);
-    _ur->x_api()->set_api(maxx);
-    _ur->y_api()->set_api(maxy);
+    if (xreversed) {
+      _ll->x_api()->set_api(maxx);
+      _ur->x_api()->set_api(minx);
+    } else {
+      _ll->x_api()->set_api(minx);
+      _ur->x_api()->set_api(maxx);
+    }
+
+    if (yreversed) {
+      _ll->y_api()->set_api(maxy);
+      _ur->y_api()->set_api(miny);
+    } else {
+      _ll->y_api()->set_api(miny);
+      _ur->y_api()->set_api(maxy);
+    }
   }
   return Py::Object();
 }
@@ -608,8 +659,24 @@ Bbox::update_numerix(const Py::Tuple &args) {
 
   double minx = _ll->xval();
   double maxx = _ur->xval();
+  int xreversed = 0;
+  if (minx > maxx) {
+    xreversed = 1;
+    double tmp = minx;
+    minx = maxx;
+    maxx = tmp;
+  }
+
+
   double miny = _ll->yval();
   double maxy = _ur->yval();
+  int yreversed = 0;
+  if (miny > maxy) {
+    yreversed = 1;
+    double tmp = miny;
+    miny = maxy;
+    maxy = tmp;
+  }
 
   double thisx, thisy;
   //don't use current bounds on first update
@@ -619,37 +686,14 @@ Bbox::update_numerix(const Py::Tuple &args) {
     _ignore = 0; // don't ignore future updates
   }
   if (ignore) {
-    int xok=0;
-    int yok=0;
-    // loop through values until we find some nans...
-    for (size_t i=0; i< Nx; ++i) {
-      thisx = *(double *)(x->data + i*x->strides[0]);
-      thisy = *(double *)(y->data + i*y->strides[0]);
-
-      if (!xok) {
-	if (!MPL_isnan64(thisx)) {
-	  minx=thisx;
-	  maxx=thisx;
-	  xok=1;
-	}
-      }
-
-      if (!yok) {
-	if (!MPL_isnan64(thisy)) {
-	  miny=thisy;
-	  maxy=thisy;
-	  yok=1;
-	}
-      }
-
-      if (xok && yok) break;
-    }
+    minx = miny = std::numeric_limits<double>::max();
+    maxx = maxy = -std::numeric_limits<double>::max();
   }
 
   for (size_t i=0; i< Nx; ++i) {
     thisx = *(double *)(x->data + i*x->strides[0]);
     thisy = *(double *)(y->data + i*y->strides[0]);
-
+    if (MPL_isnan64(thisx) || MPL_isnan64(thisy)) continue;
     _posx.update(thisx);
     _posy.update(thisy);
     if (thisx<minx) minx=thisx;
@@ -664,10 +708,21 @@ Bbox::update_numerix(const Py::Tuple &args) {
   Py_XDECREF(y);
 
 
-  _ll->x_api()->set_api(minx);
-  _ll->y_api()->set_api(miny);
-  _ur->x_api()->set_api(maxx);
-  _ur->y_api()->set_api(maxy);
+  if (xreversed) {
+    _ll->x_api()->set_api(maxx);
+    _ur->x_api()->set_api(minx);
+  } else {
+    _ll->x_api()->set_api(minx);
+    _ur->x_api()->set_api(maxx);
+  }
+
+  if (yreversed) {
+    _ll->y_api()->set_api(maxy);
+    _ur->y_api()->set_api(miny);
+  } else {
+    _ll->y_api()->set_api(miny);
+    _ur->y_api()->set_api(maxy);
+  }
   return Py::Object();
 }
 
@@ -1919,6 +1974,7 @@ Affine::affine_params_api(double* a, double* b, double* c, double*d, double* tx,
   *ty = _ty->val();
 
 }
+
 Py::Object
 Affine::as_vec6(const Py::Tuple &args) {
   _VERBOSE("Affine::as_vec6");
@@ -2116,12 +2172,13 @@ _transforms_module::new_affine (const Py::Tuple &args) {
 
   args.verify_length(6);
 
-  LazyValue::check(args[0]);
-  LazyValue::check(args[1]);
-  LazyValue::check(args[2]);
-  LazyValue::check(args[3]);
-  LazyValue::check(args[4]);
-  LazyValue::check(args[5]);
+  if (!LazyValue::check(args[0])
+      || !LazyValue::check(args[1])
+      || !LazyValue::check(args[2])
+      || !LazyValue::check(args[3])
+      || !LazyValue::check(args[4])
+      || !LazyValue::check(args[5]))
+    throw Py::TypeError("Affine(a, b, c, d, tx, ty) expected 6 LazyValue args");
 
   LazyValue* a  = static_cast<LazyValue*>(args[0].ptr());
   LazyValue* b  = static_cast<LazyValue*>(args[1].ptr());
@@ -2403,28 +2460,11 @@ NonseparableTransformation::init_type()
 
 extern "C"
 DL_EXPORT(void)
-#ifdef NUMARRAY
-  init_na_transforms(void)
-#else
-#   ifdef NUMERIC
-  init_nc_transforms(void)
-#   else
-  init_ns_transforms(void)
-#   endif
-#endif
+init_transforms(void)
 {
   static _transforms_module* _transforms = new _transforms_module;
 
-#ifdef NUMARRAY
-  _VERBOSE("init_na_transforms");
-#else
-#   ifdef NUMERIC
-  _VERBOSE("init_nc_transforms");
-#   else
-  _VERBOSE("init_ns_transforms");
-#   endif
-#endif
-
+  _VERBOSE("init_transforms");
   import_array();
 
   Py::Dict d = _transforms->moduleDictionary();

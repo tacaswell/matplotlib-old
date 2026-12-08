@@ -80,9 +80,18 @@ class Tick(Artist):
                 size = rcParams['tick.minor.size']
                 pad = rcParams['tick.minor.pad']
 
+        self._tickdir = rcParams['tick.direction']
+        if self._tickdir == 'in':
+            self._xtickmarkers = (TICKUP, TICKDOWN)
+            self._ytickmarkers = (TICKRIGHT, TICKLEFT)
+            self._pad = Value(pad)
+        else:
+            self._xtickmarkers = (TICKDOWN, TICKUP)
+            self._ytickmarkers = (TICKLEFT, TICKRIGHT)
+            self._pad = Value(pad + size)
+
         self._loc = loc
         self._size = size
-        self._pad = Value(pad)
 
         self._padPixels = self.figure.dpi*self._pad*Value(1/72.0)
 
@@ -258,11 +267,11 @@ class XTick(Tick):
     def _get_tick1line(self, loc):
         'Get the default line2D instance'
         # x in data coords, y in axes coords
-        l = Line2D( xdata=(loc, loc), ydata=(0, 0),
+        l = Line2D( xdata=(loc,), ydata=(0,),
                     color='k',
                     linestyle = 'None',
                     antialiased=False,
-                    marker = TICKUP,
+                    marker = self._xtickmarkers[0],
                     markersize=self._size,
                     )
 
@@ -274,11 +283,11 @@ class XTick(Tick):
     def _get_tick2line(self, loc):
         'Get the default line2D instance'
         # x in data coords, y in axes coords
-        l = Line2D( xdata=(loc, loc), ydata=(1,1),
+        l = Line2D( xdata=(loc,), ydata=(1,),
                        color='k',
                        linestyle = 'None',
                        antialiased=False,
-                       marker = TICKDOWN,
+                       marker = self._xtickmarkers[1],
                        markersize=self._size,
                        )
 
@@ -308,9 +317,9 @@ class XTick(Tick):
         x = loc
 
 
-        self.tick1line.set_xdata((x, x))
-        self.tick2line.set_xdata((x, x))
-        self.gridline.set_xdata((x, x))
+        self.tick1line.set_xdata((x,))
+        self.tick2line.set_xdata((x,))
+        self.gridline.set_xdata((x, ))
         self.label1.set_x(x)
         self.label2.set_x(x)
         self._loc = loc
@@ -385,9 +394,9 @@ class YTick(Tick):
         'Get the default line2D instance'
         # x in axes coords, y in data coords
 
-        l = Line2D( (0, 0), (loc, loc), color='k',
+        l = Line2D( (0,), (loc,), color='k',
                     antialiased=False,
-                    marker = TICKRIGHT,
+                    marker = self._ytickmarkers[0],
                     linestyle = 'None',
                     markersize=self._size,
                        )
@@ -399,9 +408,9 @@ class YTick(Tick):
     def _get_tick2line(self, loc):
         'Get the default line2D instance'
         # x in axes coords, y in data coords
-        l = Line2D( (1, 1), (0, 0), color='k',
+        l = Line2D( (1,), (0,), color='k',
                     antialiased=False,
-                    marker = TICKLEFT,
+                    marker = self._ytickmarkers[1],
                     linestyle = 'None',
                     markersize=self._size,
                     )
@@ -432,9 +441,9 @@ class YTick(Tick):
     def update_position(self, loc):
         'Set the location of tick in data coords with scalar loc'
         y = loc
-        self.tick1line.set_ydata((y, y))
-        self.tick2line.set_ydata((y, y))
-        self.gridline.set_ydata((y, y))
+        self.tick1line.set_ydata((y,))
+        self.tick2line.set_ydata((y,))
+        self.gridline.set_ydata((y, ))
 
         self.label1.set_y( y )
         self.label2.set_y( y )
@@ -583,7 +592,7 @@ class Axis(Artist):
         # *copy* of the axis label box because we don't wan't to scale
         # the actual bbox
         self._update_label_position(ticklabelBoxes, ticklabelBoxes2)
-        self.label.draw(renderer)  
+        self.label.draw(renderer)
 
         self._update_offset_text_position(ticklabelBoxes, ticklabelBoxes2)
         self.offsetText.set_text( self.major.formatter.get_offset() )

@@ -20,7 +20,7 @@
 #include "_backend_agg.h"
 #include "_transforms.h"
 #include "mplutils.h"
-
+ 
 #include "swig_runtime.h"
  
 
@@ -221,7 +221,7 @@ RendererAgg::set_clipbox_rasterizer( double *cliprect) {
   //set the clip rectangle from the gc
   
   _VERBOSE("RendererAgg::set_clipbox_rasterizer");
-  
+
   if (cliprect==NULL) {
     theRasterizer->reset_clipping();
     rendererBase->reset_clipping(true); 
@@ -494,7 +494,7 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
     xys = segments[i%Nsegments];
     size_t numtups = xys.length();
     if (numtups<2) continue;
-    
+    bool snapto=numtups==2;
     agg::path_storage path;
     
     
@@ -517,6 +517,12 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
 	thisx += xo;
 	thisy += yo;
       }      
+
+      if (snapto) { // snap to pixel for len(2) lines
+	thisx = (int)thisx + 0.5;
+	thisy = (int)thisy + 0.5;	
+      }
+
       if (j==0)  path.move_to(thisx, height-thisy);
       else       path.line_to(thisx, height-thisy);
     }
@@ -1585,6 +1591,7 @@ RendererAgg::draw_text(const Py::Tuple& args) {
   
 }
 
+/*
 Py::Object 
 RendererAgg::draw_image(const Py::Tuple& args) {
   _VERBOSE("RendererAgg::draw_image");
@@ -1643,6 +1650,103 @@ RendererAgg::draw_image(const Py::Tuple& args) {
   return Py::Object();
   
 }
+*/
+
+/*
+Py::Object 
+RendererAgg::draw_image(const Py::Tuple& args) {
+  _VERBOSE("RendererAgg::draw_image");
+  theRasterizer->reset_clipping();
+  args.verify_length(4);
+  
+  float x = Py::Float(args[0]);
+  float y = Py::Float(args[1]);
+  Image *image = static_cast<Image*>(args[2].ptr());
+  
+  size_t ind = 0;
+  size_t thisx, thisy;
+  float oy = height-y;
+  
+  float minx(0), maxx(width), miny(0), maxy(height);
+  
+  if (args[3].ptr() != Py_None) {
+    Bbox* bbox = static_cast<Bbox*>(args[3].ptr());
+    minx = bbox->ll_api()->x_api()->val();
+    maxy = height-bbox->ll_api()->y_api()->val();
+    maxx = bbox->ur_api()->x_api()->val();
+    miny = height-bbox->ur_api()->y_api()->val();
+  }
+  
+
+  
+  //if (isUpper) oy -= image->rowsOut;  //start at top
+
+  for (size_t j=0; j<image->rowsOut; j++) {
+    thisy =  (size_t)(oy-j-0.5);
+    if (thisy<miny || thisy>=maxy) {
+      ind += 4*image->colsOut;
+      continue;
+    }
+    for (size_t i=0; i<image->colsOut; i++) {
+      thisx = (size_t)(i+x); 
+      if (thisx<minx || thisx>=maxx) {
+	ind += 4;
+      	continue;
+      }
+      
+      pixfmt::color_type p;
+      
+      p.r = *(image->bufferOut+ind++);
+      p.g = *(image->bufferOut+ind++);
+      p.b = *(image->bufferOut+ind++);
+      p.a = *(image->bufferOut+ind++);
+      
+      pixFmt->blend_pixel(thisx, thisy, p, p.a);
+    }
+  }
+  
+  return Py::Object();
+  
+}
+
+*/
+
+
+Py::Object 
+RendererAgg::draw_image(const Py::Tuple& args) {
+  _VERBOSE("RendererAgg::draw_image");
+  theRasterizer->reset_clipping();
+  args.verify_length(4);
+  
+  float x = Py::Float(args[0]);
+  float y = Py::Float(args[1]);
+  Image *image = static_cast<Image*>(args[2].ptr());
+  
+  
+  float minx(0), maxx(width), miny(0), maxy(height);
+  
+  if (args[3].ptr() != Py_None) {
+    Bbox* bbox = static_cast<Bbox*>(args[3].ptr());
+    minx = bbox->ll_api()->x_api()->val();
+    maxy = height-bbox->ll_api()->y_api()->val();
+    maxx = bbox->ur_api()->x_api()->val();
+    miny = height-bbox->ur_api()->y_api()->val();
+    //theRasterizer->clip_box(minx, miny, maxx, maxy);
+  }
+
+  
+  pixfmt pixf(*(image->rbufOut));
+
+ 
+  Py::Tuple empty;
+  image->flipud_out(empty);
+  rendererBase->blend_from(pixf, 0, (int)x, (int)(height-(y+image->rowsOut)));
+  image->flipud_out(empty);
+  
+  
+  return Py::Object();
+  
+}
 
 
 Py::Object 
@@ -1670,7 +1774,7 @@ RendererAgg::write_png(const Py::Tuple& args)
   _VERBOSE("RendererAgg::write_png");
   
   args.verify_length(1);
-  
+   
   FILE *fp;
   Py::Object o = Py::Object(args[0]);
   bool fpclose = true;
@@ -1846,13 +1950,16 @@ RendererAgg::tostring_bgra(const Py::Tuple& args) {
 
 Py::Object 
 RendererAgg::buffer_rgba(const Py::Tuple& args) {
-  //"expose the rendered buffer as Python buffer object";
+  //"expose the rendered buffer as Python buffer object, starting from postion x,y";
   
   _VERBOSE("RendererAgg::buffer_rgba");
   
-  args.verify_length(0);    
-  int row_len = width*4;
-  return Py::asObject(PyBuffer_FromMemory( pixBuffer, row_len*height));
+  args.verify_length(2); 
+  int startw = Py::Int(args[0]);   
+  int starth = Py::Int(args[1]);  
+  int row_len = width*4; 
+  int start=row_len*starth+startw*4;
+  return Py::asObject(PyBuffer_FromMemory( pixBuffer+start, row_len*height-start));
 }
 
 

@@ -57,35 +57,6 @@ class ContourMappable(ScalarMappable):
         ScalarMappable.changed(self)
 
 
-class ContourfMappable(ScalarMappable):
-    """
-    a class to allow contours to respond properly to change in cmaps, etc
-    """
-    def __init__(self, levels, collections, norm=None, cmap=None, labeld=None):
-        """
-        See comment on labeld in the ContourLabeler class
-
-        """
-        ScalarMappable.__init__(self, norm, cmap)
-        self.levels = levels
-        self.collections = collections
-        if labeld is None: labeld = {}
-        self.labeld = labeld
-
-    def changed(self):
-        colors = [ (tuple(rgba),) for rgba in self.to_rgba(self.levels)]
-        contourNum = 0
-        for color, collection in zip(colors, self.collections):
-            collection.set_color(color)
-            Ncolor = len(color) # collections could have more than 1 in principle
-            for segNum, segment in enumerate(collection._segments):
-                key = contourNum, segNum
-                t = self.labeld.get(key)
-                if t is not None: t.set_color(color[segNum%Ncolor])
-            contourNum += 1
-
-        ScalarMappable.changed(self)
-
 class ContourLabeler:
     def __init__(self, ax):
         self.ax = ax
@@ -653,7 +624,7 @@ class ContourSupport:
               - if linewidths == None, the default width in lines.linewidth in
                 .matplotlibrc is used
 
-            * fmt = '1.3f': a format string for adding a label to each collection.
+            * fmt = '%1.3f': a format string for adding a label to each collection.
               Useful for auto-legending.
 
         """
@@ -691,6 +662,8 @@ class ContourSupport:
 
         tcolors, mappable, collections = self._process_colors(colors,
                                                             alpha, lev, cmap)
+        if mappable is not None:
+            mappable.level_upper = None
 
         if linewidths == None:
             tlinewidths = [rcParams['lines.linewidth']] *Nlev
@@ -803,6 +776,7 @@ class ContourSupport:
         tcolors, mappable, collections = self._process_colors(colors,
                                                                alpha,
                                                                lev[:-1], cmap)
+        mappable.level_upper = lev[-1]
 
         C = _contour.Cntr(x, y, z.filled(), z.mask())
         for level, level_upper, color in zip(lev[:-1], lev[1:], tcolors):

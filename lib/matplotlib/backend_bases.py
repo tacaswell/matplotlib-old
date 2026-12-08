@@ -39,15 +39,13 @@ class RendererBase:
         """
         raise NotImplementedError
 
-    def draw_image(self, x, y, im, origin, bbox):
+    def draw_image(self, x, y, im, bbox):
         """
         Draw the Image instance into the current axes; x is the
         distance in pixels from the left hand side of the canvas. y is
         the distance from the origin.  That is, if origin is upper, y
         is the distance from top.  If origin is lower, y is the
         distance from bottom
-
-        origin is 'upper' or 'lower'
 
         bbox is a matplotlib.transforms.BBox instance for clipping, or
         None
@@ -116,7 +114,8 @@ class RendererBase:
         """
 
         gc = self.new_gc()
-        gc.set_clip_rectangle(clipbox.get_bounds())
+        if clipbox is not None:
+            gc.set_clip_rectangle(clipbox.get_bounds())
         gc.set_dashes(*linestyle)
 
         Nc        = len(colors)
@@ -195,7 +194,8 @@ class RendererBase:
         N = max(Noffsets, Nverts)
 
         gc = self.new_gc()
-        if clipbox is not None: gc.set_clip_rectangle(clipbox.get_bounds())
+        if clipbox is not None:
+            gc.set_clip_rectangle(clipbox.get_bounds())
 
         for i in xrange(N):
 
@@ -567,14 +567,28 @@ class DrawEvent(Event):
     An event triggered by a draw operation on the canvas
 
     Attributes are
-      name   
+      name
       canvas
       renderer - the Renderer instance
     """
     def __init__(self, name, canvas, renderer):
         Event.__init__(self, name, canvas)
         self.renderer = renderer
-        
+
+class ResizeEvent(Event):
+    """
+    An event triggered by a canvas resize
+
+    Attributes are
+      name
+      canvas
+      width   # width of the canvas in pixels
+      height  # height of the canvas in pixels
+    """
+    def __init__(self, name, canvas):
+        Event.__init__(self, name, canvas)
+        self.width, self.height = canvas.get_width_height()
+
 class LocationEvent(Event):
     """
     A event that has a screen location
@@ -720,20 +734,31 @@ class FigureCanvasBase:
         """
         pass
 
+    def resize(self, w, h):
+        """
+        set the canvas size in pixels
+        """
+        pass
+    
     def draw_event(self, renderer):
         event = DrawEvent('draw_event', self, renderer)
-        for cid, func in self.callbacks.get('draw_event', {}).items():
+        for func in self.callbacks.get('draw_event', {}).values():
+            func(event)
+
+    def resize_event(self):
+        event = ResizeEvent('resize_event', self)
+        for func in self.callbacks.get('resize_event', {}).values():
             func(event)
 
     def key_press_event(self, key, guiEvent=None):
         self._key = key
         event = KeyEvent('key_press_event', self, key, self._lastx, self._lasty, guiEvent=guiEvent)
-        for cid, func in self.callbacks.get('key_press_event', {}).items():
+        for func in self.callbacks.get('key_press_event', {}).values():
             func(event)
 
     def key_release_event(self, key, guiEvent=None):
         event = KeyEvent('key_release_event', self, key, self._lastx, self._lasty, guiEvent=guiEvent)
-        for cid, func in self.callbacks.get('key_release_event', {}).items():
+        for func in self.callbacks.get('key_release_event', {}).values():
             func(event)
         self._key = None
 
@@ -742,10 +767,10 @@ class FigureCanvasBase:
         Backend derived classes should call this function on any mouse
         button press.  x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
-        """         
+        """
         self._button = button
         event = MouseEvent('button_press_event', self, x, y, button, self._key, guiEvent=guiEvent)
-        for cid, func in self.callbacks.get('button_press_event', {}).items():
+        for func in self.callbacks.get('button_press_event', {}).values():
             func(event)
 
     def button_release_event(self, x, y, button, guiEvent=None):
@@ -756,7 +781,7 @@ class FigureCanvasBase:
         """
 
         event = MouseEvent('button_release_event', self, x, y, button, self._key, guiEvent=guiEvent)
-        for cid, func in self.callbacks.get('button_release_event', {}).items():
+        for func in self.callbacks.get('button_release_event', {}).values():
             func(event)
         self._button = None
 
@@ -768,7 +793,7 @@ class FigureCanvasBase:
         """
         self._lastx, self._lasty = x, y
         event = MouseEvent('motion_notify_event', self, x, y, self._button, self._key, guiEvent=guiEvent)
-        for cid, func in self.callbacks.get('motion_notify_event', {}).items():
+        for func in self.callbacks.get('motion_notify_event', {}).values():
             func(event)
 
     def draw(self, *args, **kwargs):
@@ -827,9 +852,10 @@ class FigureCanvasBase:
 
         where event is a MplEvent.  The following events are recognized
 
+         'resize_event'
          'draw_event'
          'key_press_event'
-         'key_release_event'         
+         'key_release_event'
          'button_press_event'
          'button_release_event'
          'motion_notify_event'
@@ -843,9 +869,11 @@ class FigureCanvasBase:
         return value is a connection id that can be used with
         mpl_disconnect """
 
-        assert s in  ('draw_event',
+        assert s in  (
+        'resize_event',
+        'draw_event',
         'key_press_event',
-        'key_release_event',         
+        'key_release_event',
         'button_press_event',
         'button_release_event',
         'motion_notify_event',
@@ -963,6 +991,7 @@ class NavigationToolbar2:
 
         # a dict from axes index to a list of view limits
         self._views = Stack()
+        self._positions = Stack()  # stack of subplot positions
         self._xypress = None  # the  location and axis info at the time of the press
         self._idPress = None
         self._idRelease = None
@@ -982,6 +1011,7 @@ class NavigationToolbar2:
     def back(self, *args):
         'move back up the view lim stack'
         self._views.back()
+        self._positions.back()
         self.set_history_buttons()
         self._update_view()
 
@@ -995,12 +1025,14 @@ class NavigationToolbar2:
     def forward(self, *args):
         'move forward in the view lim stack'
         self._views.forward()
+        self._positions.forward()
         self.set_history_buttons()
         self._update_view()
 
     def home(self, *args):
         'restore the original view'
         self._views.home()
+        self._positions.home()
         self.set_history_buttons()
         self._update_view()
 
@@ -1143,13 +1175,15 @@ class NavigationToolbar2:
         self.press(event)
 
     def push_current(self):
-        'push the current view limits onto the stack'
-        lims = []
+        'push the current view limits and position onto the stack'
+        lims = []; pos = []
         for a in self.canvas.figure.get_axes():
             xmin, xmax = a.get_xlim()
             ymin, ymax = a.get_ylim()
             lims.append( (xmin, xmax, ymin, ymax) )
+            pos.append( tuple( a.get_position() ) )
         self._views.push(lims)
+        self._positions.push(pos)
         self.set_history_buttons()
 
 
@@ -1318,6 +1352,7 @@ class NavigationToolbar2:
             a.set_xlim((x1, x2))
             a.set_ylim((y1, y2))
 
+        if a.get_aspect() == 'equal': a.set_aspect('equal',True)
         self.draw()
         self._xypress = None
         self._button_pressed == None
@@ -1345,14 +1380,17 @@ class NavigationToolbar2:
 
 
     def _update_view(self):
-        'update the viewlim from the view stack for each axes'
+        'update the viewlim and position from the view and position stack for each axes'
 
         lims = self._views()
         if lims is None:  return
+        pos = self._positions()
+        if pos is None: return
         for i, a in enumerate(self.canvas.figure.get_axes()):
             xmin, xmax, ymin, ymax = lims[i]
             a.set_xlim((xmin, xmax))
             a.set_ylim((ymin, ymax))
+            a.set_position( pos[i] )
 
         self.draw()
 
@@ -1371,6 +1409,7 @@ class NavigationToolbar2:
     def update(self):
         'reset the axes stack'
         self._views.clear()
+        self._positions.clear()
         self.set_history_buttons()
 
     def zoom(self, *args):

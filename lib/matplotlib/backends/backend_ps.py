@@ -273,18 +273,19 @@ class RendererPS(RendererBase):
                                          0.5*width, 0.5*height, x, y)
         self._draw_ps(ps, gc, rgbFace, "arc")
 
-    def _rgba(self, im, flipud):
-        return im.as_str(fliud)
+    def _rgba(self, im):
+        return im.as_rgba_str()
     
-    def _rgb(self, im, flipud):
-        rgbat = im.as_str(flipud)
-        rgba = fromstring(rgbat[2], UInt8)
-        rgba.shape = (rgbat[0], rgbat[1], 4)
+    def _rgb(self, im):
+        h,w,s = im.as_rgba_str()
+        
+        rgba = fromstring(s, UInt8)
+        rgba.shape = (h, w, 4)
         rgb = rgba[:,:,:3]
-        return rgbat[0], rgbat[1], rgb.tostring()
+        return h, w, rgb.tostring()
 
-    def _gray(self, im, flipud, rc=0.3, gc=0.59, bc=0.11):
-        rgbat = im.as_str(flipud)
+    def _gray(self, im, rc=0.3, gc=0.59, bc=0.11):
+        rgbat = im.as_rgba_str()
         rgba = fromstring(rgbat[2], UInt8)
         rgba.shape = (rgbat[0], rgbat[1], 4)
         rgba_f = rgba.astype(Float32)
@@ -303,26 +304,23 @@ class RendererPS(RendererBase):
             lines.append(s[i:limit])
         return lines
 
-    def draw_image(self, x, y, im, origin, bbox):
+    def draw_image(self, x, y, im, bbox):
         """
         Draw the Image instance into the current axes; x is the
-        distance in pixels from the left hand side of the canvas. y is
-        the distance from the origin.  That is, if origin is upper, y
-        is the distance from top.  If origin is lower, y is the
-        distance from bottom
-
-        origin is 'upper' or 'lower'
+        distance in pixels from the left hand side of the canvas and y
+        is the distance from bottom
 
         bbox is a matplotlib.transforms.BBox instance for clipping, or
         None
         """
 
-        flipud = origin=='lower'
+        im.flipud_out()
+
         if im.is_grayscale:
-            h, w, bits = self._gray(im, flipud)
+            h, w, bits = self._gray(im)
             imagecmd = "image"
         else:
-            h, w, bits = self._rgb(im, flipud)
+            h, w, bits = self._rgb(im)
             imagecmd = "false 3 colorimage"
         hexlines = '\n'.join(self._hex_lines(bits))
 
@@ -330,10 +328,11 @@ class RendererPS(RendererBase):
 
         figh = self.height*72
         #print 'values', origin, flipud, figh, h, y
+
         if bbox is not None:
             clipx,clipy,clipw,cliph = bbox.get_bounds()
             clip = '%s clipbox' % _nums_to_str(clipw, cliph, clipx, clipy)
-        if not flipud: y = figh-(y+h)
+        #y = figh-(y+h)
         ps = """gsave
 %(clip)s
 %(x)s %(y)s translate
@@ -347,7 +346,10 @@ currentfile DataString readhexstring pop
 grestore
 """ % locals()
         self._pswriter.write(ps)
-    
+
+        # unflip
+        im.flipud_out()
+
     def draw_line(self, gc, x0, y0, x1, y1):
         """
         Draw a single line from x0,y0 to x1,y1
@@ -762,6 +764,7 @@ grestore
         cint = {'butt':0, 'round':1, 'projecting':2}[gc.get_capstyle()]
         self.set_linecap(cint)
         self.set_linedash(*gc.get_dashes())
+
         if cliprect:
             x,y,w,h=cliprect
             write('gsave\n%1.3f %1.3f %1.3f %1.3f clipbox\n' % (w,h,x,y))
@@ -1083,11 +1086,13 @@ class FigureCanvasPS(FigureCanvasBase):
 
             latexh.close()
 
-            command = "latex -interaction=nonstopmode '%s'" % texfile
+            command = 'latex -interaction=nonstopmode "%s"' % texfile
+            verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             verbose.report(stderr.read(), 'helpful')
-            command = 'dvips -R -T %fin,%fin -o %s %s' % (pw, ph, psfile, dvifile)
+            command = 'dvips -R -T %fin,%fin -o "%s" "%s"' % (pw, ph, psfile, dvifile)
+            verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             verbose.report(stderr.read(), 'helpful')
@@ -1096,7 +1101,8 @@ class FigureCanvasPS(FigureCanvasBase):
                 dpi = rcParams['ps.distiller.res']
                 command = 'gs -dBATCH -dNOPAUSE -dSAFER -r%d \
                     -sDEVICE=epswrite -dLanguageLevel=2 -dEPSFitPage \
-                    -sOutputFile=%s %s'% (dpi, epsfile, psfile)
+                    -sOutputFile="%s" "%s"'% (dpi, epsfile, psfile)
+                verbose.report(command, 'debug-annoying')
                 stdin, stdout, stderr = os.popen3(command)
                 verbose.report(stdout.read(), 'debug-annoying')
                 verbose.report(stderr.read(), 'helpful')
@@ -1111,9 +1117,10 @@ class FigureCanvasPS(FigureCanvasBase):
             m = md5.md5(outfile)
             tmpfile = m.hexdigest()
             if ext.startswith('ep'):
-                command = 'eps2eps -dSAFER -r%d %s %s'% (dpi, outfile, tmpfile)
+                command = 'eps2eps -dSAFER -r%d "%s" "%s"'% (dpi, outfile, tmpfile)
             else:
-                command = 'ps2ps -dSAFER -r%d %s %s'% (dpi, outfile, tmpfile)
+                command = 'ps2ps -dSAFER -r%d "%s" "%s"'% (dpi, outfile, tmpfile)
+            verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             verbose.report(stderr.read(), 'helpful')

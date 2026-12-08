@@ -1,7 +1,7 @@
 """
 This module supports embedded TeX expressions in matplotlib via dvipng
 and dvips for the raster and postscript backends.  The tex and
-dvipng/dvips information is cached in ~/.tex.cache for reuse between
+dvipng/dvips information is cached in ~/.matplotlib/tex.cache for reuse between
 sessions
 
 Requirements:
@@ -26,8 +26,10 @@ as follows
   Z = self.texmanager.get_rgba(s, size=12, dpi=80, rgb=(1,0,0))
 
 To enable tex rendering of all text in your matplotlib figure, set
-text.usetex in your matplotlibrc file
-(http://matplotlib.sf.net/matplotlibrc)
+text.usetex in your matplotlibrc file (http://matplotlib.sf.net/matplotlibrc)
+or include these two lines in your script:
+from matplotlib import rc
+rc('text', usetex=True)
 
 """
 
@@ -112,6 +114,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 
         if force or not os.path.exists(dvifile):
             command = self.get_tex_command(tex, fname)
+            verbose.report(command, 'debug-annoying')            
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             err = stderr.read()
@@ -133,6 +136,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         prefix = self.get_prefix(tex)
         pngfile = os.path.join(self.texcache, '%s_%d.png'% (prefix, dpi))
 
+        self.get_dvipng_version()  # raises if dvipng is not up-to-date
         #print 'makepng', prefix, dvifile, pngfile
         command = 'dvipng -bg Transparent -fg "rgb 0.0 0.0 0.0" -D %d -T tight -o "%s" "%s"'% (dpi, pngfile, dvifile)
 
@@ -143,6 +147,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 
         # see get_rgba for a discussion of the background
         if force or not os.path.exists(pngfile):
+            verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             err = stderr.read()
@@ -158,6 +163,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 
         if not os.path.exists(psfile):
             command = 'dvips -q -E -D %d -o "%s" "%s"'% (dpi, psfile, dvifile)
+            verbose.report(command, 'debug-annoying')
             stdin, stdout, stderr = os.popen3(command)
             verbose.report(stdout.read(), 'debug-annoying')
             err = stderr.read()

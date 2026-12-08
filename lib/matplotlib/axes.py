@@ -1,3 +1,4 @@
+'jdh'
 from __future__ import division, generators
 
 import math, sys
@@ -45,9 +46,7 @@ from font_manager import FontProperties
 import matplotlib
 
 if matplotlib._havedate:
-    from dates import YearLocator, MonthLocator, WeekdayLocator, \
-             DayLocator, HourLocator, MinuteLocator, DateFormatter,\
-             SEC_PER_MIN, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
+    from dates import date_ticker_factory
 
 
 def _process_plot_format(fmt):
@@ -80,7 +79,7 @@ def _process_plot_format(fmt):
     linestyle = 'None'
     marker = 'None'
     color = rcParams['lines.color']
-    
+
     # handle the multi char special cases and strip them from the
     # string
     if fmt.find('--')>=0:
@@ -263,6 +262,7 @@ class _process_plot_var_args:
 
         remaining = args
         while 1:
+
             if len(remaining)==0: return
             if len(remaining)==1:
                 yield self._plot_1_arg(remaining[0], **kwargs)
@@ -350,13 +350,15 @@ class Axes(Artist):
 
         self.set_cursor_props((1,'k')) # set the cursor properties for axes
 
-        # a mapping from artists to 1 -- would use a set but we are
-        # python2.2 compliant
-        self.animated = {}  
         self._cachedRenderer = None
         self.set_navigate(True)
+
+        # aspect ration atribute, and original position
+        self._aspect = 'normal'
+        self._originalPosition = self.get_position()
+
         if len(kwargs): setp(self, **kwargs)
-        
+
     def _init_axis(self):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = XAxis(self)
@@ -383,7 +385,7 @@ class Axes(Artist):
         """return the cursor props as a linewidth, color tuple where
         linewidth is a float and color is an RGBA tuple"""
         return self._cursorProps
-        
+
     def set_figure(self, fig):
         """
         Set the Axes figure
@@ -657,10 +659,8 @@ class Axes(Artist):
         self.legend_ = None
         self.collections = []  # collection.Collection instances
 
-        self.images = []
-
         self._autoscaleon = True
-        
+
         self.grid(self._gridOn)
         self.title =  Text(
             x=0.5, y=1.02, text='',
@@ -712,7 +712,7 @@ class Axes(Artist):
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
         self.dataLim.update(xys, not self.has_data())
-        
+
 
     def update_datalim_numerix(self, x, y):
         'Update the data lim bbox with seq of xy tups'
@@ -762,7 +762,7 @@ class Axes(Artist):
         #for x,y in xys: print x,y
         self.update_datalim(xys)
         self.patches.append(p)
-        
+
     def add_table(self, tab):
         'Add a table instance to the list of axes tables'
         self._set_artist_props(tab)
@@ -789,6 +789,7 @@ class Axes(Artist):
         locator = self.yaxis.get_major_locator()
         self.set_ylim(locator.autoscale())
 
+        if self._aspect == 'equal': self.set_aspect('equal')
 
     def quiver(self, U, V, *args, **kwargs ):
         """
@@ -803,10 +804,10 @@ class Axes(Artist):
         The optional arguments color and width are used to specify the color and width
         of the arrow. color can be an array of colors in which case the arrows can be
         colored according to another dataset.
-        
+
         If cm is specied and color is None, the colormap is used to give a color
         according to the vector's length.
-        
+
         If color is a scalar field, the colormap is used to map the scalar to a color
         If a colormap is specified and color is an array of color triplets, then the
         colormap is ignored
@@ -816,7 +817,7 @@ class Axes(Artist):
         if S is specified it is used to scale the vectors. Use S=0 to disable automatic
         scaling.
         If S!=0, vectors are scaled to fit within the grid and then are multiplied by S.
-        
+
 
         """
         if not self._hold: self.cla()
@@ -826,12 +827,12 @@ class Axes(Artist):
             # ( U, V )
             U = asarray(U)
             V = asarray(V)
-            X,Y = meshgrid( arange(U.shape[0]), arange(U.shape[1]) )
+            X,Y = meshgrid( arange(U.shape[1]), arange(U.shape[0]) )
         elif len(args)==1:
             # ( U, V, S )
             U = asarray(U)
             V = asarray(V)
-            X,Y = meshgrid( arange(U.shape[0]), arange(U.shape[1]) )
+            X,Y = meshgrid( arange(U.shape[1]), arange(U.shape[0]) )
             S = float(args[0])
             do_scale = ( S != 0.0 )
         elif len(args)==2:
@@ -852,7 +853,7 @@ class Axes(Artist):
         assert U.shape == V.shape
         assert X.shape == Y.shape
         assert U.shape == X.shape
-        
+
         arrows = []
         N = sqrt( U**2+V**2 )
         if do_scale:
@@ -860,7 +861,7 @@ class Axes(Artist):
             U *= (S/Nmax)
             V *= (S/Nmax)
             N /= Nmax
-            
+
         alpha = kwargs.get('alpha', 1.0)
         width = kwargs.get('width', 0.25)
         norm = kwargs.get('norm', None)
@@ -911,7 +912,7 @@ class Axes(Artist):
         self.update_datalim( [ tuple(_min), tuple(_max) ] )
         self.autoscale_view()
         return arrows
-                
+
 
 
     def bar(self, left, height, width=0.8, bottom=0,
@@ -1010,38 +1011,38 @@ class Axes(Artist):
         of the data, with a line at the median.  The whiskers
         extend from the box to show the range of the data.  Flier
         points are those past the end of the whiskers.
-        
-        notch = 0 (default) produces a rectangular box plot.  
+
+        notch = 0 (default) produces a rectangular box plot.
         notch = 1 will produce a notched box plot
-        
+
         sym (default 'b+') is the default symbol for flier points.
         Enter an empty string ('') if you don't want to show fliers.
-        
+
         vert = 1 (default) makes the boxes vertical.
         vert = 0 makes horizontal boxes.  This seems goofy, but
         that's how Matlab did it.
-        
+
         whis (default 1.5) defines the length of the whiskers as
         a function of the inner quartile range.  They extend to the
         most extreme data point within ( whis*(75%-25%) ) data range.
 
         x is a Numeric array
-        
+
         Returns a list of the lines added
-        
+
         """
         if not self._hold: self.cla()
         holdStatus = self._hold
         lines = []
         x = asarray(x)
-        
+
         # if we've got a vector, reshape it
         rank = len(x.shape)
         if 1 == rank:
             x.shape = -1, 1
-        
+
         row, col = x.shape
-        
+
         # get some plot info
         num_plots = range(1, col + 1)
         box_width = col * min(0.15, 0.5/col)
@@ -1074,28 +1075,28 @@ class Axes(Artist):
             flier_lo_x = []
             if len(sym) != 0:
                 flier_hi = compress( d > wisk_hi, d )
-                flier_lo = compress( d < wisk_lo, d )            
+                flier_lo = compress( d < wisk_lo, d )
                 flier_hi_x = ones(flier_hi.shape[0]) * i
-                flier_lo_x = ones(flier_lo.shape[0]) * i            
+                flier_lo_x = ones(flier_lo.shape[0]) * i
 
             # get x locations for fliers, whisker, whisker cap and box sides
             box_x_min = i - box_width * 0.5
             box_x_max = i + box_width * 0.5
 
             wisk_x = ones(2) * i
-            
+
             cap_x_min = i - box_width * 0.25
             cap_x_max = i + box_width * 0.25
             cap_x = [cap_x_min, cap_x_max]
-            
+
             # get y location for median
             med_y = [med, med]
-            
+
             # calculate 'regular' plot
             if notch == 0:
                 # make our box vectors
                 box_x = [box_x_min, box_x_max, box_x_max, box_x_min, box_x_min ]
-                box_y = [q1, q1, q3, q3, q1 ]                
+                box_y = [q1, q1, q3, q3, q1 ]
                 # make our median line vectors
                 med_x = [box_x_min, box_x_max]
             # calculate 'notch' plot
@@ -1112,9 +1113,9 @@ class Axes(Artist):
                 # make our median line vectors
                 med_x = [cap_x_min, cap_x_max]
                 med_y = [med, med]
-            
+
             # make a vertical plot . . .
-            if 1 == vert:                        
+            if 1 == vert:
                 l = self.plot(wisk_x, [q1, wisk_lo], 'b--',
                               wisk_x, [q3, wisk_hi], 'b--',
                               cap_x, [wisk_hi, wisk_hi], 'k-',
@@ -1135,16 +1136,16 @@ class Axes(Artist):
                               flier_hi, flier_hi_x, sym,
                               flier_lo, flier_lo_x, sym )
                 lines.extend(l)
-            
+
 
         # fix our axes/ticks up a little
-        if 1 == vert:        
+        if 1 == vert:
             self.set_xlim([0.5, 0.5+col])
             self.set_xticks(num_plots)
         else:
             self.set_ylim([0.5, 0.5+col])
             self.set_yticks(num_plots)
-        
+
         # reset hold status
         self.hold(holdStatus)
 
@@ -1253,10 +1254,10 @@ class Axes(Artist):
     def contourf(self, *args, **kwargs):
         return self._contourHelper.contourf(*args, **kwargs)
     contourf.__doc__ = ContourSupport.contourf.__doc__
-    
-    
+
+
     def cohere(self, x, y, NFFT=256, Fs=2, detrend=detrend_none,
-               window=window_hanning, noverlap=0):
+               window=window_hanning, noverlap=0, **kwargs):
         """
         COHERE(x, y, NFFT=256, Fs=2, detrend=detrend_none,
               window=window_hanning, noverlap=0)
@@ -1271,6 +1272,8 @@ class Axes(Artist):
 
         See the PSD help for a description of the optional parameters.
 
+        kwargs are applied to the lines
+
         Returns the tuple Cxy, freqs
 
         Refs: Bendat & Piersol -- Random Data: Analysis and Measurement
@@ -1279,7 +1282,7 @@ class Axes(Artist):
         if not self._hold: self.cla()
         cxy, freqs = matplotlib.mlab.cohere(x, y, NFFT, Fs, detrend, window, noverlap)
 
-        self.plot(freqs, cxy)
+        self.plot(freqs, cxy, **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Coherence')
         self.grid(True)
@@ -1333,7 +1336,7 @@ class Axes(Artist):
         """
         This method can only be used after an initial draw which
         caches the renderer.  It is used to efficiently update Axes
-        data (axis ticks, labels, etc are not updated)        
+        data (axis ticks, labels, etc are not updated)
         """
         assert self._cachedRenderer is not None
         a.draw(self._cachedRenderer)
@@ -1342,16 +1345,21 @@ class Axes(Artist):
         """
         This method can only be used after an initial draw which
         caches the renderer.  It is used to efficiently update Axes
-        data (axis ticks, labels, etc are not updated)        
+        data (axis ticks, labels, etc are not updated)
         """
         assert self._cachedRenderer is not None
         self.draw(self._cachedRenderer, inframe=True)
 
     def get_renderer_cache(self):
         return self._cachedRenderer
-    
-    def draw(self, renderer, inframe=False):
+
+    def draw(self, renderer=None, inframe=False):
         "Draw everything (plot lines, axes, labels)"
+        if renderer is None:
+            renderer = self._cachedRenderer
+
+        if renderer is None:
+            raise RuntimeError('No renderer defined')
         if not self.get_visible(): return
         renderer.open_group('axes')
 
@@ -1368,26 +1376,16 @@ class Axes(Artist):
             # make a composite image blending alpha
             # list of (_image.Image, ox, oy)
 
-            if not allequal([im.origin for im in self.images]):
-                raise ValueError('Composite images with different origins not supported')
-            else:
-                    origin = self.images[0].origin
 
-            ims = [(im.make_image(renderer),0,0) for im in self.images if im.get_visible()]
+            ims = [(im.make_image(),0,0) for im in self.images if im.get_visible()]
 
 
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
-            ox = l
-            oy = self.figure.bbox.height()-(b+h)
-            renderer.draw_image(ox, oy, im, origin, self.bbox)
+            renderer.draw_image(l, b, im, self.bbox)
 
-        if self.axison and not inframe:
-            self.xaxis.draw(renderer)
-            self.yaxis.draw(renderer)
-
-
+        # axis drawing was here, where contourf etc clobbered them
 
         artists = []
         artists.extend(self.collections)
@@ -1397,7 +1395,7 @@ class Axes(Artist):
 
         # keep track of i to guarantee stable sort for python 2.2
         dsu = [ (a.zorder, i, a) for i, a in enumerate(artists)
-                if a not in self.animated]
+                if not a.get_animated()]
         dsu.sort()
 
         for zorder, i, a in dsu:
@@ -1408,6 +1406,12 @@ class Axes(Artist):
         # optional artists
         for a in self.artists:
             a.draw(renderer)
+
+        # draw axes here, so they are on top of most things
+        if self.axison and not inframe:
+            self.xaxis.draw(renderer)
+            self.yaxis.draw(renderer)
+
 
 
         if self.legend_ is not None:
@@ -1480,11 +1484,12 @@ class Axes(Artist):
 
              mfc, mec, ms and mew are aliases for the longer property
              names, markerfacecolor, markeredgecolor, markersize and
-             markeredgewith.  
+             markeredgewith.
 
 
-        Return value is a length 2 tuple.  The first element is a list of
-        y symbol lines.  The second element is a list of error bar lines.
+        Return value is a length 2 tuple.  The first element is the
+        Line2D instance for the y symbol lines.  The second element is
+        a list of error bar lines.
         """
         if not self._hold: self.cla()
         # make sure all the args are iterable arrays
@@ -1705,8 +1710,8 @@ class Axes(Artist):
 
         The return values is (n, bins, patches)
 
-        If normed is true, the first element of the return tuple will be the
-        counts normalized to form a probability distribtion, ie,
+        If normed is true, the first element of the return tuple will
+        be the counts normalized to form a probability density, ie,
         n/(len(x)*dbin)
 
 
@@ -1743,7 +1748,7 @@ class Axes(Artist):
         When hold is True, subsequent plot commands will be added to
         the current axes.  When hold is False, the current axes and
         figure will be cleared on the next plot command
-            
+
         """
         if b is None: self._hold = not self._hold
         else: self._hold = b
@@ -1784,7 +1789,8 @@ class Axes(Artist):
                extent=None,
                shape=None,
                filternorm=1,
-               filterrad=4.0):
+               filterrad=4.0,
+               imlim=None):
         """
 
         IMSHOW(X, cmap=None, norm=None, aspect=None, interpolation=None,
@@ -1797,7 +1803,7 @@ class Axes(Artist):
         colormapping etc. See below for details
 
 
-        Display the image in X to current axes.  X may be a float array, a 
+        Display the image in X to current axes.  X may be a float array, a
         UInt8 array or a PIL image. If X is an array, X can have the following
         shapes:
 
@@ -1832,7 +1838,7 @@ class Axes(Artist):
             filterrad parameters
 
           * norm is a matplotlib.colors.normalize instance; default is
-            normalization().  This scales luminance -> 0-1 (only used for an 
+            normalization().  This scales luminance -> 0-1 (only used for an
             MxN float array).
 
           * vmin and vmax are used to scale a luminance image to 0-1.  If
@@ -1865,6 +1871,7 @@ class Axes(Artist):
            parameter, ie when interpolation is one of: 'sinc',
            'lanczos' or 'blackman'
 
+
     """
 
         if not self._hold: self.cla()
@@ -1885,8 +1892,9 @@ class Axes(Artist):
 
         corners = (xmin, ymin), (xmax, ymax)
         self.update_datalim(corners)
-        self.set_xlim((xmin, xmax))
-        self.set_ylim((ymin, ymax))
+        if self._autoscaleon:
+            self.set_xlim((xmin, xmax))
+            self.set_ylim((ymin, ymax))
         self.images.append(im)
 
         return im
@@ -1895,7 +1903,7 @@ class Axes(Artist):
         'return True is the point xwin, ywin (display coords) are in the Axes'
         return self.bbox.contains(xwin, ywin)
 
-    def hlines(self, y, xmin, xmax, fmt='k-'):
+    def hlines(self, y, xmin, xmax, fmt='k-', **kwargs):
         """
         HLINES(y, xmin, xmax, fmt='k-')
 
@@ -1904,11 +1912,18 @@ class Axes(Artist):
         respective values are constant, else the widths of the lines are
         determined by xmin and xmax
 
+        fmt is a plot format string, eg 'g--'
+        
+        kwargs are matplotlib.lines.Line2D kwargs
+
         Returns a list of line instances that were added
         """
         linestyle, marker, color = _process_plot_format(fmt)
 
-        # todo: fix me for y is scalar and xmin and xmax are iterable
+
+        if not iterable(y): y = [y]
+        if not iterable(xmin): xmin = [xmin]
+        if not iterable(xmax): xmax = [xmax]        
         y = asarray(y)
         xmin = asarray(xmin)
         xmax = asarray(xmax)
@@ -1928,6 +1943,7 @@ class Axes(Artist):
             line = Line2D(
                 [thisMin, thisMax], [thisY, thisY],
                 color=color, linestyle=linestyle, marker=marker,
+                **kwargs
                 )
             self.add_line( line )
             lines.append(line)
@@ -1968,7 +1984,7 @@ class Axes(Artist):
 
         The location codes are
 
-          'best' : 0,          
+          'best' : 0,
           'upper right'  : 1, (default)
           'upper left'   : 2,
           'lower left'   : 3,
@@ -2369,6 +2385,10 @@ class Axes(Artist):
             shadow=False
             ):
         """
+        PIE(x, explode=None, labels=None,
+            colors=('b', 'g', 'r', 'c', 'm', 'y', 'k', 'w'),
+            autopct=None, shadow=False)
+
         Make a pie chart of array x.  The fractional area of each wedge is
         given by x/sum(x).  If sum(x)<=1, then the values of x give the
         fractional area directly and the array will not be normalized.
@@ -2403,7 +2423,7 @@ class Axes(Artist):
           If autopct is not None, return (patches, texts, autotexts), where
           patches and texts are as above, and autotexts is a list of text
           instances for the numeric labels
-  """
+        """
         self.set_frame_on(False)
 
         x = asarray(x).astype(Float32)
@@ -2598,40 +2618,7 @@ class Axes(Artist):
 
         span  = self.dataLim.intervalx().span()
 
-        if span==0: span = 1/24.
-        
-        minutes = span*24*60
-        hours  = span*24
-        days   = span
-        weeks  = span/7.
-        months = span/31. # approx
-        years  = span/365.
-
-        numticks = 5
-        if years>numticks:
-            locator = YearLocator(int(years/numticks), tz=tz)  # define
-            fmt = '%Y'
-        elif months>numticks:
-            locator = MonthLocator(tz=tz)
-            fmt = '%b %Y'
-        elif weeks>numticks:
-            locator = WeekdayLocator(tz=tz)
-            fmt = '%a, %b %d'
-        elif days>numticks:
-            locator = DayLocator(interval=int(math.ceil(days/numticks)), tz=tz)
-            fmt = '%b %d'
-        elif hours>numticks:
-            locator = HourLocator(interval=int(math.ceil(hours/numticks)), tz=tz)
-            fmt = '%H:%M\n%b %d'
-        elif minutes>numticks:
-            locator = MinuteLocator(interval=int(math.ceil(minutes/numticks)), tz=tz)
-            fmt = '%H:%M:%S'
-        else:
-            locator = MinuteLocator(tz=tz)
-            fmt = '%H:%M:%S'
-
-
-        formatter = DateFormatter(fmt, tz=tz)
+        locator, formatter = date_ticker_factory(span, tz)
         self.xaxis.set_major_locator(locator)
         self.xaxis.set_major_formatter(formatter)
         self.autoscale_view()
@@ -2764,7 +2751,7 @@ class Axes(Artist):
         """
     SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
             vmin=None, vmax=None, alpha=1.0, linewidths=None,
-            faceted=True, **kwargs)        
+            faceted=True, **kwargs)
         Supported function signatures:
 
             SCATTER(x, y) - make a scatter plot of x vs y
@@ -2862,7 +2849,7 @@ class Axes(Artist):
 
         if faceted: edgecolors = None
         else: edgecolors = 'None'
-        
+
         collection = RegularPolyCollection(
             self.figure.dpi,
             numsides, rotation, scales,
@@ -3071,12 +3058,12 @@ class Axes(Artist):
             func(self)
 
 
-    def set_xlim(self, *args, **kwargs):    
+    def set_xlim(self, *args, **kwargs):
         """
         set_xlim(self, *args, **kwargs):
 
         Set the limits for the xaxis; v = [xmin, xmax]
-        
+
         set_xlim((valmin, valmax))
         set_xlim(valmin, valmax)
         set_xlim(xmin=1) # xmax unchanged
@@ -3085,20 +3072,20 @@ class Axes(Artist):
         Valid kwargs:
 
         xmin : the min of the xlim
-        xmax : the max of the xlim        
+        xmax : the max of the xlim
         emit : notify observers of lim change
-        
+
 
         Returns the current xlimits as a length 2 tuple
 
         ACCEPTS: len(2) sequence of floats
         """
-        
+
         vmin, vmax = self.get_xlim()
 
         xmin = popd(kwargs, 'xmin', None)
         xmax = popd(kwargs, 'xmax', None)
-        emit = popd(kwargs, 'emit', False)                
+        emit = popd(kwargs, 'emit', False)
         if len(args)!=0 and (xmin is not None or xmax is not None):
             raise TypeError('You cannot pass args and xmin/xmax kwargs')
 
@@ -3111,12 +3098,12 @@ class Axes(Artist):
             vmin, vmax = args
         else:
             raise ValueError('args must be length 0, 1 or 2')
-        
-            
-        
+
+
+
         if self.transData.get_funcx().get_type()==LOG10 and min(vmin, vmax)<=0:
             raise ValueError('Cannot set nonpositive limits with log transform')
-        
+
         self.viewLim.intervalx().set_bounds(vmin, vmax)
         if emit: self._send_xlim_event()
         return vmin, vmax
@@ -3193,12 +3180,12 @@ class Axes(Artist):
         return label
 
 
-    def set_ylim(self, *args, **kwargs):    
+    def set_ylim(self, *args, **kwargs):
         """
         set_ylim(self, *args, **kwargs):
 
         Set the limits for the yaxis; v = [ymin, ymax]
-        
+
         set_ylim((valmin, valmax))
         set_ylim(valmin, valmax)
         set_ylim(ymin=1) # ymax unchanged
@@ -3207,20 +3194,20 @@ class Axes(Artist):
         Valid kwargs:
 
         ymin : the min of the ylim
-        ymax : the max of the ylim        
+        ymax : the max of the ylim
         emit : notify observers of lim change
-        
+
 
         Returns the current ylimits as a length 2 tuple
 
         ACCEPTS: len(2) sequence of floats
         """
-        
+
         vmin, vmax = self.get_ylim()
 
         ymin = popd(kwargs, 'ymin', None)
         ymax = popd(kwargs, 'ymax', None)
-        emit = popd(kwargs, 'emit', False)                
+        emit = popd(kwargs, 'emit', False)
         if len(args)!=0 and (ymin is not None or ymax is not None):
             raise TypeError('You cannot pass args and ymin/ymax kwargs')
 
@@ -3233,12 +3220,12 @@ class Axes(Artist):
             vmin, vmax = args
         else:
             raise ValueError('args must be length 0, 1 or 2')
-        
-            
-        
+
+
+
         if self.transData.get_funcy().get_type()==LOG10 and min(vmin, vmax)<=0:
             raise ValueError('Cannot set nonpositive limits with log transform')
-        
+
         self.viewLim.intervaly().set_bounds(vmin, vmax)
         if emit: self._send_ylim_event()
         return vmin, vmax
@@ -3553,7 +3540,7 @@ class Axes(Artist):
         if funcy==LOG10: self.set_yscale('linear')
         elif funcy==IDENTITY: self.set_yscale('log')
 
-    def vlines(self, x, ymin, ymax, color='k'):
+    def vlines(self, x, ymin, ymax, fmt='k-', **kwargs):
         """
         VLINES(x, ymin, ymax, color='k')
 
@@ -3562,8 +3549,19 @@ class Axes(Artist):
         respective values are constant, else the heights of the lines are
         determined by ymin and ymax
 
+
+        fmt is a plot format string, eg 'g--'
+
+        kwargs are matplotlib.lines.Line2D kwargs
+        
         Returns a list of lines that were added
         """
+        linestyle, marker, color = _process_plot_format(fmt)
+        
+
+        if not iterable(x): x = [x]
+        if not iterable(ymin): ymin = [ymin]
+        if not iterable(ymax): ymax = [ymax]        
         x = asarray(x)
         ymin = asarray(ymin)
         ymax = asarray(ymax)
@@ -3583,7 +3581,9 @@ class Axes(Artist):
         lines = []
         for thisX, thisY in zip(x,Y):
             line = Line2D(
-                [thisX, thisX], thisY, color=color, linestyle='-',
+                [thisX, thisX], thisY,
+                color=color, linestyle=linestyle, marker=marker,
+                **kwargs
                 )
             self.add_line(line)
             lines.append(line)
@@ -3621,7 +3621,7 @@ class Axes(Artist):
         The connection id is is returned - you can use this with
         disconnect to disconnect from the axes event
 
-        """ 
+        """
 
         if s not in Axes._events:
             raise ValueError('You can only connect to the following axes events: %s' % ', '.join(Axes._events))
@@ -3645,14 +3645,14 @@ class Axes(Artist):
         is None, x, and y are in window coords, 0,0 = lower left.  Otherwise,
         trans is a matplotlib transform that specifies the coordinate system
         of x, y.
-        
+
         The selection of artists from amongst which the pick function
         finds an artist can be narrowed using the optional keyword
         argument among. If provided, this should be either a sequence
         of permitted artists or a function taking an artist as its
         argument and returning a true value if and only if that artist
         can be selected.
-        
+
         Note this algorithm calculates distance to the vertices of the
         polygon, so if you want to pick a patch, click on the edge!
         """
@@ -3703,6 +3703,65 @@ class Axes(Artist):
         ds = [ (dist(a),a) for a in artists]
         ds.sort()
         return ds[0][1]
+
+    def set_aspect(self,aspect='normal',fixLimits=False,alignment='center'):
+        """
+        Set aspect to 'normal' or 'equal'
+            'normal' means matplotlib determines aspect ratio
+            'equal' means scale on x and y axes will be set equal such that circle looks like circle
+            In future we may want to add a number as input to have a certain aspect ratio,
+            such as vertical scale exagerrated by 2.
+
+        fixLimits: False means data limits will be changed, but height and widths of axes preserved.
+                   True means height or width will be changed, but data limits preserved
+
+        alignment is 'center' or 'lowerleft', only used when fixLimits is True
+
+        ACCEPTS: str, boolean, str
+        """
+
+        self._aspect = aspect
+        if self._aspect == 'normal':
+            self.set_position( self._originalPosition )
+        elif self._aspect == 'equal':
+            figW,figH = self.get_figure().get_size_inches()
+            xmin,xmax = self.get_xlim()
+            ymin,ymax = self.get_ylim()
+            if fixLimits:  # Change size of axes
+                l,b,w,h = self._originalPosition  # Always start from original position
+                axW = w * figW; axH = h * figH
+                if (xmax-xmin) / axW > (ymax-ymin) / axH:  # y axis too long
+                    axH = axW * (ymax-ymin) / (xmax-xmin)
+                    if alignment == 'center':
+                        axc = b + 0.5 * h
+                        h = axH / figH; b = axc - 0.5 * h
+                    elif alignment == 'lowerleft':
+                        h = axH / figH
+                else:  # x axis too long
+                    axW = axH * (xmax-xmin) / (ymax-ymin)
+                    if alignment == 'center':
+                        axc = l + 0.5 * w
+                        w = axW / figW; l = axc - 0.5 * w
+                    elif alignment == 'lowerleft':
+                        w = axW / figW
+                self.set_position( (l,b,w,h) )
+            else:  # Change limits on axes
+                l,b,w,h = self.get_position()  # Keep size of subplot
+                axW = w * figW; axH = h * figH
+                if (xmax-xmin) / axW > (ymax-ymin) / axH:  # y limits too narrow
+                    dely = axH * (xmax-xmin) / axW
+                    yc = 0.5 * ( ymin + ymax )
+                    ymin = yc - 0.5*dely; ymax = yc + 0.5*dely
+                    self.set_ylim( ymin, ymax )
+                else:
+                    delx = axW * (ymax-ymin) / axH
+                    xc = 0.5 * ( xmin + xmax )
+                    xmin = xc - 0.5*delx; xmax = xc + 0.5*delx
+                    self.set_xlim( xmin, xmax )
+
+    def get_aspect(self):
+        """Get the aspect 'normal' or 'equal' """
+        return self._aspect
 
 
 class SubplotBase:
@@ -3764,7 +3823,7 @@ class SubplotBase:
         bottom = pars.bottom
         top = pars.top
         wspace = pars.wspace
-        hspace = pars.hspace        
+        hspace = pars.hspace
         totWidth = right-left
         totHeight = top-bottom
 
@@ -3800,7 +3859,7 @@ class SubplotBase:
             print 'self.numRows', self.numRows
             print 'self.numCols', self.numCols
 
-        
+
     def is_first_col(self):
         return self.colNum==0
 
@@ -3861,7 +3920,7 @@ class PolarAxes(Axes):
     def __init__(self, *args, **kwarg):
         Axes.__init__(self, *args, **kwarg)
         self.cla()
-        
+
     def _init_axis(self):
         "nuthin to do"
         pass
@@ -3899,7 +3958,7 @@ class PolarAxes(Axes):
 
         self.lines = []
         self.images = []
-        self.patches = []                
+        self.patches = []
         self.collections = []
         self.texts = []     # text in axis coords
 
@@ -3955,7 +4014,7 @@ class PolarAxes(Axes):
     def legend(self, *args, **kwargs):
         """
         LEGEND(*args, **kwargs)
-        Not implemented for polar yet -- use figlegend    
+        Not implemented for polar yet -- use figlegend
         """
         raise NotImplementedError('legend not implemented for polar yet -- use figlegend')
 

@@ -1,6 +1,6 @@
 /*
  * The Python Imaging Library.
- * $Id: _tkagg.cpp,v 1.6 2004/05/28 17:05:48 jaytmiller Exp $ 
+ * $Id: _tkagg.cpp,v 1.9 2005/08/08 17:57:05 cmoad Exp $ 
  *
  */
 
@@ -12,7 +12,9 @@
 #include <Python.h>
 #include <stdlib.h>
 
+#include "agg_basics.h"
 #include "_backend_agg.h"
+#include "_transforms.h"
 
 extern "C" {
 #ifdef __APPLE__
@@ -41,10 +43,17 @@ PyAggImagePhoto(ClientData clientdata, Tcl_Interp* interp,
     Tk_PhotoHandle photo;
     Tk_PhotoImageBlock block;
     PyObject* aggo;
+    
+    // vars for blitting
+    PyObject* bboxo;
+    Bbox* bbox;
+    agg::int8u *destbuffer;
+    double l,b,r,t;
+    int destx, desty, destwidth, destheight, deststride;
 
     long mode;
     long nval;
-    if (argc != 4) {
+    if (argc != 5) {
         Tcl_AppendResult(interp, "usage: ", argv[0],
                          " destPhoto srcImage", (char *) NULL);
         return TCL_ERROR;
@@ -69,6 +78,40 @@ PyAggImagePhoto(ClientData clientdata, Tcl_Interp* interp,
         return TCL_ERROR;
     }
 
+    /* check for bbox/blitting */
+    bboxo = (PyObject*)atol(argv[4]);
+    if (bboxo != Py_None) {
+      bbox = (Bbox*)bboxo;
+      l = bbox->ll_api()->x_api()->val();
+      b = bbox->ll_api()->y_api()->val();
+      r = bbox->ur_api()->x_api()->val();
+      t = bbox->ur_api()->y_api()->val();
+
+      destx = (int)l;
+      desty = (int)b;
+      destwidth = (int)(r-l);
+      destheight = (int)(t-b);
+      deststride = 4*destwidth;
+
+      destbuffer = new agg::int8u[deststride*destheight];
+      if (destbuffer == NULL) {
+	throw Py::MemoryError("_tkagg could not allocate memory for destbuffer");
+      }
+
+      agg::rendering_buffer destrbuf;
+      destrbuf.attach(destbuffer, destwidth, destheight, deststride);
+      pixfmt destpf(destrbuf);
+      renderer_base destrb(destpf);
+
+      agg::rect_base<int> region(destx, desty, (int)r, (int)t); 
+      destrb.copy_from(*aggRenderer->renderingBuffer, &region, 
+		       -destx, -desty);
+    } else {
+      bbox = NULL;
+      destbuffer = NULL;
+      destx = desty = destwidth = destheight = deststride = 0;
+    }
+
     /* setup tkblock */
     block.pixelSize = 1;
     if (mode == 0) {
@@ -87,16 +130,29 @@ PyAggImagePhoto(ClientData clientdata, Tcl_Interp* interp,
             block.pixelSize = 4;
             nval = 4;
         }
-    }    
-    block.width  = aggRenderer->get_width();
-    block.height = aggRenderer->get_height();
-    //std::cout << "w,h: " << block.width << " " << block.height << std::endl;
-    block.pitch = block.width * nval;
-    block.pixelPtr =  aggRenderer->pixBuffer;
-    /* Clear current contents */
-    Tk_PhotoBlank(photo);
-    /* Copy opaque block to photo image, and leave the rest to TK */
-    Tk_PhotoPutBlock(photo, &block, 0, 0, block.width, block.height);
+    }
+
+    if (bbox) {
+      
+      block.width  = destwidth;
+      block.height = destheight;
+      block.pitch = deststride;
+      block.pixelPtr = destbuffer;
+
+      Tk_PhotoPutBlock(photo, &block, destx, desty, destwidth, destheight);
+      delete [] destbuffer;
+
+    } else {
+      block.width  = aggRenderer->get_width();
+      block.height = aggRenderer->get_height();      
+      block.pitch = block.width * nval;
+      block.pixelPtr =  aggRenderer->pixBuffer;
+
+      /* Clear current contents */
+      Tk_PhotoBlank(photo);
+      /* Copy opaque block to photo image, and leave the rest to TK */
+      Tk_PhotoPutBlock(photo, &block, 0, 0, block.width, block.height);
+    }
 
     return TCL_OK;
 }

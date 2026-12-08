@@ -62,7 +62,7 @@ class FigureCanvasGTKAgg(FigureCanvasGTK, FigureCanvasAgg):
         hinch = h/dpival
         self.figure.set_figsize_inches(winch, hinch)
         self._need_redraw = True
-        
+        self.resize_event()
         if DEBUG: print 'FigureCanvasGTKAgg.configure_event end'        
         return True
     
@@ -74,7 +74,7 @@ class FigureCanvasGTKAgg(FigureCanvasGTK, FigureCanvasAgg):
         agg_to_gtk_drawable(self._pixmap, self.renderer._renderer, bbox)
         x, y, w, h = self.allocation
         self.window.draw_drawable (self.style.fg_gc[self.state], self._pixmap,
-                                   x, y, x, y, w, h)
+                                   0, 0, 0, 0, w, h)
 
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',

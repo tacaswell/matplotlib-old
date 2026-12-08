@@ -1,3 +1,4 @@
+'jdh'
 from __future__ import division, generators
 
 import math, sys
@@ -10,7 +11,7 @@ from numerix import absolute, arange, array, asarray, ones, divide,\
 import numerix.ma as ma
 
 import matplotlib.mlab
-from artist import Artist
+from artist import Artist, setp
 from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, \
      allequal, dict_delall, popd, popall, silent_list
@@ -35,7 +36,7 @@ from matplotlib.numerix.mlab import flipud, amin, amax
 from matplotlib import rcParams
 from patches import Patch, Rectangle, Circle, Polygon, Arrow, Wedge, Shadow, bbox_artist
 from table import Table
-from text import Text, _process_text_args
+from text import Text, TextWithDash, _process_text_args
 from transforms import Bbox, Point, Value, Affine, NonseparableTransformation
 from transforms import  FuncXY, Func, LOG10, IDENTITY, POLAR
 from transforms import get_bbox_transform, unit_bbox, one, origin, zero
@@ -80,7 +81,7 @@ def _process_plot_format(fmt):
     linestyle = 'None'
     marker = 'None'
     color = rcParams['lines.color']
-
+    
     # handle the multi char special cases and strip them from the
     # string
     if fmt.find('--')>=0:
@@ -263,6 +264,7 @@ class _process_plot_var_args:
 
         remaining = args
         while 1:
+            
             if len(remaining)==0: return
             if len(remaining)==1:
                 yield self._plot_1_arg(remaining[0], **kwargs)
@@ -317,6 +319,7 @@ class Axes(Artist):
                  sharex=None, # use Axes instance's xaxis info
                  sharey=None, # use Axes instance's yaxis info
                  label='',
+                 **kwargs
                  ):
         Artist.__init__(self)
         self._position = map(makeValue, rect)
@@ -349,11 +352,15 @@ class Axes(Artist):
 
         self.set_cursor_props((1,'k')) # set the cursor properties for axes
 
-        # a mapping from artists to 1 -- would use a set but we are
-        # python2.2 compliant
-        self.animated = {}  
-        self._lastRenderer = None
+        self._cachedRenderer = None
+        self.set_navigate(True)
 
+        # aspect ration atribute, and original position
+        self._aspect = 'normal'
+        self._originalPosition = self.get_position()
+        
+        if len(kwargs): setp(self, **kwargs)
+        
     def _init_axis(self):
         "move this out of __init__ because non-separable axes don't use it"
         self.xaxis = XAxis(self)
@@ -572,8 +579,9 @@ class Axes(Artist):
 
         """
 
+
         trans = blend_xy_sep_transform( self.transData, self.transAxes   )
-        verts = (xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)
+        verts = [(xmin, ymin), (xmin, ymax), (xmax, ymax), (xmax, ymin)]
         p = Polygon(verts, **kwargs)
         p.set_transform(trans)
         self.add_patch(p)
@@ -655,6 +663,8 @@ class Axes(Artist):
 
         self.images = []
 
+        self._autoscaleon = True
+        
         self.grid(self._gridOn)
         self.title =  Text(
             x=0.5, y=1.02, text='',
@@ -706,6 +716,7 @@ class Axes(Artist):
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
         self.dataLim.update(xys, not self.has_data())
+        
 
     def update_datalim_numerix(self, x, y):
         'Update the data lim bbox with seq of xy tups'
@@ -742,7 +753,12 @@ class Axes(Artist):
         return [ self.transData.inverse_xy_tup(xy) for xy in xys]
 
     def add_patch(self, p):
-        'Add a line to the list of plot lines'
+        """
+        Add a patch to the list of Axes patches; the clipbox will be
+        set to the Axes clipping box.  If the transform is not set, it
+        wil be set to self.transData.
+        """
+
         self._set_artist_props(p)
         p.set_clip_box(self.bbox)
         xys = self._get_verts_in_data_coords(
@@ -761,6 +777,7 @@ class Axes(Artist):
         'autoscale the view limits using the data limits'
         # if image data only just use the datalim
 
+        if not self._autoscaleon: return
         if (len(self.images)>0 and
             len(self.lines)==0 and
             len(self.patches)==0):
@@ -770,12 +787,13 @@ class Axes(Artist):
             self.set_ylim(self.dataLim.intervaly().get_bounds())
             return
 
+
         locator = self.xaxis.get_major_locator()
         self.set_xlim(locator.autoscale())
-
         locator = self.yaxis.get_major_locator()
         self.set_ylim(locator.autoscale())
-
+        
+        if self._aspect == 'equal': self.set_aspect('equal')
 
     def quiver(self, U, V, *args, **kwargs ):
         """
@@ -1243,7 +1261,7 @@ class Axes(Artist):
     
     
     def cohere(self, x, y, NFFT=256, Fs=2, detrend=detrend_none,
-               window=window_hanning, noverlap=0):
+               window=window_hanning, noverlap=0, **kwargs):
         """
         COHERE(x, y, NFFT=256, Fs=2, detrend=detrend_none,
               window=window_hanning, noverlap=0)
@@ -1258,6 +1276,8 @@ class Axes(Artist):
 
         See the PSD help for a description of the optional parameters.
 
+        kwargs are applied to the lines
+
         Returns the tuple Cxy, freqs
 
         Refs: Bendat & Piersol -- Random Data: Analysis and Measurement
@@ -1266,7 +1286,7 @@ class Axes(Artist):
         if not self._hold: self.cla()
         cxy, freqs = matplotlib.mlab.cohere(x, y, NFFT, Fs, detrend, window, noverlap)
 
-        self.plot(freqs, cxy)
+        self.plot(freqs, cxy, **kwargs)
         self.set_xlabel('Frequency')
         self.set_ylabel('Coherence')
         self.grid(True)
@@ -1316,8 +1336,34 @@ class Axes(Artist):
 
         return pxy, freqs
 
-    def draw(self, renderer):
+    def draw_artist(self, a):
+        """
+        This method can only be used after an initial draw which
+        caches the renderer.  It is used to efficiently update Axes
+        data (axis ticks, labels, etc are not updated)        
+        """
+        assert self._cachedRenderer is not None
+        a.draw(self._cachedRenderer)
+
+    def redraw_in_frame(self):
+        """
+        This method can only be used after an initial draw which
+        caches the renderer.  It is used to efficiently update Axes
+        data (axis ticks, labels, etc are not updated)        
+        """
+        assert self._cachedRenderer is not None
+        self.draw(self._cachedRenderer, inframe=True)
+
+    def get_renderer_cache(self):
+        return self._cachedRenderer
+    
+    def draw(self, renderer=None, inframe=False):
         "Draw everything (plot lines, axes, labels)"
+        if renderer is None:
+            renderer = self._cachedRenderer
+
+        if renderer is None:
+            raise RuntimeError('No renderer defined')
         if not self.get_visible(): return
         renderer.open_group('axes')
 
@@ -1334,22 +1380,16 @@ class Axes(Artist):
             # make a composite image blending alpha
             # list of (_image.Image, ox, oy)
 
-            if not allequal([im.origin for im in self.images]):
-                raise ValueError('Composite images with different origins not supported')
-            else:
-                    origin = self.images[0].origin
 
-            ims = [(im.make_image(renderer),0,0) for im in self.images if im.get_visible()]
+            ims = [(im.make_image(),0,0) for im in self.images if im.get_visible()]
 
 
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
-            ox = l
-            oy = self.figure.bbox.height()-(b+h)
-            renderer.draw_image(ox, oy, im, origin, self.bbox)
+            renderer.draw_image(l, b, im, self.bbox)
 
-        if self.axison:
+        if self.axison and not inframe:
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
@@ -1363,7 +1403,7 @@ class Axes(Artist):
 
         # keep track of i to guarantee stable sort for python 2.2
         dsu = [ (a.zorder, i, a) for i, a in enumerate(artists)
-                if a not in self.animated]
+                if not a.get_animated()]
         dsu.sort()
 
         for zorder, i, a in dsu:
@@ -1387,11 +1427,11 @@ class Axes(Artist):
         self.transAxes.thaw()  # release the lazy objects
         renderer.close_group('axes')
 
-        if len(self.animated):
-            self._lastRenderer = renderer
-            renderer.cache()
+        self._cachedRenderer = renderer
 
-    def draw_animate(self):
+
+    def __draw_animate(self):
+        # ignore for now; broken
         if self._lastRenderer is None:
             raise RuntimeError('You must first call ax.draw()')
         dsu = [(a.zorder, a) for a in self.animated.keys()]
@@ -1435,10 +1475,23 @@ class Axes(Artist):
             barsabove, if True, will plot the errorbars above the plot symbols
             - default is below
 
-            kwargs are passed on to the plot command for the markers
+            kwargs are passed on to the plot command for the markers.
+              So you can add additional key=value pairs to control the
+              errorbar markers.  For example, this code makes big red
+              squares with thick green edges
 
-        Return value is a length 2 tuple.  The first element is a list of
-        y symbol lines.  The second element is a list of error bar lines.
+              >>> x,y,yerr = rand(3,10)
+              >>> errorbar(x, y, yerr, marker='s',
+                           mfc='red', mec='green', ms=20, mew=4)
+
+             mfc, mec, ms and mew are aliases for the longer property
+             names, markerfacecolor, markeredgecolor, markersize and
+             markeredgewith.  
+
+
+        Return value is a length 2 tuple.  The first element is the
+        Line2D instance for the y symbol lines.  The second element is
+        a list of error bar lines.
         """
         if not self._hold: self.cla()
         # make sure all the args are iterable arrays
@@ -1622,6 +1675,25 @@ class Axes(Artist):
         'Return the y ticks as a list of locations'
         return self.yaxis.get_ticklocs()
 
+    def get_frame_on(self):
+        """
+        Get whether the axes rectangle patch is drawn
+        """
+        return self._frameon
+
+    def get_navigate(self):
+        """
+        Get whether the axes responds to navigation commands
+        """
+        return self._navigate
+
+
+    def get_autoscale_on(self):
+        """
+        Get whether autoscaling is applied on plot commands
+        """
+        return self._autoscaleon
+
     def grid(self, b=None):
         """
         Set the axes grids on or off; b is a boolean
@@ -1630,9 +1702,10 @@ class Axes(Artist):
         self.xaxis.grid(b)
         self.yaxis.grid(b)
 
-    def hist(self, x, bins=10, normed=0, bottom=0, **kwargs):
+    def hist(self, x, bins=10, normed=0, bottom=0,
+             orientation='vertical', **kwargs):
         """
-        HIST(x, bins=10, normed=0, bottom=0)
+        HIST(x, bins=10, normed=0, bottom=0, orientiation='vertical', **kwargs)
 
         Compute the histogram of x.  bins is either an integer number of
         bins or a sequence giving the bins.  x are the data to be binned.
@@ -1643,12 +1716,20 @@ class Axes(Artist):
         counts normalized to form a probability distribtion, ie,
         n/(len(x)*dbin)
 
-        kwargs are used to update the properties of the hist bars
+
+        orientation = 'horizontal' | 'vertical'.  If horizontal, barh
+        will be used and the "bottom" kwarg will be the left.
+
+        kwargs are used to update the properties of the
+        hist bars
         """
         if not self._hold: self.cla()
         n,bins = matplotlib.mlab.hist(x, bins, normed)
         width = 0.9*(bins[1]-bins[0])
-        patches = self.bar(bins, n, width=width, bottom=bottom)
+        if orientation=='horizontal':
+            patches = self.barh(n, bins, height=width, left=bottom)
+        else:
+            patches = self.bar(bins, n, width=width, bottom=bottom)
         for p in patches:
             p.update(kwargs)
         return n, bins, silent_list('Patch', patches)
@@ -1682,6 +1763,21 @@ class Axes(Artist):
         """
         self._frameon = b
 
+    def set_navigate(self, b):
+        """
+        Set whether the axes responds to navigation toolbar commands
+
+        ACCEPTS: True|False
+        """
+        self._navigate = b
+
+    def set_autoscale_on(self, b):
+        """
+        Set whether the axes rectangle patch is drawn
+
+        ACCEPTS: True|False
+        """
+        self._autoscaleon = b
 
     def imshow(self, X,
                cmap = None,
@@ -1695,7 +1791,8 @@ class Axes(Artist):
                extent=None,
                shape=None,
                filternorm=1,
-               filterrad=4.0):
+               filterrad=4.0,
+               imlim=None):
         """
 
         IMSHOW(X, cmap=None, norm=None, aspect=None, interpolation=None,
@@ -1708,29 +1805,20 @@ class Axes(Artist):
         colormapping etc. See below for details
 
 
-        Display the image in X to current axes.  X may be a float array or a
-        PIL image. If X is a float array, X can have the following shapes
+        Display the image in X to current axes.  X may be a float array, a 
+        UInt8 array or a PIL image. If X is an array, X can have the following
+        shapes:
 
-            MxN    : luminance (grayscale)
+            MxN    : luminance (grayscale, float array only)
 
-            MxNx3  : RGB
+            MxNx3  : RGB (float or UInt8 array)
 
-            MxNx4  : RGBA
+            MxNx4  : RGBA (float or UInt8 array)
+
+        The value for each component of MxNx3 and MxNx4 float arrays should be
+        in the range 0.0 to 1.0; MxN float arrays may be normalised.
 
         A matplotlib.image.AxesImage instance is returned
-
-
-        Alternative form:
-
-        IMSHOW(BUFFER, aspect=None, interpolation=None, vmax=None, 
-               origin=None, extent=None, shape=SHAPE)
-
-        Display a buffer of shape shape stored in 4 byte per pixel, RGBA 
-		form.  BUFFER can be any read-only or writable buffer (eg: string
-        or array.array); writable buffers will be altered when shown.
-		SHAPE is required and should be a tupple of length 2:
-        (width, height).  Allowed keyword arguments cmap, norm, alpha, vmin
-        and vmax are ignored.
 
         The following kwargs are allowed:
 
@@ -1752,8 +1840,8 @@ class Axes(Artist):
             filterrad parameters
 
           * norm is a matplotlib.colors.normalize instance; default is
-            normalization().  This scales luminance -> 0-1 (Ignored when X is
-            PIL image).
+            normalization().  This scales luminance -> 0-1 (only used for an 
+            MxN float array).
 
           * vmin and vmax are used to scale a luminance image to 0-1.  If
             either is None, the min and max of the luminance values will be
@@ -1785,6 +1873,7 @@ class Axes(Artist):
            parameter, ie when interpolation is one of: 'sinc',
            'lanczos' or 'blackman'
 
+
     """
 
         if not self._hold: self.cla()
@@ -1798,7 +1887,6 @@ class Axes(Artist):
         if norm is None and shape is None:
             im.set_clim(vmin, vmax)
 
-        #im.set_data(X, shape)
         im.set_data(X)
         im.set_alpha(alpha)
 
@@ -1806,8 +1894,9 @@ class Axes(Artist):
 
         corners = (xmin, ymin), (xmax, ymax)
         self.update_datalim(corners)
-        self.set_xlim((xmin, xmax))
-        self.set_ylim((ymin, ymax))
+        if self._autoscaleon:
+            self.set_xlim((xmin, xmax))
+            self.set_ylim((ymin, ymax))
         self.images.append(im)
 
         return im
@@ -1816,7 +1905,7 @@ class Axes(Artist):
         'return True is the point xwin, ywin (display coords) are in the Axes'
         return self.bbox.contains(xwin, ywin)
 
-    def hlines(self, y, xmin, xmax, fmt='k-'):
+    def hlines(self, y, xmin, xmax, fmt='k-', **kwargs):
         """
         HLINES(y, xmin, xmax, fmt='k-')
 
@@ -1825,11 +1914,18 @@ class Axes(Artist):
         respective values are constant, else the widths of the lines are
         determined by xmin and xmax
 
+        fmt is a plot format string, eg 'g--'
+        
+        kwargs are matplotlib.lines.Line2D kwargs
+
         Returns a list of line instances that were added
         """
         linestyle, marker, color = _process_plot_format(fmt)
 
-        # todo: fix me for y is scalar and xmin and xmax are iterable
+
+        if not iterable(y): y = [y]
+        if not iterable(xmin): xmin = [xmin]
+        if not iterable(xmax): xmax = [xmax]        
         y = asarray(y)
         xmin = asarray(xmin)
         xmax = asarray(xmax)
@@ -1849,6 +1945,7 @@ class Axes(Artist):
             line = Line2D(
                 [thisMin, thisMax], [thisY, thisY],
                 color=color, linestyle=linestyle, marker=marker,
+                **kwargs
                 )
             self.add_line( line )
             lines.append(line)
@@ -1926,6 +2023,7 @@ class Axes(Artist):
             handles.extend(self.patches)
             handles.extend([c for c in self.collections if isinstance(c, LineCollection)])
             return handles
+
 
         if len(args)==0:
             handles = []
@@ -2289,6 +2387,10 @@ class Axes(Artist):
             shadow=False
             ):
         """
+        PIE(x, explode=None, labels=None,
+            colors=('b', 'g', 'r', 'c', 'm', 'y', 'k', 'w'),
+            autopct=None, shadow=False)
+
         Make a pie chart of array x.  The fractional area of each wedge is
         given by x/sum(x).  If sum(x)<=1, then the values of x give the
         fractional area directly and the array will not be normalized.
@@ -2323,7 +2425,7 @@ class Axes(Artist):
           If autopct is not None, return (patches, texts, autotexts), where
           patches and texts are as above, and autotexts is a list of text
           instances for the numeric labels
-  """
+        """
         self.set_frame_on(False)
 
         x = asarray(x).astype(Float32)
@@ -2496,7 +2598,7 @@ class Axes(Artist):
 
     def plot_date(self, d, y, fmt='bo', tz=None, **kwargs):
         """
-        PLOT_DATE(d, y, converter, fmt='bo', tz=None, **kwargs)
+        PLOT_DATE(d, y, fmt='bo', tz=None, **kwargs)
 
         d is a sequence of dates represented as float days since
         0001-01-01 UTC and y are the y values at those dates.  fmt is
@@ -2518,8 +2620,8 @@ class Axes(Artist):
 
         span  = self.dataLim.intervalx().span()
 
-        if span==0: span = SEC_PER_HOUR
-
+        if span==0: span = 1/24.
+        
         minutes = span*24*60
         hours  = span*24
         days   = span
@@ -2538,17 +2640,18 @@ class Axes(Artist):
             locator = WeekdayLocator(tz=tz)
             fmt = '%a, %b %d'
         elif days>numticks:
-            locator = DayLocator(interval=math.ceil(days/numticks), tz=tz)
+            locator = DayLocator(interval=int(math.ceil(days/numticks)), tz=tz)
             fmt = '%b %d'
         elif hours>numticks:
-            locator = HourLocator(interval=math.ceil(hours/numticks), tz=tz)
+            locator = HourLocator(interval=int(math.ceil(hours/numticks)), tz=tz)
             fmt = '%H:%M\n%b %d'
         elif minutes>numticks:
-            locator = MinuteLocator(interval=math.ceil(minutes/numticks), tz=tz)
+            locator = MinuteLocator(interval=int(math.ceil(minutes/numticks)), tz=tz)
             fmt = '%H:%M:%S'
         else:
             locator = MinuteLocator(tz=tz)
             fmt = '%H:%M:%S'
+
 
         formatter = DateFormatter(fmt, tz=tz)
         self.xaxis.set_major_locator(locator)
@@ -2681,9 +2784,9 @@ class Axes(Artist):
                     faceted=True,
                     **kwargs):
         """
-        SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
-                vmin=None, vmax=None, alpha=1.0)
-
+    SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
+            vmin=None, vmax=None, alpha=1.0, linewidths=None,
+            faceted=True, **kwargs)        
         Supported function signatures:
 
             SCATTER(x, y) - make a scatter plot of x vs y
@@ -3403,7 +3506,8 @@ class Axes(Artist):
         return table
 
 
-    def text(self, x, y, s, fontdict=None, **kwargs):
+    def text(self, x, y, s, fontdict=None,
+             withdash=False, **kwargs):
         """
         TEXT(x, y, s, fontdict=None, **kwargs)
 
@@ -3412,6 +3516,9 @@ class Axes(Artist):
           fontdict is a dictionary to override the default text properties.
           If fontdict is None, the defaults are determined by your rc
           parameters.
+
+          withdash=True will create a TextWithDash instance instead
+          of a Text instance.
 
         Individual keyword arguemnts can be used to override any given
         parameter
@@ -3437,9 +3544,20 @@ class Axes(Artist):
             'transform' : self.transData,
             }
 
-        t = Text(
-            x=x, y=y, text=s,
-            )
+        # At some point if we feel confident that TextWithDash
+        # is robust as a drop-in replacement for Text and that
+        # the performance impact of the heavier-weight class
+        # isn't too significant, it may make sense to eliminate
+        # the withdash kwarg and simply delegate whether there's
+        # a dash to TextWithDash and dashlength.
+        if withdash:
+            t = TextWithDash(
+                x=x, y=y, text=s,
+                )
+        else:
+            t = Text(
+                x=x, y=y, text=s,
+                )
         self._set_artist_props(t)
 
         t.update(default)
@@ -3457,7 +3575,7 @@ class Axes(Artist):
         if funcy==LOG10: self.set_yscale('linear')
         elif funcy==IDENTITY: self.set_yscale('log')
 
-    def vlines(self, x, ymin, ymax, color='k'):
+    def vlines(self, x, ymin, ymax, fmt='k-', **kwargs):
         """
         VLINES(x, ymin, ymax, color='k')
 
@@ -3466,8 +3584,19 @@ class Axes(Artist):
         respective values are constant, else the heights of the lines are
         determined by ymin and ymax
 
+
+        fmt is a plot format string, eg 'g--'
+
+        kwargs are matplotlib.lines.Line2D kwargs
+        
         Returns a list of lines that were added
         """
+        linestyle, marker, color = _process_plot_format(fmt)
+        
+
+        if not iterable(x): x = [x]
+        if not iterable(ymin): ymin = [ymin]
+        if not iterable(ymax): ymax = [ymax]        
         x = asarray(x)
         ymin = asarray(ymin)
         ymax = asarray(ymax)
@@ -3487,7 +3616,9 @@ class Axes(Artist):
         lines = []
         for thisX, thisY in zip(x,Y):
             line = Line2D(
-                [thisX, thisX], thisY, color=color, linestyle='-',
+                [thisX, thisX], thisY,
+                color=color, linestyle=linestyle, marker=marker,
+                **kwargs
                 )
             self.add_line(line)
             lines.append(line)
@@ -3543,13 +3674,20 @@ class Axes(Artist):
                     self._connected[key].remove(item)
                     return
 
-    def pick(self, x, y, trans=None):
+    def pick(self, x, y, trans=None, among=None):
         """
         Return the artist under point that is closest to the x, y.  if trans
         is None, x, and y are in window coords, 0,0 = lower left.  Otherwise,
         trans is a matplotlib transform that specifies the coordinate system
         of x, y.
-
+        
+        The selection of artists from amongst which the pick function
+        finds an artist can be narrowed using the optional keyword
+        argument among. If provided, this should be either a sequence
+        of permitted artists or a function taking an artist as its
+        argument and returning a true value if and only if that artist
+        can be selected.
+        
         Note this algorithm calculates distance to the vertices of the
         polygon, so if you want to pick a patch, click on the edge!
         """
@@ -3587,10 +3725,78 @@ class Axes(Artist):
             return dist_x_y(xywin, asarray(xt), asarray(yt))
 
         artists = self.lines + self.patches + self.texts
+        if callable(among):
+            artists = filter(test, artists)
+        elif iterable(among):
+            amongd = dict([(k,1) for k in among])
+            artists = [a for a in artists if a in amongd]
+        elif among is None:
+            pass
+        else:
+            raise ValueError('among mut be callable or iterable')
         if not len(artists): return None
         ds = [ (dist(a),a) for a in artists]
         ds.sort()
         return ds[0][1]
+
+    def set_aspect(self,aspect='normal',fixLimits=False,alignment='center'):
+        """
+        Set aspect to 'normal' or 'equal'
+            'normal' means matplotlib determines aspect ratio
+            'equal' means scale on x and y axes will be set equal such that circle looks like circle
+            In future we may want to add a number as input to have a certain aspect ratio,
+            such as vertical scale exagerrated by 2.
+
+        fixLimits: False means data limits will be changed, but height and widths of axes preserved.
+                   True means height or width will be changed, but data limits preserved
+
+        alignment is 'center' or 'lowerleft', only used when fixLimits is True
+
+        ACCEPTS: str, boolean, str
+        """
+
+        self._aspect = aspect
+        if self._aspect == 'normal':
+            self.set_position( self._originalPosition )
+        elif self._aspect == 'equal':
+            figW,figH = self.get_figure().get_size_inches()
+            xmin,xmax = self.get_xlim()
+            ymin,ymax = self.get_ylim()
+            if fixLimits:  # Change size of axes
+                l,b,w,h = self._originalPosition  # Always start from original position 
+                axW = w * figW; axH = h * figH
+                if (xmax-xmin) / axW > (ymax-ymin) / axH:  # y axis too long
+                    axH = axW * (ymax-ymin) / (xmax-xmin)
+                    if alignment == 'center':
+                        axc = b + 0.5 * h
+                        h = axH / figH; b = axc - 0.5 * h
+                    elif alignment == 'lowerleft':
+                        h = axH / figH
+                else:  # x axis too long
+                    axW = axH * (xmax-xmin) / (ymax-ymin)
+                    if alignment == 'center':
+                        axc = l + 0.5 * w
+                        w = axW / figW; l = axc - 0.5 * w
+                    elif alignment == 'lowerleft':
+                        w = axW / figW
+                self.set_position( (l,b,w,h) )
+            else:  # Change limits on axes
+                l,b,w,h = self.get_position()  # Keep size of subplot
+                axW = w * figW; axH = h * figH
+                if (xmax-xmin) / axW > (ymax-ymin) / axH:  # y limits too narrow
+                    dely = axH * (xmax-xmin) / axW
+                    yc = 0.5 * ( ymin + ymax )
+                    ymin = yc - 0.5*dely; ymax = yc + 0.5*dely
+                    self.set_ylim( ymin, ymax )
+                else:
+                    delx = axW * (ymax-ymin) / axH
+                    xc = 0.5 * ( xmin + xmax )
+                    xmin = xc - 0.5*delx; xmax = xc + 0.5*delx
+                    self.set_xlim( xmin, xmax )
+
+    def get_aspect(self):
+        """Get the aspect 'normal' or 'equal' """
+        return self._aspect
 
 
 class SubplotBase:
@@ -3608,33 +3814,59 @@ class SubplotBase:
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
 
-    def __init__(self, *args):
-        # Axes __init__ below
+    def __init__(self, fig, *args, **kwargs):
+        """
+        fig is a figure instance
+
+        args is a varargs to specify the subplot
+
+        """
+
+        self.figure = fig
 
         if len(args)==1:
-            s = str(*args)
+            s = str(args[0])
             if len(s) != 3:
-                raise ValueError, 'Argument to subplot must be a 3 digits long'
+                raise ValueError('Argument to subplot must be a 3 digits long')
             rows, cols, num = map(int, s)
         elif len(args)==3:
             rows, cols, num = args
         else:
-            raise ValueError, 'Illegal argument to subplot'
+            raise ValueError(  'Illegal argument to subplot')
+
+
         total = rows*cols
         num -= 1    # convert from matlab to python indexing ie num in range(0,total)
         if num >= total:
-            raise ValueError, 'Subplot number exceeds total subplots'
-        left, right = .125, .9
-        bottom, top = .11, .9
-        rat = 0.2             # ratio of fig to seperator for multi row/col figs
+            raise ValueError( 'Subplot number exceeds total subplots')
+        self._rows = rows
+        self._cols = cols
+        self._num = num
+
+        self.update_params()
+
+    def update_params(self):
+        'update the subplot position from fig.subplotpars'
+
+        rows = self._rows
+        cols = self._cols
+        num = self._num
+
+        pars = self.figure.subplotpars
+        left = pars.left
+        right = pars.right
+        bottom = pars.bottom
+        top = pars.top
+        wspace = pars.wspace
+        hspace = pars.hspace        
         totWidth = right-left
         totHeight = top-bottom
 
-        figH = totHeight/(rows + rat*(rows-1))
-        sepH = rat*figH
+        figH = totHeight/(rows + hspace*(rows-1))
+        sepH = hspace*figH
 
-        figW = totWidth/(cols + rat*(cols-1))
-        sepW = rat*figW
+        figW = totWidth/(cols + wspace*(cols-1))
+        sepW = wspace*figW
 
         rowNum, colNum =  divmod(num, cols)
 
@@ -3650,6 +3882,19 @@ class SubplotBase:
         self.numRows = rows
         self.numCols = cols
 
+        if 0:
+            print 'rcn', rows, cols, num
+            print 'lbrt', left, bottom, right, top
+            print 'self.figBottom', self.figBottom
+            print 'self.figLeft', self.figLeft
+            print 'self.figW', self.figW
+            print 'self.figH', self.figH
+            print 'self.rowNum', self.rowNum
+            print 'self.colNum', self.colNum
+            print 'self.numRows', self.numRows
+            print 'self.numCols', self.numCols
+
+        
     def is_first_col(self):
         return self.colNum==0
 
@@ -3678,7 +3923,7 @@ class Subplot(SubplotBase, Axes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args)
+        SubplotBase.__init__(self, fig, *args)
         Axes.__init__(self, fig, [self.figLeft, self.figBottom,
                                   self.figW, self.figH], **kwargs)
 
@@ -3816,7 +4061,7 @@ class PolarAxes(Axes):
         raise NotImplementedError('legend not implemented for polar axes')
 
     def autoscale_view(self):
-
+        'set the view limits to include all the data in the axes'
         self.rintd.set_bounds(0, self.get_rmax())
         rmin, rmax = self.rlocator.autoscale()
         self.rintv.set_bounds(rmin, rmax)
@@ -4054,7 +4299,7 @@ class PolarSubplot(SubplotBase, PolarAxes):
       Subplot(211)    # 2 rows, 1 column, first (upper) plot
     """
     def __init__(self, fig, *args, **kwargs):
-        SubplotBase.__init__(self, *args)
+        SubplotBase.__init__(self, fig, *args)
         PolarAxes.__init__(self, fig, [self.figLeft, self.figBottom, self.figW, self.figH], **kwargs)
 
 

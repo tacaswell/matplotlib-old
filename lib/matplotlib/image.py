@@ -117,7 +117,7 @@ ACCEPTS: float
         self._imcache = None
         cm.ScalarMappable.changed(self)
 
-    def make_image(self, flipy):
+    def make_image(self):
         if self._A is not None:
             if self._imcache is None:
                 if self._A.typecode() == UInt8:
@@ -133,6 +133,10 @@ ACCEPTS: float
 
 
         bg = colorConverter.to_rgba(self.axes.get_frame().get_facecolor(), 0)
+
+        if self.origin=='upper':
+            im.flipud_in()
+
         im.set_bg( *bg)
         im.is_grayscale = (self.cmap.name == "gray" and
                            len(self._A.shape) == 2)
@@ -159,10 +163,13 @@ ACCEPTS: float
 
         # the viewport translation
         tx = (xmin-self.axes.viewLim.xmin())/dxintv * numcols
-        if flipy: 
-            ty = -(ymax-self.axes.viewLim.ymax())/dyintv * numrows
-        else:
-            ty = (ymin-self.axes.viewLim.ymin())/dyintv * numrows
+
+        
+        #if flipy: 
+        #    ty = -(ymax-self.axes.viewLim.ymax())/dyintv * numrows
+        #else:
+        #    ty = (ymin-self.axes.viewLim.ymin())/dyintv * numrows
+        ty = (ymin-self.axes.viewLim.ymin())/dyintv * numrows
 
         l, b, widthDisplay, heightDisplay = self.axes.bbox.get_bounds()
 
@@ -186,23 +193,18 @@ ACCEPTS: float
         #print tx, ty, sx, sy, rx, ry, widthDisplay, heightDisplay
         im.resize(int(widthDisplay+0.5), int(heightDisplay+0.5),
                   norm=self._filternorm, radius=self._filterrad)
+
+        if self.origin=='upper':
+            im.flipud_in()
+
         return im
     
+
     def draw(self, renderer, *args, **kwargs):
         if not self.get_visible(): return 
-        isUpper = self.origin=='upper'
-        flipy = renderer.flipy()
-
-        im = self.make_image(isUpper)
+        im = self.make_image()
         l, b, widthDisplay, heightDisplay = self.axes.bbox.get_bounds()
-        if isUpper:
-            #offset is distance from top of figure
-            oy = self.axes.figure.bbox.height()-(b+heightDisplay)
-            renderer.draw_image(l, oy, im, self.origin, self.axes.bbox)
-        else:
-            # compute the location of the origin
-            oy = b
-            renderer.draw_image(l, oy, im, self.origin, self.axes.bbox)
+        renderer.draw_image(l, b, im, self.axes.bbox)
 
     def write_png(self, fname):
         """Write the image to png file with fname"""
@@ -228,7 +230,7 @@ ACCEPTS: numeric/numarray/PIL Image A"""
             self._A = X
 
         self._imcache =None
-
+        
     def set_array(self, A):
         """
 retained for backwards compatibility - use set_data instead

@@ -61,7 +61,7 @@ function getSnippet(id, url) {
   You can generate plots, histograms, power spectra, bar charts,
   errorcharts, scatterplots, etc, with just a few lines of code.
   For a sampling, see the <a href="{{ pathto('users/screenshots') }}">screenshots</a>, <a href="{{ pathto('gallery') }}">thumbnail</a> gallery,  and
-    <a href="examples/index.html">examples</a> directory</p>
+    <a href="{{ pathto('examples/index') }}">examples</a> directory</p>
 
 <p>For simple plotting the <tt>pyplot</tt> interface provides a
   MATLAB-like interface, particularly when combined
@@ -98,9 +98,7 @@ function getSnippet(id, url) {
 
   <h1>Installation</h1>
 
-  Visit the
-  <a href="http://matplotlib.org/users/installing.html">matplotlib
-  installation instructions.</a>.
+  Visit the <a href="{{ pathto('users/installing') }}">matplotlib installation instructions</a>.
 
   <h1>Documentation</h1>
 
@@ -112,8 +110,8 @@ function getSnippet(id, url) {
   </script>
 
   <p>Trying to learn how to do a particular kind of plot?  Check out
-  the <a href="gallery.html">gallery</a>, <a href="examples/index.html">examples</a>,
-  or the <a href="api/pyplot_summary.html">list of plotting
+  the <a href="{{ pathto('gallery') }}">gallery</a>, <a href="{{ pathto('examples/index') }}">examples</a>,
+  or the <a href="{{ pathto('api/pyplot_summary') }}">list of plotting
   commands</a>.</p>
 
   <h4>Other learning resources</h4>
@@ -147,9 +145,7 @@ but it is a good idea to ping us on the mailing list too.</p>
 
 <p>To keep up to date with what's going on in matplotlib, see
 the <a href="{{ pathto('users/whats_new.html', 1) }}">what's new
-page</a>, the more detailed <a href="{{ pathto('_static/CHANGELOG', 1)
-}}">changelog</a> or browse
-the <a href="https://github.com/matplotlib/matplotlib">source
+page</a> or browse the <a href="https://github.com/matplotlib/matplotlib">source
 code</a>.  Anything that could require changes to your existing code
 is logged in the <a href="{{ pathto('api/api_changes.html', 1) }}">api
 changes</a> file.</p>
@@ -160,7 +156,11 @@ changes</a> file.</p>
 including a choice of two projection and mapping toolkits <a href="http://matplotlib.org/basemap">basemap</a> and
 <a href="http://scitools.org.uk/cartopy/docs/latest">cartopy</a>,
 3d plotting with <a href="{{ pathto('mpl_toolkits/mplot3d/index') }}">mplot3d</a>,
-axes and axis helpers in <a href="{{ pathto('mpl_toolkits/axes_grid/index') }}">axes_grid</a> and more.
+axes and axis helpers in <a href="{{ pathto('mpl_toolkits/axes_grid/index') }}">axes_grid</a>,
+several higher-level plotting interfaces
+    <a href="http://web.stanford.edu/~mwaskom/software/seaborn">seaborn</a>,
+    <a href="http://holoviews.org">holoviews</a>,
+    <a href="http://ggplot.yhathq.com">ggplot</a>, and more.
  </p>
 
 <h1>Citing matplotlib</h1>
@@ -176,10 +176,11 @@ axes and axis helpers in <a href="{{ pathto('mpl_toolkits/axes_grid/index') }}">
 </p>
 
   <h1>Open source</h1>
-
+  <img src="_static/numfocus_badge.png" alt="A Fiscally Sponsored Project of NUMFocus"
+       style="float:right; margin-left:20px" />
 <p>
 Please
-consider <a href="https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=X9T4KLZT2794S">donating
+consider <a href="https://www.flipcause.com/widget/MjI1OA==">donating
 to the matplotlib project</a> through the Numfocus organization or to
 the <a href="http://numfocus.org/johnhunter/">John Hunter Technology Fellowship</a>.
 </p>

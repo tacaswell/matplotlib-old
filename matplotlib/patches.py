@@ -15,6 +15,13 @@ class Patch(Artist):
     None, they default to their rc params setting
 
     """
+
+    _aliases  = (
+        ('antialiased', 'aa'),          
+        ('linewidth', 'lw'),
+        ('edgecolor', 'ec'),
+        ('facecolor', 'fc'),
+        )
     
     def __init__(self,
                  edgecolor=None,   
@@ -36,6 +43,10 @@ class Patch(Artist):
         self._antialiased = antialiased        
         self.fill = fill
 
+        # set up some abbreviations for easier interactive use
+        for func, abbrev in self._aliases:
+            self.__dict__['set_%s'%abbrev] = getattr(self, 'set_%s'%func)
+            self.__dict__['get_%s'%abbrev] = getattr(self, 'get_%s'%func)
 
         
     def copy_properties(self, other):
@@ -43,6 +54,9 @@ class Patch(Artist):
         self._facecolor = other._facecolor
         self.fill = other.fill
         self._linewidth= other._linewidth
+
+    def get_antialiased(self):
+        return self._antialiased
 
     def get_edgecolor(self):
         return self._edgecolor
@@ -52,7 +66,10 @@ class Patch(Artist):
         
     def get_linewidth(self):
         return self._linewidth
-  
+
+    def set_antialiased(self, aa):
+        self._antialiased = aa
+
     def set_edgecolor(self, color):
         self._edgecolor = color
 
@@ -65,6 +82,7 @@ class Patch(Artist):
     def set_fill(self, b):
         self.fill = b
 
+    
     def draw(self, renderer):
 
         #renderer.open_group('patch')

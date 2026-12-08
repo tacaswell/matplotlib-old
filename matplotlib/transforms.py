@@ -392,3 +392,26 @@ def inverse_transform_bbox(trans, bbox):
                 Point(Value(xmax), Value(ymax)))
 
 
+def copy_bbox_transform(trans):
+    'return a deep copy of the bbox transform'
+
+    inbox = trans.get_bbox1()
+    xmin, xmax  =  inbox.intervalx().get_bounds()
+    ymin, ymax  =  inbox.intervaly().get_bounds()
+    newInbox  = Bbox( Point(Value(xmin),  Value(ymin)),
+                      Point(Value(xmax),  Value(ymax))  )
+
+    outbox = trans.get_bbox2()
+    xmin, xmax  =  outbox.intervalx().get_bounds()
+    ymin, ymax  =  outbox.intervaly().get_bounds()
+    newOutbox  = Bbox( Point(Value(xmin),  Value(ymin)),
+                       Point(Value(xmax),  Value(ymax))  )
+    
+    typex = trans.get_funcx().get_type()
+    typey = trans.get_funcy().get_type()
+
+
+    newtrans = get_bbox_transform(newInbox, newOutbox)
+    newtrans.get_funcx().set_type(typex)
+    newtrans.get_funcy().set_type(typey)    
+    return newtrans

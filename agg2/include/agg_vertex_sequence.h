@@ -27,7 +27,7 @@ namespace agg
 {
 
     //------------------------------------------------------------------------
-    // Modified agg::pod_deque. The data is interpreted as a sequence of vertices.
+    // Modified agg::array. The data is interpreted as a sequence of vertices.
     // It means that the type T must expose:
     //
     // bool operator() (const T& val)
@@ -64,7 +64,7 @@ namespace agg
     // necessary.
     //------------------------------------------------------------------------
     template<class T, unsigned S=6> 
-    class vertex_sequence : public pod_deque<T, S>
+    class vertex_sequence : public array<T, S>
     {
     public:
         void add(const T& val);
@@ -82,7 +82,7 @@ namespace agg
         {
             if(!(*this)[size() - 2]((*this)[size() - 1])) remove_last();
         }
-        pod_deque<T,S>::add(val);
+        array<T,S>::add(val);
     }
 
 
@@ -90,7 +90,7 @@ namespace agg
     template<class T, unsigned S> 
     void vertex_sequence<T, S>::modify_last(const T& val)
     {
-        pod_deque<T,S>::remove_last();
+        array<T,S>::remove_last();
         add(val);
     }
 
@@ -104,7 +104,7 @@ namespace agg
         {
             if((*this)[size() - 2]((*this)[size() - 1])) break;
             T t = (*this)[size() - 1];
-            pod_deque<T,S>::remove_last();
+            array<T,S>::remove_last();
             modify_last(t);
         }
 

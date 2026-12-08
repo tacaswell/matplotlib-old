@@ -110,10 +110,10 @@ def _parse_header(fh):
         #key, val = line.split(' ', 1)
         try: d[key] = headerConverters[key](val)
         except ValueError: 
-            print 'Value error parsing header in AFM:', key, val
+            print >>sys.stderr, 'Value error parsing header in AFM:', key, val
             continue
         except KeyError: 
-            print 'Key error converting in AFM'
+            print >>sys.stderr, 'Key error converting in AFM'
             continue
         if key=='StartCharMetrics': return d
     raise RuntimeError('Bad parse')
@@ -399,7 +399,6 @@ if __name__=='__main__':
         fh = file(os.path.join(pathname,fname))
         afm = AFM(fh)
         w,h =  afm.string_width_height('John Hunter is the Man!')
-        print '\t', w,h
 
 
             

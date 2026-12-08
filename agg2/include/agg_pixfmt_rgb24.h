@@ -44,19 +44,19 @@ namespace agg
         unsigned height() const { return m_rbuf->height(); }
 
         //--------------------------------------------------------------------
-        color_type pixel(int x, int y)
-        {
-            int8u* p = m_rbuf->row(y) + x + x + x;
-            return color_type(p[Order::R], p[Order::G], p[Order::B]);
-        }
-
-        //--------------------------------------------------------------------
-        void copy_pixel(int x, int y, const color_type& c)
+        void pixel(int x, int y, const color_type& c)
         {
             int8u* p = m_rbuf->row(y) + x + x + x;
             p[Order::R] = c.r;
             p[Order::G] = c.g;
             p[Order::B] = c.b;
+        }
+
+        //--------------------------------------------------------------------
+        color_type copy_pixel(int x, int y)
+        {
+            int8u* p = m_rbuf->row(y) + x + x + x;
+            return color_type(p[Order::R], p[Order::G], p[Order::B]);
         }
 
         //--------------------------------------------------------------------

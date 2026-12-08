@@ -4,9 +4,10 @@ operations.
 
 """
 from __future__ import division
+import sys, os
 from matplotlib import rcParams
 from artist import Artist
-from colors import normalize
+from colors import normalize, colorConverter
 import cm
 from numerix import arange
 import _image
@@ -21,6 +22,7 @@ class AxesImage(Artist, cm.ScalarMappable):
                  aspect=None,
                  interpolation=None,
                  origin=None,
+                 extent=None,
                  ):
 
         """
@@ -28,6 +30,10 @@ class AxesImage(Artist, cm.ScalarMappable):
 
         cmap is a cm colormap instance
         norm is a colors.normalize instance to map luminance to 0-1
+
+        extent is a data xmin, xmax, ymin, ymax for making image plots
+        registered with data plots.  Default is the image dimensions
+        in pixels
         
         """
         Artist.__init__(self)        
@@ -35,7 +41,8 @@ class AxesImage(Artist, cm.ScalarMappable):
 
         if origin is None: origin = rcParams['image.origin']
         self.origin = origin
-        
+        self._extent = extent      
+
         # map interpolation strings to module constants
         self._interpd = {
             'bicubic'     : _image.BICUBIC,
@@ -78,14 +85,15 @@ class AxesImage(Artist, cm.ScalarMappable):
 
         return self._A.shape[:2]
 
-    def make_image(self, renderer):        
-        if self._A is None:
-            raise RuntimeError('You must first set the image array')
+    def make_image(self, flipy):        
 
-        x = self.to_rgba(self._A, self._alpha)
+        if self._A is not None:
+            x = self.to_rgba(self._A, self._alpha)
+            im = _image.fromarray(x, 0)
+        else:
+            raise RuntimeError('You must first set the image array or the image attribute')
 
-        im = _image.fromarray(x, 0)
-
+        im.set_bg( *colorConverter.to_rgba(self.axes.get_axis_bgcolor(), 0) )
         im.is_grayscale = (self.cmap.name == "gray" and
                            len(self._A.shape) == 2)
         
@@ -98,8 +106,9 @@ class AxesImage(Artist, cm.ScalarMappable):
         numrows, numcols = im.get_size()
         im.reset_matrix()
 
-        dxintv = self.axes.dataLim.width()
-        dyintv = self.axes.dataLim.height()
+        xmin, xmax, ymin, ymax = self.get_extent() 
+        dxintv = xmax-xmin
+        dyintv = ymax-ymin
 
         # the viewport scale factor
         sx = dxintv/self.axes.viewLim.width()
@@ -108,11 +117,11 @@ class AxesImage(Artist, cm.ScalarMappable):
 
 
         # the viewport translation
-        tx = (self.axes.dataLim.xmin()-self.axes.viewLim.xmin())/dxintv * numcols
-        if renderer.flipy():
-            ty = -(self.axes.dataLim.ymax()-self.axes.viewLim.ymax())/dyintv * numrows
+        tx = (xmin-self.axes.viewLim.xmin())/dxintv * numcols
+        if flipy: 
+            ty = -(ymax-self.axes.viewLim.ymax())/dyintv * numrows
         else:
-            ty = (self.axes.dataLim.ymin()-self.axes.viewLim.ymin())/dyintv * numrows
+            ty = (ymin-self.axes.viewLim.ymin())/dyintv * numrows
 
         l, b, widthDisplay, heightDisplay = self.axes.bbox.get_bounds()
 
@@ -135,22 +144,30 @@ class AxesImage(Artist, cm.ScalarMappable):
         return im
     
     def draw(self, renderer, *args, **kwargs):
-        im = self.make_image(renderer)
-        l, b, widthDisplay, heightDisplay = self.axes.bbox.get_bounds()
-        if self.origin=='upper':
-            #offset is distance from top of figure
-            renderer.draw_image(l, self.axes.figure.bbox.height()-(b+heightDisplay), im, self.origin)
-        else:
-            renderer.draw_image(l, b, im, self.origin)
+        isUpper = self.origin=='upper'
+        flipy = renderer.flipy()
 
+        im = self.make_image(isUpper)
+        l, b, widthDisplay, heightDisplay = self.axes.bbox.get_bounds()
+        if isUpper:
+            #offset is distance from top of figure
+            oy = self.axes.figure.bbox.height()-(b+heightDisplay)
+            renderer.draw_image(l, oy, im, self.origin, self.axes.bbox)
+        else:
+            # compute the location of the origin
+            oy = b
+            renderer.draw_image(l, oy, im, self.origin, self.axes.bbox)
+
+    def write_png(self, fname):
+        """Write the image to png file with fname"""
+        im = self.make_image(False)
+        im.write_png(fname)
+        
 
     def set_array(self, A):
         'Set the image array from numeric/numarray A'
         cm.ScalarMappable.set_array(self, A)
 
-        numrows, numcols = self.get_size()
-        width, height = numcols, numrows
-        self.set_data_extent(0, width-1, 0, height-1)
 
     def get_aspect(self):
         """
@@ -158,7 +175,7 @@ class AxesImage(Artist, cm.ScalarMappable):
         One of
         
         'free'     : aspect ratio not constrained
-        'preserve' : preserve aspect ration when resizing
+        'preserve' : preserve aspect ratio when resizing
         """
         return self._aspect
 
@@ -183,7 +200,7 @@ class AxesImage(Artist, cm.ScalarMappable):
         One of
         
         'free'     : aspect ratio not constrained
-        'preserve' : preserve aspect ration when resizing
+        'preserve' : preserve aspect ratio when resizing
         """
 
         s = s.lower()
@@ -215,9 +232,18 @@ class AxesImage(Artist, cm.ScalarMappable):
         are using the matlab interface, use Axes.set_image_extent
         instead
         """
-        self.axes.dataLim.intervalx().set_bounds(xmin, xmax)
-        self.axes.dataLim.intervaly().set_bounds(ymin, ymax)
+        print >>sys.stderr, 'set_data_extent deprecated; please pass extent in imshow constructor'
+        sys.exit()
 
+        
+    def get_extent(self):
+        'get the image extent: xmin, xmax, ymin, ymax'
+        if self._extent is not None:
+            return self._extent
+        else:
+            numrows, numcols = self.get_size()
+            width, height = numcols, numrows
+            return 0, width-1, 0, height-1
 
 
 class FigureImage(Artist, cm.ScalarMappable):
@@ -250,22 +276,42 @@ class FigureImage(Artist, cm.ScalarMappable):
 
         return self._A.shape[:2]
 
-    def make_image(self, renderer):        
+    def make_image(self):        
         if self._A is None:
             raise RuntimeError('You must first set the image array')
         
         x = self.to_rgba(self._A, self._alpha)
 
         im = _image.fromarray(x, 1)
-        
+        im.set_bg( *colorConverter.to_rgba(self.figure.get_facecolor(), 0) )        
         im.is_grayscale = (self.cmap.name == "gray" and
                            len(self._A.shape) == 2)
         return im
     
     def draw(self, renderer, *args, **kwargs):
-        im = self.make_image(renderer)
-        renderer.draw_image(self.ox, self.oy, im, self.origin)
+        im = self.make_image()
+        renderer.draw_image(self.ox, self.oy, im, self.origin, self.figure.bbox)
 
+    def write_png(self, fname):
+        """Write the image to png file with fname"""
+        im = self.make_image()
+        im.write_png(fname)
 
+def imread(fname):
+    """
+    return image file in fname as numerix array
 
+    Return value is a MxNx4 array of 0-1 normalized floats
 
+    """
+    handlers = {'png' :_image.readpng,
+                }
+    basename, ext = os.path.splitext(fname)
+    ext = ext.lower()[1:]
+    if ext not in handlers.keys():
+        raise ValueError('Only know how to handled extensions: %s' % ', '.handlers.keys())
+
+    handler = handlers[ext]
+    return handler(fname)
+
+    

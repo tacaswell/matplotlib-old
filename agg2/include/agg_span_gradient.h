@@ -91,7 +91,6 @@ namespace agg
         {   
             color_type* span = allocator().span();
             int dd = m_d2 - m_d1;
-            if(dd < 1) dd = 1;
             m_interpolator->begin(x+0.5, y+0.5, len);
             do
             {

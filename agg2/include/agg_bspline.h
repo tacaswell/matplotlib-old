@@ -41,20 +41,19 @@ namespace agg
         ~bspline();
         bspline();
 
-        void   init(int num, const double* x, const double* y);
+        void   init(int num, double* x, double* y);
         double get(double x) const;
     
     private:
         bspline(const bspline&);
         const bspline& operator = (const bspline&);
 
-        static void bsearch(int n, const double *x, double x0, int *i, int *j);
-        double interpolation(double x, int i, int j) const;
+        static void bsearch(int n, double *x, double x0, int *i, int *j);
 
-        int           m_num;
-        const double *m_x;
-        const double *m_y;
-        double       *m_am;
+        int    m_num;
+        double *m_x;
+        double *m_y;
+        double *m_am;
     };
 
 

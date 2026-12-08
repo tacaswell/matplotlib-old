@@ -61,7 +61,7 @@ namespace agg
             unsigned start_char = m_font[2];
             unsigned num_chars = m_font[3];
 
-            unsigned w = 0;
+            unsigned w = 0.0;
             while(*str)
             {
                 unsigned glyph = *str;

@@ -611,10 +611,6 @@ namespace agg
         return m_sorted_cells;
     }
 
-
-
-
-
 }
 
 

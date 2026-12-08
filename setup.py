@@ -31,7 +31,6 @@ BUILD_AGG = 1
 #BUILD_GTKAGG       = 0
 BUILD_GTKAGG       = 'auto'
 
-
 # build TK GUI with Agg renderer ; requires Tkinter Python extension
 # and Tk includes
 # Use False or 0 if you don't want to build
@@ -45,6 +44,7 @@ BUILD_WINDOWING        = 'auto'
 VERBOSE = False  # insert lots of diagnostic prints in extension code
 ## You shouldn't need to customize below this point
 
+__BUILD_MATFILE = 0 # build Nigel Wade's matfile, for matlab mat file support
 
 from distutils.core import setup
 import sys,os
@@ -60,9 +60,12 @@ for line in file('matplotlib/__init__.py').readlines():
         break
 
 data = []
+
 data.extend(glob.glob('fonts/afm/*.afm'))
 data.extend(glob.glob('fonts/ttf/*.ttf'))
 data.extend(glob.glob('images/*.xpm'))
+data.extend(glob.glob('images/*.svg'))
+data.extend(glob.glob('images/*.png'))
 data.extend(glob.glob('images/*.ppm'))
 data.append('.matplotlibrc')
 

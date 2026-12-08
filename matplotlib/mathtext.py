@@ -18,10 +18,10 @@ OVERVIEW
 
   The fonts \cal, \rm, \it, and \tt are allowed.
 
-  The spacing elements \/ and \hspace{num} are provided.  \/ inserts a
-  small space, and \hspace{num} inserts a fraction of the current
-  fontsize.  Eg, if num=0.5 and the fontsize is 12.0, hspace{0.5}
-  inserts 6 points of space
+  The spacing elements \ , \/ and \hspace{num} are provided.  \/
+  inserts a small space, and \hspace{num} inserts a fraction of the
+  current fontsize.  Eg, if num=0.5 and the fontsize is 12.0,
+  hspace{0.5} inserts 6 points of space
 
   
   If you find TeX expressions that don't parse or render properly,
@@ -65,9 +65,9 @@ USAGE:
 
     r'My label $x_i$'.  
 
-  But you can change fonts, as in 
+  but you can change fonts, as in 
 
-    r'\rm{My label} x_i' 
+    r'$\rm{My label} x_i$' 
 
   to achieve the same effect.
 
@@ -107,13 +107,15 @@ USAGE:
   
 BACKENDS
 
-  mathtext currently works with GTK, Agg, GTKAgg, TkAgg and WxAgg.  If
+  mathtext currently works with GTK, Agg, GTKAgg, TkAgg and WxAgg and
+  PS, though only horizontal and vertical rotations are supported.  If
   David incorporates ft2font into paint, it will be easy to add to
   Paint.  WX can follow the lead of GTK and use pixels API calls to
   use mathtext.
 
-  PS will require more substantial work, doing the metrics and
-  layouts with the AFM versions of the computer modern fonts.
+  mathtext now embeds the TrueType computer modern fonts into the PS
+  file, so what you see on the screen should be what you get on paper.
+
   Backends which don't support mathtext will just render the TeX
   string as a literal.  Stay tuned.
 
@@ -140,10 +142,12 @@ from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, \
 from matplotlib.afm import AFM
 from matplotlib.cbook import True, False, enumerate, iterable, Bunch
 from matplotlib.ft2font import FT2Font
-from matplotlib._mathtext_data import bakoma_truetype, ams_type1
+from matplotlib._mathtext_data import latex_to_bakoma
 from matplotlib.numerix import absolute
 from matplotlib import get_data_path
 
+
+bakoma_fonts = []
 
 # symbolx that have the sub and superscripts over/under 
 overunder = { r'\sum'    : 1,
@@ -171,8 +175,8 @@ class Fonts:
         """
         font is one of tt, it, rm, cal or None
 
-        sym is an single symbol(alphanum, punct) or a special symbol
-          like \sigma.
+        sym is a single symbol(alphanum, punct) or a special symbol
+        like \sigma.
 
         fontsize is in points
         
@@ -185,7 +189,7 @@ class Fonts:
           width
           xmin, xmax, ymin, ymax  - the ink rectangle of the glyph
           """
-        raise NoteImplementedError('Derived must override')
+        raise NotImplementedError('Derived must override')
 
     def set_canvas_size(self, w, h):
         'Dimension the drawing canvas; may be a noop'
@@ -224,7 +228,6 @@ class BakomaTrueTypeFonts(Fonts):
                 self._get_info(font, sym, fontsize, dpi) 
         return metrics
 
-
     def _get_info (self, font, sym, fontsize, dpi):
         'load the cmfont, metrics and glyph with caching'
         key = font, sym, fontsize, dpi
@@ -234,26 +237,26 @@ class BakomaTrueTypeFonts(Fonts):
 
         basename = self.fontmap[font]
 
-        if bakoma_truetype.has_key(sym):    
-            basename, num  = bakoma_truetype[sym]
-            num = int(num, 16)
-        elif len(sym)==1:
+        if latex_to_bakoma.has_key(sym):
+            basename, num = latex_to_bakoma[sym]
+            num = self.fonts[basename].get_charmap()[num]
+        elif len(sym) == 1:
             num = ord(sym)
         else:
-            raise ValueError('unrecognized symbol "%s"' % sym)
-        
+            num = 0
+            print >>sys.stderr, 'unrecognized symbol "%s"' % sym
 
         cmfont = self.fonts[basename]
-        cmfont.set_size(fontsize, dpi) 
+        cmfont.set_size(fontsize, dpi)
+        head  = cmfont.get_sfnt_table('head')
         glyph = cmfont.load_char(num)
 
-        if basename=='cmex10':
-            # handle strange descent problem w/ cmex
-            offset =  glyph.height/64.0/2 + 256.0/64.0*dpi/72.0
-        else:
-            offset = 0
-
         xmin, ymin, xmax, ymax = [val/64.0 for val in glyph.bbox]
+        if basename == 'cmex10':
+            offset =  glyph.height/64.0/2 + 256.0/64.0*dpi/72.0
+            #offset = -(head['yMin']+512)/head['unitsPerEm']*10.
+        else:
+            offset = 0.
         metrics = Bunch(
             advance  = glyph.horiAdvance/64.0,
             height   = glyph.height/64.0,
@@ -263,8 +266,7 @@ class BakomaTrueTypeFonts(Fonts):
             ymin = ymin+offset,
             ymax = ymax+offset,
             )
-
-                
+        
         self.glyphd[key] = cmfont, metrics, glyph, offset
         return self.glyphd[key]
 
@@ -278,9 +280,10 @@ class BakomaTrueTypeFonts(Fonts):
     def render(self, ox, oy, font, sym, fontsize, dpi):
         cmfont, metrics, glyph, offset = \
                 self._get_info(font, sym, fontsize, dpi)
-        
+
         cmfont.draw_glyph_to_bitmap(
             int(ox),  int(self.height - oy - metrics.ymax), glyph)
+
 
 class BakomaPSFonts(Fonts):
     """
@@ -300,75 +303,86 @@ class BakomaPSFonts(Fonts):
 
     def __init__(self):
         self.glyphd = {}
-        self.fonts = {}
-        for name in self.fnames:
-            #print 'loading', name
-            fullpath = os.path.join(self.basepath, name) + '.afm'
-            self.fonts[name] = AFM(file(fullpath))
+        self.fonts = dict(
+            [ (name, FT2Font(os.path.join(self.basepath, name) + '.ttf'))
+              for name in self.fnames])
 
-    def set_canvas_size(self, w, h):
-        'Dimension the drawing canvas; may be a noop'
-        self.pswriter = StringIO()
-            
-    def get_metrics(self, font, sym, fontsize, dpi):
-        fontname, metrics, num, offset  = \
-                self._get_info(font, sym, fontsize, dpi) 
-        return metrics
-
+        for font in self.fonts.values():
+            font.clear()
 
     def _get_info (self, font, sym, fontsize, dpi):
         'load the cmfont, metrics and glyph with caching'
         key = font, sym, fontsize, dpi
         tup = self.glyphd.get(key)
 
-        if tup is not None: return tup
+        if tup is not None:
+            return tup
 
-        fontname = self.fontmap[font]
+        basename = self.fontmap[font]
 
-        if ams_type1.has_key(sym):    
-            fontname, num  = ams_type1[sym]
-            num = int(num, 16)
-        elif len(sym)==1:
+        if latex_to_bakoma.has_key(sym):
+            basename, num = latex_to_bakoma[sym]
+            sym = self.fonts[basename].get_glyph_name(num)
+            num = self.fonts[basename].get_charmap()[num]
+        elif len(sym) == 1:
             num = ord(sym)
         else:
-            raise ValueError('unrecognized symbol "%s"' % sym)
+            num = 0
+            sym = '.notdef'
+            print >>sys.stderr, 'unrecognized symbol "%s"' % sym, num
+
+        if basename not in bakoma_fonts:
+            bakoma_fonts.append(basename)
+        cmfont = self.fonts[basename]
+        cmfont.set_size(fontsize, dpi)
+        head = cmfont.get_sfnt_table('head')
+        glyph = cmfont.load_char(num)
         
-
-        cmfont = self.fonts[fontname]
-
-        [llx, lly, urx, ury] = [fontsize*0.001*val for val in cmfont.get_bbox_char(num, isord=True)]
-        width  = fontsize*0.001*cmfont.get_width_char(num, isord=True)
-        height = ury - lly
-
+        xmin, ymin, xmax, ymax = [val/64.0 for val in glyph.bbox]
+        if basename == 'cmex10':
+            offset = -(head['yMin']+512)/head['unitsPerEm']*10.
+        else:
+            offset = 0.
         metrics = Bunch(
-            advance  = width,
-            height   = height,
-            width    = width,
-            xmin = llx,
-            xmax = urx,
-            ymin = lly,
-            ymax = ury,
+            advance  = glyph.horiAdvance/64.0,
+            height   = glyph.height/64.0,
+            width    = glyph.width/64.0,
+            xmin = xmin,
+            xmax = xmax,
+            ymin = ymin+offset,
+            ymax = ymax+offset
             )
 
-        offset = 0
-        return fontname, metrics, num, offset
+        self.glyphd[key] = basename, metrics, sym, offset
+        return basename, metrics, '/'+sym, offset
+
+    def set_canvas_size(self, w, h, pswriter):
+        'Dimension the drawing canvas; may be a noop'
+        self.width  = w
+        self.height = h
+        self.pswriter = pswriter
+        
+    def get_metrics(self, font, sym, fontsize, dpi):
+        basename, metrics, sym, offset  = \
+                self._get_info(font, sym, fontsize, dpi) 
+        return metrics
 
     def render(self, ox, oy, font, sym, fontsize, dpi):
-        cmfont, metrics, num, offset = \
+        fontname, metrics, glyphname, offset = \
                 self._get_info(font, sym, fontsize, dpi)
-
-        pos = '%1.3f %1.3f' % (ox, oy)
+        fontname = fontname.capitalize()
+        if fontname == 'Cmex10':
+            oy += offset - 512/2048.*10.
         
-        ps = """\
-/%(cmfont)s findfont
+        ps = """/%(fontname)s findfont
 %(fontsize)s scalefont
 setfont
-%(pos)s rmoveto
-(%(num)d#) show
+%(ox)f %(oy)f moveto
+/%(glyphname)s glyphshow
 """ % locals()
-
         self.pswriter.write(ps)
-        
+
+
 class Element:
     fontsize = 12
     dpi = 72
@@ -410,7 +424,6 @@ class Element:
         'get the ymax of ink rect'
         raise NotImplementedError('derived must override')        
 
-
     def set_font(self, font):
         'set the font (one of tt, it, rm , cal)'
         raise NotImplementedError('derived must override')        
@@ -420,7 +433,6 @@ class Element:
         for element in self.neighbors.values():
             element.render()
 
-
     def set_origin(self, ox, oy):
         self.ox, self.oy = ox, oy
 
@@ -429,7 +441,7 @@ class Element:
         for loc in keys:
             element = self.neighbors.get(loc)
             if element is None: continue
-
+            
             if loc=='above':
                 nx = self.centerx() - element.width()/2.0
                 ny = self.ymax() + self.pady()
@@ -450,10 +462,9 @@ class Element:
                 if self.neighbors.has_key('superscript'):
                     o = self.neighbors['superscript']
                     nx = max(nx, o.ox + o.advance())
-                    
+                
                 ny = self.oy
             element.set_origin(nx, ny)
-
 
     def set_size_info(self, fontsize, dpi):
         self.fontsize = self._scale*fontsize
@@ -463,7 +474,6 @@ class Element:
                 element.set_size_info(0.7*self.fontsize, dpi)
             else:
                 element.set_size_info(self.fontsize, dpi)
-
 
     def pady(self):
         return self.dpi/72.0*self._pady
@@ -543,7 +553,7 @@ class SymbolElement(Element):
     def set_origin(self, ox, oy):
         Element.set_origin(self, ox, oy)
 
-    def set_size_info(self, fontsize, dpi):        
+    def set_size_info(self, fontsize, dpi):
         Element.set_size_info(self, fontsize, dpi)
         self.metrics = Element.fonts.get_metrics(
             self.font, self.sym, self.fontsize, dpi)
@@ -642,7 +652,6 @@ class GroupElement(Element):
         'get the max ink in x'
         return max([e.xmax() for e in self.elements])        
 
-
     def ymin(self):
         'get the minimum ink in y'
         return max([e.ymin() for e in self.elements])        
@@ -663,7 +672,6 @@ class ExpressionElement(GroupElement):
         return 'Expression: [ %s ]' % ' '.join([str(e) for e in self.elements])
 
 
-
 class Handler:
     symbols = []
     
@@ -677,7 +685,7 @@ class Handler:
     def space(self, s, loc, toks):
         assert(len(toks)==1)
 
-        if toks[0]==r'\ ': num = 0.30 # 50% of fontsize        
+        if toks[0]==r'\ ': num = 0.30 # 30% of fontsize        
         elif toks[0]==r'\/': num = 0.1 # 10% of fontsize
         else:  # vspace
             num = float(toks[0][1]) # get the num out of \hspace{num}
@@ -710,7 +718,6 @@ class Handler:
             sym.neighbors['above'] = sym2
             self.symbols.append(sym2)
         else:
-            #if toks[0]==' ': print 'space!'
             sym = SymbolElement(toks[0])
         self.symbols.append(sym)
         
@@ -876,7 +883,7 @@ expression = OneOrMore(
 
 
 
-def math_parse_s_ft2font(s, dpi, fontsize):
+def math_parse_s_ft2font(s, dpi, fontsize, angle=0):
     """
     Parse the math expression s, return the (bbox, fonts) tuple needed
     to render it.
@@ -885,8 +892,7 @@ def math_parse_s_ft2font(s, dpi, fontsize):
 
     return is width, height, fonts
     """
-    cacheKey = (s, dpi, fontsize)
-    #print 'processing s', s
+    cacheKey = (s, dpi, fontsize, angle)
     s = s[1:-1]  # strip the $ from front and back
     if math_parse_s_ft2font.cache.has_key(cacheKey):
         w, h, bfonts = math_parse_s_ft2font.cache[cacheKey]
@@ -934,9 +940,14 @@ def math_parse_s_ps(s, dpi, fontsize):
     return is width, height, fonts
 
     """
+    cacheKey = (s, dpi, fontsize)
     s = s[1:-1]  # strip the $ from front and back
-    fonts = BakomaPSFonts()
-    Element.fonts = fonts
+    if math_parse_s_ps.cache.has_key(cacheKey):
+        w, h, pswriter = math_parse_s_ps.cache[cacheKey]
+        return w, h, pswriter
+
+    bakomaFonts = BakomaPSFonts()
+    Element.fonts = bakomaFonts
     handler.clear()
     expression.parseString( s )
 
@@ -957,35 +968,19 @@ def math_parse_s_ps(s, dpi, fontsize):
 
     handler.expr.set_origin(0, h-ymax)
 
-    Element.fonts.set_canvas_size(w,h)
+    pswriter = StringIO()
+    Element.fonts.set_canvas_size(w, h, pswriter)
     handler.expr.render()
     handler.clear()
 
-    fh = file('tmp.ps', 'w')
-    print >>fh, """\
-%!PS
-%% Created by matplotlib http://matplotlib.sourceforge.net
-%
-%%EndComments
-/inch {72 mul} def
-%%EndProlog
-"""
-
-    print  >>fh, fonts.pswriter.getvalue()
-    print  >>fh, 'showpage'
-    return 0, 0, ''
-
+    math_parse_s_ps.cache[cacheKey] = w, h, pswriter
+    return w, h, pswriter
 
 math_parse_s_ps.cache = {}
 
 
-
-
-
 if __name__=='__main__':
-
     
-
     s = r'$dz/dt \/ = \/ \gamma x^2 \/ + \/ \rm{sin}(2\pi y+\phi)$'
     #s = r'$x^1 2$'
     #s = r'$\alpha_{i+1}^j \/ = \/ \rm{sin}(2\pi f_j t_i) e^{-5 t_i/\tau}$'
@@ -994,9 +989,9 @@ if __name__=='__main__':
     #s = r'$x_i$'
     #s = r'$5\/\angstrom\hspace{ 2.0 }\pi$'
     #s = r'$x+1$'
-    #w, h, fonts = math_parse_s_ft2font(s, 20, 72)
+    w, h, fonts = math_parse_s_ft2font(s, 20, 72)
 
-    w, h, fonts = math_parse_s_ps(s, 20, 72)
+    #w, h, fonts = math_parse_s_ps(s, 20, 72)
 
 
     if 0:  # ft2font

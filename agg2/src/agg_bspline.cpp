@@ -41,7 +41,7 @@ namespace agg
 
 
     //------------------------------------------------------------------------
-    void bspline::init(int num, const double* x, const double* y)
+    void bspline::init(int num, double* x, double* y)
     {
         if(num > 2 && x && y)
         {
@@ -104,10 +104,11 @@ namespace agg
             al[n1 - 1]   = s[n1 - 1];
             m_am[n1 - 1] = al[n1 - 1];
 
-            for(k = n1 - 2, i = 0; i < m_num - 2; i++, k--) 
+            for(k = n1 - 2, i = 0; i < m_num - 2; i++) 
             {
                 al[k]   = al[k] * al[k + 1] + s[k];
                 m_am[k] = al[k];
+                k--; 
             }
             delete al;
         }
@@ -117,7 +118,7 @@ namespace agg
 
 
     //------------------------------------------------------------------------
-    void bspline::bsearch(int n, const double *x, double x0, int *i, int *j) 
+    void bspline::bsearch(int n, double *x, double x0, int *i, int *j) 
     {
         int k;
 
@@ -142,49 +143,44 @@ namespace agg
 
 
     //------------------------------------------------------------------------
-    double bspline::interpolation(double x, int i, int j) const
-    {
-        double d = m_x[i] - m_x[j];
-        double h = x - m_x[j];
-        double r = m_x[i] - x;
-        double p = d * d / 6.0;
-        return (m_am[j] * r * r * r + m_am[i] * h * h * h) / 6.0 / d +
-               ((m_y[j] - m_am[j] * p) * r + (m_y[i] - m_am[i] * p) * h) / d;
-    }
-
-
-    //------------------------------------------------------------------------
     double bspline::get(double x) const
     {
         if(m_num > 2 && m_am)
         {
             int i = -1, j, n;
-            double d;
+            double p, d, h;
+            double vol=0;
+            double rr;
 
             n  = m_num;
 
-            // Extrapolation on the left
-            if(x < m_x[0]) 
+            if( x < *m_x ) 
             {
-                d = m_x[1] - m_x[0];
-                return (-d * m_am[1] / 6 + (m_y[1] - m_y[0]) / d) * 
-                       (x - m_x[0]) + 
-                       m_y[0];
+                d   = m_x[1] - (*m_x);
+                vol = -d * m_am[1] / 6 + (m_y[1] - (*m_y)) / d;
+                vol = vol * (x - (*m_x)) + (*m_y);
+                return vol;
             }
 
-            // Extrapolation on the right
-            if(x >= m_x[n-1]) 
+            if( x >= m_x[n-1] ) 
             {
-                d = m_x[n - 1] - m_x[n - 2];
-                return (d * m_am[n - 2] / 6 + (m_y[n - 1] - m_y[n - 2]) / d) * 
-                       (x - m_x[n - 1]) + 
-                       m_y[n - 1];
+                d   = m_x[n - 1] - m_x[n - 2];
+                vol = d * m_am[n - 2] / 6 + (m_y[n - 1] - m_y[n - 2]) / d;
+                vol = vol * (x - m_x[n - 1]) + (m_y[n - 1]);
+                return vol;
             }
 
-            // Interpolation
             bsearch(n, m_x, x, &i, &j);
-            return interpolation(x, i, j);
+
+            d = m_x[i] - m_x[j];
+            h = x - m_x[j];
+            rr= m_x[i] - x;
+            p = d * d / 6.0;
+            vol= (m_am[j] * rr * rr * rr + m_am[i] * h * h * h) / 6.0 / d;
+            vol += ((m_y[j] - m_am[j] * p) * rr + (m_y[i] - m_am[i] * p) * h) / d;
+            return vol;
         }
+
         return 0.0;
     }
 

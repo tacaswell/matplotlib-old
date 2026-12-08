@@ -105,7 +105,7 @@ namespace svg
     class path_renderer
     {
     public:
-        typedef pod_deque<path_attributes>              attr_storage;
+        typedef array<path_attributes>                  attr_storage;
 
         typedef conv_curve<path_storage>                curved;
 
@@ -197,7 +197,7 @@ namespace svg
         {
             unsigned i;
 
-            ras.clip_box(cb.x1, cb.y1, cb.x2, cb.y2);
+            ras.clip_box(cb.x1+10.5, cb.y1, cb.x2-10.5, cb.y2-10.5);
 
             for(i = 0; i < m_attr_storage.size(); i++)
             {

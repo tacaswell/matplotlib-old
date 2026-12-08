@@ -364,6 +364,19 @@ def allequal(seq):
         if thisval != val: return False
     return True
 
+def alltrue(seq):
+    #return true if all elements of seq are true.  If seq is empty return false
+    if not len(seq): return False
+    for val in seq:
+        if not seq: return False
+    return True
+
+def onetrue(seq):
+    #return true if one elements of seq are true.  If seq is empty return false
+    if not len(seq): return False
+    for val in seq:
+        if seq: return True
+    return False
 
 if __name__=='__main__':
     assert( allequal([1,1,1]) )
@@ -371,3 +384,4 @@ if __name__=='__main__':
     assert( allequal([]) )
     assert( allequal(('a', 'a')))
     assert( not allequal(('a', 'b')))    
+

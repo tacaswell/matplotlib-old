@@ -1,12 +1,11 @@
 from __future__ import division
 from cStringIO import StringIO
 
-from matplotlib.afm import AFM
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase
 
 from matplotlib.cbook import True, False
-
+from matplotlib.colors import rgb2hex
 from matplotlib.figure import Figure
 from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font
@@ -39,42 +38,64 @@ def new_figure_manager(num, *args):
     manager = FigureManagerSVG(canvas, num)
     return manager
 
-def _rgb_to_hex(rgb):
-    rgbhex='#'
-    for c in rgb:
-        h=hex(int(c*255))[2:]
-        if len(h) < 2:
-            h='0'+ h
-        rgbhex += h
-    return rgbhex
 
-fontd = {}
-clipd = {}
+
+_fontd = {}
+_clipd = {}
 class RendererSVG(RendererBase):
-    def __init__(self, width, height, svgwriter):
+    def __init__(self, width, height, svgwriter, basename='_svg'):
+        # use basename to generate image files
         self._svgwriter = svgwriter
         self.width=width
         self.height=height
+        self.basename = basename
         self._groupd = {}
+        self._imaged = {} 
 
     def flipy(self):
         'return true if y small numbers are top for renderer'
-        return False
+        return True
 
     def get_canvas_width_height(self):
         'return the canvas width and height in display coords'
         return self.width, self.height
 
+    def draw_image(self, x, y, im, origin, bbox):
+        self._imaged[self.basename] = self._imaged.get(self.basename,0) + 1
+        imName = '%s.image%d.png'%(self.basename, self._imaged[self.basename])
+        print 'Writing image file for include: %s' % imName
+        im.write_png(imName)
+        width = bbox.width()
+        height = bbox.height()
+    
+        svg = """
+<image xlink:href="%(imName)s"
+  x="%(x)f" y="%(y)f"
+  width="%(width)f" height="%(height)f"
+/>""" % locals()
+        self._draw_rawsvg(svg)
+          
+        
     def _draw_rawsvg(self, svg):
         self._svgwriter.write(svg)
 
     def _get_font(self, prop):
         key = hash(prop)
-        font = fontd.get(key)
+        font = _fontd.get(key)
         if font is None:
-            font = AFM(file(fontManager.findfont(prop, fontext='afm')))
-            fontd[key] = font
+            fname = fontManager.findfont(prop)
+            try:
+                font = FT2Font(str(fname))
+            except RuntimeError, msg:
+                print >> sys.stderr, 'Could not load filename for text',fname
+                return None
+            else:
+                _fontd[key] = font
+        font.clear()
+        size = prop.get_size_in_points()
+        font.set_size(size, 72.0)
         return font
+
 
     def get_text_width_height(self, s, prop, ismath):
         """
@@ -82,21 +103,17 @@ class RendererSVG(RendererBase):
         with FontPropertry prop
         """
         font = self._get_font(prop)
-        l,b,w,h = font.get_str_bbox(s)
-
-        fontsize = prop.get_size_in_points()
-        w *= 0.001*fontsize
-        h *= 0.001*fontsize
+        font.set_text(s, 0.0)
+        w, h = font.get_width_height()
+        w /= 64.0  # convert from subpixels
+        h /= 64.0
         return w, h
 
     def open_group(self, s):
         'open a grouping element with label s'
-        group = self._groupd.get(s)
-        if group is None:          # This is just to make sure each group gets
-            self._groupd[s] = 0    # a unique name.
-        if group is not None:
-            self._groupd[s] += 1
-        svg = '<g id= "' + s + repr(self._groupd[s]) + '\">\n'
+
+        self._groupd[s] = self._groupd.get(s,0) + 1
+        svg = '<g id="%s%d">\n' % (s, self._groupd[s])
         self._draw_rawsvg(svg)
 
     def close_group(self, s):
@@ -138,26 +155,13 @@ class RendererSVG(RendererBase):
         self._draw_svg(type, details, gc, None)
 
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
-        if rgbFace is not None:
-            rgbhex+='fill:#'
-            for c in rgbFace:
-                rgbhex += hex(int(c*255))[2:]
-        else:
-            rbghex='fill:none'
         type = '<rect '
-        details = """
-        width="%f"
-        height="%f"
-        x="%f"
-        y="%f" """ % (width, height, x, self.height-y-height)
+        details = 'width="%f" height="%f" x="%f" y="%f" ' % (width, height, x, self.height-y-height)
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_polygon(self, gc, rgbFace, points):
-        type = '<polygon '
-        details = '   points = "'
-        for point in points:
-            details += '%f,%f ' % (point[0],self.height-point[1])
-        details += '"'
+        type = '<polygon '        
+        details = '   points = "%s"' % ' '.join(['%f,%f'%(x,self.height-y) for x, y in points])
         self._draw_svg(type, details, gc, rgbFace)
 
     def draw_point(self, gc, x, y):
@@ -172,30 +176,27 @@ class RendererSVG(RendererBase):
         """
 
         font = self._get_font(prop)
+
+        fontsize = prop.get_size_in_points()
         
-        l,b,w,h = font.get_str_bbox(s)
-
-        fontsize = prop.get_size_in_points()
-        l *= 0.001*fontsize
-        b *= 0.001*fontsize
-        w *= 0.001*fontsize
-        h *= 0.001*fontsize
-
-        if angle==90: l,b = -b, l # todo generalize for arb rotations
-        x = x-l
-        y = self.height - y+b
         thetext = '%s' % s
-        fontname = font.get_fontname()
+        fontname = font.get_sfnt()[(1,0,0,6)]
         fontsize = prop.get_size_in_points()
-        if angle is not 0:
-            transform = '   transform = "translate(%f,%f) rotate(%1.1f) translate(%f,%f)"' % (x,y,-angle,-x,-y) # Inkscape doesn't support rotate(angle x y)
+        color = rgb2hex(gc.get_rgb())
+        style = 'font-size: %f; font-family: %s; stroke-width: 0.5; stroke: %s; fill: %s;'%(fontsize, fontname, color, color)
+        #style = 'font-size: %f; font-family: %s; stroke: %s;'%(fontsize, fontname, color)
+        if angle!=0:
+            transform = 'transform="translate(%f,%f) rotate(%1.1f) translate(%f,%f)"' % (x,y,-angle,-x,-y) # Inkscape doesn't support rotate(angle x y)
         else: transform = ''
-        svg = '<text '
 
-        svg += """style="font-size:%f;stroke-width:1.0000000pt;font-family:%s;"\n   x="%f" \n   y="%f"\n""" % (fontsize,fontname,x,y)
-        svg += transform
-        svg += '>'+thetext+'</text>\n'
+
+        svg = """\
+<text style="%(style)s" x="%(x)f" y="%(y)f" %(transform)s>
+  %(thetext)s
+</text>
+""" % locals()
         self._draw_rawsvg(svg)
+
 
     def get_svg(self):
         return self._svgwriter.getvalue()
@@ -207,56 +208,63 @@ class RendererSVG(RendererBase):
         return GraphicsContextSVG()
 
     def _draw_svg(self, type, details, gc, rgbFace):
-        svg=type
         if rgbFace is not None:
-            rgbhex='fill:'+_rgb_to_hex(rgbFace)+';'
+            rgbhex='fill: %s; '%rgb2hex(rgbFace)
         else:
-            rgbhex='fill:none;'
+            rgbhex='fill: none; '
         style = self._get_gc_props_svg(gc)
         cliprect,id = self._get_gc_clip_svg(gc)
-        if id is not None:
-            clippath = ' clip-path="url(#%s)"' % id
-            if cliprect is not '':
-                svg = cliprect + svg
+        if id is not None:  clippath = ' clip-path:url(#%s); ' % id
         else: clippath = ''
-        svg+=style+rgbhex+ ' "\n'
-        svg += details + clippath
-        svg += ' />\n'
+
+        if len(cliprect) and id is not None: header = cliprect + type
+        else: header = type
+
+        svg = """\
+%(header)s        
+style="%(style)s %(rgbhex)s %(clippath)s "
+%(details)s  />
+""" % locals()
         self._svgwriter.write(svg)
 
     def _get_gc_props_svg(self, gc):
-        color='stroke:'+_rgb_to_hex(gc.get_rgb())+';'
-        linewidth = 'stroke-width:'+repr(gc.get_linewidth())+'pt;'
-        join = 'stroke-linejoin:'+gc.get_joinstyle()+';'
-        cap = 'stroke-linecap:'+gc.get_capstyle()+';'
+        color='stroke: %s; ' % rgb2hex(gc.get_rgb())
+        linewidth = 'stroke-width: %f; ' % gc.get_linewidth()
+        join = 'stroke-linejoin: %s; ' % gc.get_joinstyle()
+        cap = 'stroke-linecap: %s; ' % gc.get_capstyle()
+        alpha = 'opacity: %f; '% gc.get_alpha()
         offset, seq = gc.get_dashes()
         if seq is not None:
-            dashes = 'stroke-dasharray:'
-            for s in seq:
-                dashes += '%d ' % s
-            dashes += ';'
-            dashes += 'stroke-dashoffset:%f;' % offset
+            dvals = ' '.join(['%f'%val for val in seq])
+            dashes = 'stroke-dasharray: %s; stroke-dashoffset: %f; ' % (dvals, offset)
         else:
             dashes = ''
-        style = 'style="'+color+linewidth+join+cap+dashes
-        return style
+        return '%(color)s %(linewidth)s %(join)s %(cap)s %(dashes)s %(alpha)s'%locals()
+
 
     def _get_gc_clip_svg(self, gc):
         cliprect = gc.get_clip_rectangle()
         if cliprect is not None:
             key = hash(cliprect)  # See if we've already seen this clip rectangle
-            cr = clipd.get(key)
-            id=repr(key)
+            cr = _clipd.get(key)
+
             if cr is None:        # If not, store a new clipPath
-                clipd[key] = cliprect
-                x=cliprect[0]
-                y=self.height-cliprect[1]
-                w=cliprect[2]
-                h=-cliprect[3]
-                box = '<clipPath id="%s"><path d="M %f,%f L %f,%f L %f,%f L %f,%f L %f,%f" /> </clipPath>'% (id,x,y,x+w,y,x+w,y+h,x,y+h,x,y)
-                addref = True
-                return box, id
-            else: return '',id   # If we're using a previously defined clipPath, reference its id
+                _clipd[key] = cliprect
+                x, y, w, h = cliprect
+
+                y = self.height-(y+h)
+                box = """
+<defs>
+    <clipPath id="%(key)s">
+    <rect x="%(x)f" y="%(y)f" width="%(w)f" height="%(h)f"
+    style="stroke: gray; fill: none;"/>
+    </clipPath>
+</defs>
+
+""" % locals()
+
+                return box, key
+            else: return '',key   # If we're using a previously defined clipPath, reference its id
         return '',None
 
     def new_gc(self):
@@ -272,6 +280,15 @@ class GraphicsContextSVG(GraphicsContextBase):
         offset, dashes = self._dashd[style]
         self.set_dashes(offset, dashes)
 
+    def get_capstyle(self):
+        'one of butt/round/square/none'
+        d = {'projecting' : 'square',
+             'butt' : 'butt',             
+             'round' : 'round',
+             }
+        return d[self._capstyle.lower()]
+        
+    
 class FigureCanvasSVG(FigureCanvasBase):
 
     def draw(self):
@@ -280,6 +297,7 @@ class FigureCanvasSVG(FigureCanvasBase):
     def print_figure(self, filename, dpi=80,
                      facecolor='w', edgecolor='w',
                      orientation='portrait'):
+        self.figure.dpi.set(72)
         width, height = self.figure.get_size_inches()
 
         origfacecolor = self.figure.get_facecolor()
@@ -291,10 +309,11 @@ class FigureCanvasSVG(FigureCanvasBase):
         if not len(ext): filename += '.svg'
 
         self._svgwriter = StringIO()
+        w = width*72
+        h = height*72
+        renderer = RendererSVG(w, h, self._svgwriter, basename)
 
-        renderer = RendererSVG(width*dpi, height*dpi, self._svgwriter)
-
-        self._svgwriter.write(_svgProlog )
+        self._svgwriter.write(_svgProlog%(w,h) )
 
         self.figure.draw(renderer)
         renderer.finish()
@@ -319,14 +338,9 @@ _svgProlog = """<?xml version="1.0" standalone="no"?>
    xmlns="http://www.w3.org/2000/svg"
    xmlns:xlink="http://www.w3.org/1999/xlink"
    version="1.0"
-   x="0.0000000"
-   y="0.0000000"
+   x="0.0"
+   y="0.0"
+   width="%f"
+   height="%f"   
    id="svg1">
 """
-
-#encoding=\"UTF-8\"
-
-#width=\"%fin\"
-#   height=\"%fin\"
-
-#% (width,height)

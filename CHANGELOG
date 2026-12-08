@@ -1,9 +1,111 @@
 New entries should be added at the top
 
+2004-08-08 backend_gtk.py: get rid of the final PyGTK deprecation warning by 
+           replacing gtkOptionMenu with gtkMenu in the 2.4 version of the 
+           classic toolbar.
+
+2004-08-06 Added Tk zoom to rect rectangle, proper idle drawing, and
+           keybinding - JDH
+
+2004-08-05 Updated installing.html and INSTALL - JDH
+
+2004-08-01 backend_gtk.py: move all drawing code into the expose_event()
+
+2004-07-28 Added Greg's toolbar2 and backend_*agg patches - JDH
+
+2004-07-28 Added image.imread with support for loading png into
+           numerix arrays
+
+2004-07-28 Added key modifiers to events - implemented dynamic updates
+           and rubber banding for interactive pan/zoom - JDH
+
+2004-07-27 did a readthrough of SVG, replacing all the string
+           additions with string interps for efficiency, fixed some
+           layout problems, added font and image support (through
+           external pngs) - JDH
+
+2004-07-25 backend_gtk.py: modify toolbar2 to make it easier to support GTK+ 
+           2.4. Add GTK+ 2.4 toolbar support. - SC
+
+2004-07-24 backend_gtk.py: Simplified classic toolbar creation - SC
+
+2004-07-24 Added images/matplotlib.svg to be used when GTK+ windows are 
+           minimised - SC
+
+2004-07-22 Added right mouse click zoom for NavigationToolbar2 panning
+	   mode. - JTM
+		
+2004-07-22 Added NavigationToolbar2 support to backend_tkagg.
+	   Minor tweak to backend_bases.  - JTM
+
+2004-07-22 Incorporated Gergory's renderer cache and buffer object
+           cache - JDH
+
+2004-07-22 Backend_gtk.py: Added support for GtkFileChooser, changed
+           FileSelection/FileChooser so that only one instance pops up,
+           and made them both modal. - SC
+
+2004-07-21 Applied backend_agg memory leak patch from hayden -
+           jocallo@online.no.  Found and fixed a leak in binary
+           operations on transforms.  Moral of the story: never incref
+           where you meant to decref!  Fixed several leaks in ft2font:
+           moral of story: almost always return Py::asObject over
+           Py::Object - JDH
+
+2004-07-21 Fixed a to string memory allocation bug in agg and image
+           modules - JDH
+
+2004-07-21 Added mpl_connect and mpl_disconnect to matlab interface -
+           JDH
+
+2004-07-21 Added beginnings of users_guide to CVS - JDH
+
+2004-07-20 ported toolbar2 to wx
+
+2004-07-20 upgraded to agg21 - JDH
+
+2004-07-20 Added new icons for toolbar2 - JDH
+
+2004-07-19 Added vertical mathtext for *Agg and GTK - thanks Jim
+           Benson! - JDH
+
+2004-07-16 Added ps/eps/svg savefig options to wx and gtk JDH
+
+2004-07-15 Fixed python framework tk finder in setupext.py - JDH
+
+2004-07-14 Fixed layer images demo which was broken by the 07/12 image
+           extent fixes - JDH
+
+2004-07-13 Modified line collections to handle arbitrary length
+           segments for each line segment. - JDH
+
+2004-07-13 Fixed problems with image extent and origin -
+           set_image_extent deprecated.  Use imshow(blah, blah,
+           extent=(xmin, xmax, ymin, ymax) instead  - JDH
+
+2004-07-12 Added prototype for new nav bar with codifed event
+           handling.  Use mpl_connect rather than connect for
+           matplotlib event handling.  toolbar style determined by rc
+           toolbar param.  backend status: gtk: prototype, wx: in
+           progress, tk: not started - JDH
+
+2004-07-11 backend_gtk.py: use builtin round() instead of redefining it.
+           - SC
+
+2004-07-10 Added embedding_in_wx3 example - ADS
+
+2004-07-09 Added dynamic_image_wxagg to examples - ADS
+
+2004-07-09 added support for embedding TrueType fonts in PS files - PEB
+
 2004-07-09 fixed a sfnt bug exposed if font cache is not built
 
 2004-07-09 added default arg None to matplotlib.matlab grid command to
            toggle current grid state
+
+============================
+
+2004-07-08 0.60.2 released
 
 2004-07-08 fixed a mathtext bug for '6'
 

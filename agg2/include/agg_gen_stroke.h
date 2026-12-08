@@ -74,7 +74,7 @@ namespace agg
 
 
         typedef vertex_sequence<vertex_dist, 6> vertex_storage;
-        typedef pod_deque<coord_type, 6>        coord_storage;
+        typedef array<coord_type, 6>            coord_storage;
 
         gen_stroke();
 

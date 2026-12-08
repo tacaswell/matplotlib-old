@@ -16,6 +16,7 @@
 // Stroke generator
 //
 //----------------------------------------------------------------------------
+
 #include <math.h>
 #include "agg_gen_stroke.h"
 #include "agg_shorten_path.h"

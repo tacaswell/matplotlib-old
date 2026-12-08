@@ -47,9 +47,11 @@ There are a number of locators specialized for date locations
   * HourLocator    - locate hours that are a multiple of base
 
   * DayLocator     - locate a given hour each day
-
+  
   * DayMultiLocator - Make ticks on day which are multiples of base
 
+  * WeekMultiLocator - Make ticks on weeks which are multiples of base
+  
   * WeekdayLocator - locate a given weekday each week
 
   * MonthLocator   - locate months that are multiples of base
@@ -257,7 +259,7 @@ class ScalarFormatter(Formatter):
         # use exponential formatting for really big or small numbers,
         # else use float
 
-        if d < 1e-2: fmt = '%1.2e'
+        if d < 1e-2: fmt = '%1.3f'
         elif d < 1e-1: fmt = '%1.3f'
         elif d > 1e5: fmt = '%1.1e'
         elif d > 10 : fmt = '%1.1f'
@@ -356,7 +358,10 @@ class Locator(TickHelper):
                 vmin -= 0.001*abs(vmin)
                 vmax += 0.001*abs(vmax)
         return vmin, vmax
-                
+
+    def refresh(self):
+        'refresh internal information based on current lim'
+        pass
 
 
 class IndexLocator(Locator):
@@ -615,6 +620,7 @@ class LogLocator(Locator):
         vmin, vmax = self.dataInterval.get_bounds()
         if vmax<vmin:
             vmin, vmax = vmax, vmin
+
         
         
         if not is_decade(vmin): vmin = decade_down(vmin)
@@ -623,7 +629,7 @@ class LogLocator(Locator):
             vmin = decade_down(vmin)
             vmax = decade_up(vmax)
             
-        return vmin, vmax
+        return self.nonsingular(vmin, vmax)
 
 class AutoLocator(Locator):
     """
@@ -636,9 +642,13 @@ class AutoLocator(Locator):
 
     def __call__(self):
         'Return the locations of the ticks'
+        self.refresh()
+        return self._locator()
+
+    def refresh(self):
+        'refresh internal information based on current lim'
         d = self.viewInterval.span()
         self._locator = self.get_locator(d)
-        return self._locator()
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
@@ -896,3 +906,10 @@ class WeekdayLocator(Locator):
             raise RuntimeError('You must first set the tlim')
         return self.ticks
         
+
+class WeekMultiLocator(MultipleLocator):
+    """
+    Make ticks on weeks which are multiples of base
+    """
+    def __init__(self, base):
+        MultipleLocator.__init__(self, base*SEC_PER_WEEK)

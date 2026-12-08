@@ -17,7 +17,8 @@ from cm import ColormapJet, Grayscale
 from dates import SEC_PER_MIN, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
 import _image
 from ticker import YearLocator, MonthLocator, WeekdayLocator, \
-     DayLocator, HourLocator, MinuteLocator, DateFormatter
+     WeekMultiLocator, DayLocator, DayMultiLocator, \
+     HourLocator, MinuteLocator, DateFormatter
 from ticker import AutoLocator, LogLocator
 from ticker import ScalarFormatter, LogFormatter
 
@@ -116,10 +117,10 @@ class _process_plot_var_args:
 
     def __init__(self, command='plot'):
         self.command = command
-
+        self._clear_color_cycle()
+        
     def _clear_color_cycle(self):
         self.colors = ['b','g','r','c','m','y','k']
-
         # if the default line color is a color format string, move it up
         # in the que
         try: ind = self.colors.index(rcParams['lines.color'])
@@ -134,7 +135,7 @@ class _process_plot_var_args:
         self.count = 0
         
     def __call__(self, *args, **kwargs):
-        self._clear_color_cycle()
+        
         ret =  self._grab_next_args(*args, **kwargs)
         return ret
 
@@ -151,7 +152,15 @@ class _process_plot_var_args:
             funcName = "set_%s"%key
             func = getattr(fill_poly,funcName)
             func(val)
-        
+
+
+    def is_filled(self, marker):
+        filled = ('o', '^', 'v', '<', '>', 's',
+                  'd', 'D', 'h', 'H',
+                  'p')
+        return marker in filled
+
+
     def _plot_1_arg(self, y, **kwargs):
         assert self.command == 'plot', 'fill needs at least 2 arguments'
         if self.count==0:
@@ -164,7 +173,7 @@ class _process_plot_var_args:
         except AttributeError: N = len(y)
         ret =  Line2D(arange(N), y,
                       color = color,
-                      markerfacecolor=color,
+                      markerfacecolor=color,                
                       )
         self.set_lineprops(ret, **kwargs)
         self.count += 1
@@ -178,12 +187,15 @@ class _process_plot_var_args:
             assert(iterable(y))
             linestyle, marker, color = _process_plot_format(fmt)
 
+            if self.is_filled(marker): mec = None # use default
+            else: mec = color                     # use current color
             try: N=max(y.shape)
             except AttributeError: N = len(y)
 
             ret =  Line2D(xdata=arange(N), ydata=y,
                           color=color, linestyle=linestyle, marker=marker,
                           markerfacecolor=color,
+                          markeredgecolor=mec,                          
                           )
             self.set_lineprops(ret, **kwargs)
             return ret
@@ -214,9 +226,13 @@ class _process_plot_var_args:
             assert(iterable(y))            
 
             linestyle, marker, color = _process_plot_format(fmt)
+            if self.is_filled(marker): mec = None # use default
+            else: mec = color                     # use current color
+
             ret = Line2D(x, y, color=color,
                          linestyle=linestyle, marker=marker,
                          markerfacecolor=color,
+                         markeredgecolor=mec,
                          )
             self.set_lineprops(ret, **kwargs)
         if self.command == 'fill':
@@ -278,13 +294,15 @@ class Axes(Artist):
                  frameon = True):
         Artist.__init__(self)
 
+
         if axisbg is None: axisbg = rcParams['axes.facecolor']
         self.set_figure(fig)
         self._position = [Value(val) for val in rect]
         self._axisbg = axisbg
         self._frameon = frameon
+        self._xscale = 'linear'
+        self._yscale = 'linear'        
 
-    
         l, b, w, h = self._position
 
         xmin = fig.bbox.ll().x()
@@ -298,6 +316,7 @@ class Axes(Artist):
         self.right  =  (l+w)*figw
         self.top    =  (b+h)*figh
 
+
         self.bbox = Bbox( Point(self.left, self.bottom),
                           Point(self.right, self.top ),
                           )
@@ -310,14 +329,17 @@ class Axes(Artist):
         self.transAxes = get_bbox_transform(unit_bbox(), self.bbox)
 
         self._hold = rcParams['axes.hold']
+        self._connected = {} # a dict from events to (id, func)    
         self.cla()
 
 
 
     def has_data(self):
-        return (len(self._images) +
-                len(self._lines) +
-                len(self._patches))>0
+        return (
+            len(self._collections) +            
+            len(self._images) +
+            len(self._lines) +
+            len(self._patches))>0
                 
 
     def _set_artist_props(self, a):
@@ -338,7 +360,6 @@ class Axes(Artist):
         self.yaxis = YAxis(self)
 
         self._get_lines = _process_plot_var_args()
-
         self._get_patches_for_fill = _process_plot_var_args('fill')
 
         self._gridOn = rcParams['axes.grid']
@@ -352,7 +373,6 @@ class Axes(Artist):
         self._collections = []  # collection.Collection instances
 
         self._images = []
-        self._imExtent = None
 
         self.grid(self._gridOn)
         self._title =  Text(
@@ -387,7 +407,15 @@ class Axes(Artist):
 
     def get_images(self):
         return self._images
-    
+
+    def get_xscale(self):
+        'return the xaxis scale string: log or linear'
+        return self._xscale
+
+    def get_yscale(self):
+        'return the yaxis scale string: log or linear'
+        return self._yscale
+
     def update_datalim(self, xys):
         """
         Update the data lim bbox with seq of xy tups
@@ -440,17 +468,22 @@ class Axes(Artist):
 
 
     def autoscale_view(self):
+        # if image data only just use the datalim
+
+        if (len(self._images)>0 and
+            len(self._lines)==0 and
+            len(self._patches)==0):
+
+            self.set_xlim(self.dataLim.intervalx().get_bounds())            
+
+            self.set_ylim(self.dataLim.intervaly().get_bounds())
+            return
         
         locator = self.xaxis.get_major_locator()
-        tup = locator.autoscale()
-        vmin, vmax = tup
-        self.viewLim.intervalx().set_bounds(vmin, vmax)
-
+        self.set_xlim(locator.autoscale())
 
         locator = self.yaxis.get_major_locator()
-        tup = locator.autoscale()
-        vmin, vmax = tup
-        self.viewLim.intervaly().set_bounds(vmin, vmax)
+        self.set_ylim(locator.autoscale())
 
     def bar(self, left, height, width=0.8, bottom=0,
             color='b', yerr=None, xerr=None, ecolor='k', capsize=3
@@ -459,7 +492,7 @@ class Axes(Artist):
         BAR(left, height)
         
         Make a bar plot with rectangles at
-          left, left+width, 0, height
+          left, left, 0, height
         left and height are Numeric arrays
 
         Return value is a list of Rectangle patch instances
@@ -483,7 +516,8 @@ class Axes(Artist):
         charts, or candlestick plots
         """
         if not self._hold: self.cla()
-        
+
+        # left = asarray(left) - width/2
         left = asarray(left)
         height = asarray(height)
 
@@ -515,10 +549,7 @@ class Axes(Artist):
 
         right = left + width
         top = bottom + height
-        self.update_datalim( zip(left, bottom) )
-        self.update_datalim( zip(right, top) )
-
-        self.autoscale_view()
+        
 
         args = zip(left, bottom, width, height, color)
         for l, b, w, h, c in args:            
@@ -538,6 +569,7 @@ class Axes(Artist):
                 left+0.5*width, bottom+height,
                 yerr=yerr, xerr=xerr,
                 fmt=None, ecolor=ecolor, capsize=capsize)
+        self.autoscale_view()
         return patches
 
 
@@ -627,7 +659,6 @@ class Axes(Artist):
         renderer.open_group('axes')
         self.transData.freeze()  # eval the lazy objects
         self.transAxes.freeze()  # eval the lazy objects
-
         if self.axison:
             if self._frameon: self._axesPatch.draw(renderer)
 
@@ -650,7 +681,7 @@ class Axes(Artist):
             l, b, w, h = self.bbox.get_bounds()
             ox = l
             oy = self.figure.bbox.height()-(b+h)
-            renderer.draw_image(ox, oy, im, origin)
+            renderer.draw_image(ox, oy, im, origin, self.bbox)
             
 
         if self.axison:
@@ -967,15 +998,8 @@ class Axes(Artist):
         Set the data units of the image.  This is useful if you want to
         plot other things over the image, eg, lines or scatter
         """
-        self._imExtent = xmin, xmax, ymin, ymax
-        if len(self._images):
-            im = self._images[-1]
-            im.set_data_extent(*self._imExtent)
-
-        self.viewLim.intervalx().set_bounds(xmin, xmax)
-        self.viewLim.intervaly().set_bounds(ymin, ymax)
-        #self.set_axis_off()
-
+        print >>sys.stderr, 'set_image_extent deprecated; please pass extent in imshow constructor; see help(imshow)'
+        sys.exit()
         
     def imshow(self, X,
                cmap = None, 
@@ -985,7 +1009,8 @@ class Axes(Artist):
                alpha=1.0,
                vmin = None,
                vmax = None,
-               origin=None):
+               origin=None,
+               extent=None):
         """
 
 IMSHOW(X) - plot image in array X to current axes, resampling to scale
@@ -1030,6 +1055,11 @@ The following kwargs are allowed:
   * origin is either upper or lower, which indicates where the [0,0]
     index of the array is in the upper left or lower left corner of
     the axes.  If None, default to rc image.origin
+
+  * extent is a data xmin, xmax, ymin, ymax for making image plots
+    registered with data plots.  Default is the image dimensions
+    in pixels
+
     """
         if not self._hold: self.cla()
         if alpha==1: self._images = []
@@ -1037,21 +1067,18 @@ The following kwargs are allowed:
         if norm is not None: assert(isinstance(norm, normalize))
         if cmap is not None: assert(isinstance(cmap, Colormap))        
 
-        im = AxesImage(self, cmap, norm, aspect, interpolation, origin)
+        im = AxesImage(self, cmap, norm, aspect, interpolation, origin, extent)
         if norm is None:            
             im.set_clim(vmin, vmax)
         
         im.set_array(X)
         im.set_alpha(alpha)
+
+        xmin, xmax, ymin, ymax = im.get_extent()
+        corners = (xmin, ymin), (xmax, ymax)
+        self.update_datalim(corners)
         self._images.append(im)
-        
-        if self._imExtent is not None:
-            # call this again so it can update image and viewlim accordingly
-            self.set_image_extent(*self._imExtent) 
-        else:
-            numrows, numcols = im.get_size()
-            # the number of rows is along the vertical axis
-            self.set_image_extent(0, numcols, 0, numrows) 
+        self.autoscale_view()
         return im
         
     def in_axes(self, xwin, ywin):
@@ -1200,11 +1227,12 @@ The following kwargs are allowed:
         xmin, xmax = self.viewLim.intervalx().get_bounds()
         for line in self._lines:
             line.set_xclip(xmin, xmax)
-
+        self._send_xlim_event()
+        
     def pany(self, numsteps):
         "Pan the x axis numsteps (plus pan up, minus pan down)"
         self.yaxis.pan(numsteps)
-
+        self._send_ylim_event()
 
 
 
@@ -1319,7 +1347,7 @@ numcols of Z
         if norm is not None:
             collection.set_clim(vmin, vmax)
 
-        self.add_collection(collection)
+
         self.grid(0)
 
         x = ravel(X)
@@ -1332,6 +1360,9 @@ numcols of Z
         corners = (minx, miny), (maxx, maxy) 
         self.update_datalim( corners)
         self.autoscale_view()
+
+        # add the collection last
+        self.add_collection(collection)
         return collection
 
     def pcolor_classic(self, *args, **kwargs):
@@ -1441,6 +1472,8 @@ numcols of Z
         maxy = MLab.max(MLab.max(Y))
 
         corners = (minx, miny), (maxx, maxy) 
+
+        
         self.update_datalim( corners)
         self.autoscale_view()
         return patches
@@ -1463,6 +1496,7 @@ numcols of Z
 
         Returns a list of lines that were added
         """
+
         if not self._hold: self.cla()
         lines = []
         for line in self._get_lines(*args, **kwargs):
@@ -1512,8 +1546,8 @@ numcols of Z
             locator = MonthLocator(int(months/numticks))  # define
             fmt = '%b %Y'
         elif weeks>numticks:
-            locator = WeekdayLocator(0) 
-            fmt = '%b %d'
+            locator = WeekMultiLocator(math.ceil(weeks/numticks))
+            fmt = '%a, %b %d'
         elif days>numticks:
             locator = DayMultiLocator(math.ceil(days/numticks))
             fmt = '%b %d'
@@ -1732,7 +1766,7 @@ on be used if c is an array of floats
             if norm is None:
                 collection.set_clim(vmin, vmax)
             
-        self.add_collection(collection)
+
 
         minx = min(x)
         maxx = max(x)
@@ -1750,6 +1784,9 @@ on be used if c is an array of floats
         corners = (minx-padx, miny-pady), (maxx+padx, maxy+pady) 
         self.update_datalim( corners)
         self.autoscale_view()
+
+        # add the collection last
+        self.add_collection(collection)
         return collection
 
 
@@ -1856,10 +1893,25 @@ on be used if c is an array of floats
         label.update_properties(override)
         return label
 
-    def set_xlim(self, v):
-        "Set the limits for the xaxis; v = [xmin, xmax]"
-        self.viewLim.intervalx().set_bounds(*v)
+    def _send_xlim_event(self):
+        for cid, func in self._connected.get('xlim_changed', []):
+            func(self)
 
+    def _send_ylim_event(self):
+        for cid, func in self._connected.get('ylim_changed', []):
+            func(self)            
+            
+        
+    def set_xlim(self, v, emit=True):
+        """
+        Set the limits for the xaxis; v = [xmin, xmax]
+
+        if emit is false, do not trigger an event
+        """
+        self.viewLim.intervalx().set_bounds(*v)
+        if emit: self._send_xlim_event()
+
+        
     def set_xscale(self, value):
         assert(value.lower() in ('log', 'linear', ))
         self._xscale = value
@@ -1906,9 +1958,14 @@ on be used if c is an array of floats
         label.update_properties(override)
         return label
 
-    def set_ylim(self, v):
-        "Set the limits for the xaxis; v = [ymin, ymax]"    
+    def set_ylim(self, v, emit=True):
+        """
+        Set the limits for the xaxis; v = [ymin, ymax]
+
+        if emit is false, do not trigger an event
+        """
         self.viewLim.intervaly().set_bounds(*v)
+        if emit: self._send_ylim_event()
         
     def set_yscale(self, value):
         assert(value.lower() in ('log', 'linear', ))
@@ -1937,7 +1994,7 @@ on be used if c is an array of floats
 
     def specgram(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
                  window=mlab.window_hanning, noverlap=128,
-                 cmap = None):
+                 cmap = None, xextent=None):
         """
         Compute a spectrogram of data in x.  Data are split into NFFT
         length segements and the PSD of each section is computed.  The
@@ -1954,6 +2011,10 @@ on be used if c is an array of floats
         freqs is an array of frequencies
         Pxx is a len(times) x len(freqs) array of power
         im is a matplotlib image
+
+        xextent is the image extent in the xaxes xextent=xmin, xmax -
+        default 0, max(bins), 0, max(freqs) where bins is the
+        return value from matplotlib.mlab.specgram
         """
         if not self._hold: self.cla()
         
@@ -1963,8 +2024,12 @@ on be used if c is an array of floats
 
         Z = 10*log10(Pxx)
         Z =  mlab.flipud(Z)
-        im = self.imshow(Z, cmap)
-        self.set_image_extent(0, max(bins), 0, max(freqs))
+
+        if xextent is None: xextent = 0, max(bins)
+        xmin, xmax = xextent
+        extent = xmin, xmax, 0, max(freqs)
+        im = self.imshow(Z, cmap, extent=extent)
+
         return Pxx, freqs, bins, im
 
     def table(self,              
@@ -2176,12 +2241,48 @@ on be used if c is an array of floats
         xmin, xmax = self.viewLim.intervalx().get_bounds()
         for line in self._lines:
             line.set_xclip(xmin, xmax)
+        self._send_xlim_event()
 
     def zoomy(self, numsteps):
         """
         Zoom in on the x xaxis numsteps (plus for zoom in, minus for zoom out)
         """
         self.yaxis.zoom(numsteps)
+        self._send_ylim_event()
+
+    _cid = 0
+    _events = ('xlim_changed', 'ylim_changed')
+    
+    def connect(self, s, func):
+        """
+        Register observers to be notified when certain events occur.
+        Register with callback functions with the following signatures.
+        The function has the following signature
+        
+        def func(ax)  # where ax is the instance making the callback.
+
+        The following events can be connected to: %s
+
+        The connection id is is returned - you can use this with
+        disconnect to disconnect from the axes event
+
+        """ % ', '.join(Axes._events)
+
+        if s not in Axes._events:
+            raise ValueError('You can only connect to the following axes events: %s' % ', '.join(Axes._events))
+
+        cid = Axes._cid
+        seq = self._connected.setdefault(s, []).append((cid, func))
+        Axes._cid += 1
+        return cid
+
+    def disconnect(self, cid):
+        'disconnect from the Axes event.'
+        for key, val in self._connected.items():
+            for item in val:
+                if item[0] == cid:
+                    self._connected[key].remove(item)
+                    return
 
 class Subplot(Axes):
     """
@@ -2200,6 +2301,7 @@ class Subplot(Axes):
     
     def __init__(self, fig, *args, **kwargs):
         # Axes __init__ below
+
         if len(args)==1:
             s = str(*args)
             if len(s) != 3:

@@ -586,7 +586,7 @@ namespace agg
             {
                 do
                 {
-                    ren().blend_pixel(int(*x), int(*y), fill_color(), color_type::opaque());
+                    ren().blend_pixel(int(*x), int(*y), fill_color());
                     ++x;
                     ++y;
                 }

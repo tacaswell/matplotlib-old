@@ -30,7 +30,7 @@ class FigureFrameWxAgg(FigureFrameWx):
         return FigureCanvasWxAgg(self, -1, fig)
 
               
-class FigureCanvasWxAgg(FigureCanvasWx):
+class FigureCanvasWxAgg(FigureCanvasWx,FigureCanvasAgg):
     """
     The FigureCanvas contains the figure and does event handling.
     
@@ -47,12 +47,14 @@ class FigureCanvasWxAgg(FigureCanvasWx):
         """
         DEBUG_MSG("draw()", 1, self)
 
-        agg = self.switch_backends(FigureCanvasAgg)
-        agg.draw()
-        s = agg.tostring_rgb()  
+        FigureCanvasAgg.draw(self)
+        s = self.tostring_rgb()  
         self._width, self._height = self.GetClientSize()
         image = wxEmptyImage(self._width, self._height)
         image.SetData(s)
+        #print dir(image)
+        #buffer = agg.buffer_rgba()  # need rgb!
+        #image.SetDataBuffer(buffer)
         self.bitmap = image.ConvertToBitmap()
 
         self.gui_repaint()
@@ -66,6 +68,15 @@ class FigureCanvasWxAgg(FigureCanvasWx):
         """
         agg = self.switch_backends(FigureCanvasAgg)
         agg.print_figure(filename, dpi, facecolor, edgecolor, orientation)
+
+    def _get_imagesave_wildcards(self):
+        'return the wildcard string for the filesave dialog'
+        return "PS (*.ps)|*.ps|"     \
+               "EPS (*.eps)|*.eps|"  \
+               "SVG (*.svg)|*.svg|"  \
+               "BMP (*.bmp)|*.bmp|"  \
+               "PNG (*.png)|*.png"  \
+
     
 
 def new_figure_manager(num, *args, **kwargs):

@@ -7,7 +7,7 @@
  
 FT_Library _ft2Library;
 
-FT2Image::FT2Image() : buffer(NULL) {}
+FT2Image::FT2Image() : bRotated(false), buffer(NULL)  {}
 FT2Image::~FT2Image() {delete [] buffer; buffer=NULL;}
 
 Glyph::Glyph( const FT_Face& face, const FT_Glyph& glyph, size_t ind) :
@@ -145,6 +145,62 @@ FT2Font::~FT2Font()
   for (size_t i=0; i<gms.size(); i++) {
     Py_DECREF(gms[i]);
   }
+}
+
+
+char  FT2Font::horiz_image_to_vert_image__doc__[] =
+"horiz_image_to_vert_image()\n"
+"\n"
+"Copies the horizontal image (w, h) into a\n"
+"new image of size (h,w)\n"
+"This is equivalent to rotating the original image\n"
+"by 90 degrees ccw\n" 
+;
+
+Py::Object
+FT2Font::horiz_image_to_vert_image(const Py::Tuple & args) {
+
+   // If we have already rotated, just return.
+   
+  if (image.bRotated) 
+    return Py::Object(); 
+
+
+   long width = image.width, height = image.height;
+   
+   long newWidth  = image.height;
+   long newHeight = image.width;
+
+   long numBytes = image.width * image.height;
+   
+   unsigned char * buffer = new unsigned char [numBytes];
+
+   long  i, j, k, offset, nhMinusOne;   
+
+   nhMinusOne = newHeight-1;
+
+   for (i=0; i<height; i++) {
+
+      offset = i*width;
+
+      for (j=0; j<width; j++) {
+
+         k = nhMinusOne - j; 
+         
+         buffer[i + k*newWidth] = image.buffer[j + offset];
+         
+      }
+
+   }
+
+   delete [] image.buffer;
+   image.buffer = buffer;
+   image.width = newWidth;
+   image.height = newHeight;
+   image.bRotated = true;
+       
+   return Py::Object();
+
 }
 
 int 
@@ -541,7 +597,7 @@ FT2Font::image_as_str(const Py::Tuple & args) {
   _VERBOSE("FT2Font::image_as_str");
   args.verify_length(0);
   
-  return Py::Object(
+  return Py::asObject(
 		    Py_BuildValue("lls#", 
 				  image.width, 
 				  image.height, 
@@ -794,8 +850,8 @@ FT2Font::get_name_index(const Py::Tuple & args) {
   args.verify_length(1);
   std::string glyphname = Py::String(args[0]);
 
-  return Py::Object(Py::Long((long)
-	     FT_Get_Name_Index(face, (FT_String *) glyphname.c_str())));
+  return Py::Long((long)
+		  FT_Get_Name_Index(face, (FT_String *) glyphname.c_str()));
 }
 
 char FT2Font::get_ps_font_info__doc__[] =
@@ -811,8 +867,10 @@ FT2Font::get_ps_font_info(const Py::Tuple & args)
   PS_FontInfoRec fontinfo;
 
   FT_Error error = FT_Get_PS_Font_Info(face, &fontinfo);
-  if (error)
+  if (error) {
     Py::RuntimeError("Could not get PS font info");
+    return Py::Object();
+  }
 
   Py::Tuple info(9);
   info[0] = Py::String(fontinfo.version);
@@ -849,7 +907,8 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
 
   void *table = FT_Get_Sfnt_Table(face, (FT_Sfnt_Tag) tag);
   if (!table)
-    throw Py::RuntimeError("Could not get SFNT table");
+    return Py::Object();
+    //throw Py::RuntimeError("Could not get SFNT table");
 
   switch (tag) {
   case 0:
@@ -857,7 +916,7 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
       char head_dict[] = "{s:(h,h), s:(h,h), s:l, s:l, s:i, s:i,"
 	"s:(l,l), s:(l,l), s:h, s:h, s:h, s:h, s:i, s:i, s:h, s:h, s:h}";
       TT_Header *t = (TT_Header *)table;
-      return Py::Object(Py_BuildValue(head_dict,
+      return Py::asObject(Py_BuildValue(head_dict,
 			 "version",
 			 FIXED_MAJOR(t->Table_Version),
 			 FIXED_MINOR(t->Table_Version),
@@ -885,7 +944,7 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
       char maxp_dict[] = "{s:(h,h), s:i, s:i, s:i, s:i, s:i, s:i,"
 	"s:i, s:i, s:i, s:i, s:i, s:i, s:i, s:i}";
       TT_MaxProfile *t = (TT_MaxProfile *)table;
-      return Py::Object(Py_BuildValue(maxp_dict,
+      return Py::asObject(Py_BuildValue(maxp_dict,
 			   "version",
 			   FIXED_MAJOR(t->version),
 			   FIXED_MINOR(t->version),
@@ -916,7 +975,7 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
 	"s:h, s:h, s:h, s:h, s:h, s:h, s:h, s:h, s:s#, s:(llll),"
 	"s:s#, s:h, s:h, s:h}";
       TT_OS2 *t = (TT_OS2 *)table;
-      return Py::Object(Py_BuildValue(os_2_dict,
+      return Py::asObject(Py_BuildValue(os_2_dict,
 		           "version",       (unsigned)t->version,
 			   "xAvgCharWidth",      t->xAvgCharWidth,
 			   "usWeightClass", (unsigned)t->usWeightClass,
@@ -949,7 +1008,7 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
       char hhea_dict[] = "{s:(h,h), s:h, s:h, s:h, s:i, s:h, s:h, s:h,"
 	"s:h, s:h, s:h, s:h, s:i}";
       TT_HoriHeader *t = (TT_HoriHeader *)table;
-      return Py::Object(Py_BuildValue(hhea_dict,
+      return Py::asObject(Py_BuildValue(hhea_dict,
 			   "version",
 			   FIXED_MAJOR(t->Version),
 			   FIXED_MINOR(t->Version),
@@ -972,7 +1031,7 @@ FT2Font::get_sfnt_table(const Py::Tuple & args) {
       char vhea_dict[] = "{s:(h,h), s:h, s:h, s:h, s:i, s:h, s:h, s:h,"
 	"s:h, s:h, s:h, s:h, s:i}";
       TT_VertHeader *t = (TT_VertHeader *)table;
-      return Py::Object(Py_BuildValue(vhea_dict,
+      return Py::asObject(Py_BuildValue(vhea_dict,
 			   "version",
 			   FIXED_MAJOR(t->Version),
 			   FIXED_MINOR(t->Version),
@@ -1101,6 +1160,9 @@ FT2Font::init_type() {
 		     FT2Font::get_ps_font_info__doc__);
   add_varargs_method("get_sfnt_table", &FT2Font::get_sfnt_table,
 		     FT2Font::get_sfnt_table__doc__);
+  add_varargs_method("horiz_image_to_vert_image", 
+		     &FT2Font::horiz_image_to_vert_image,
+		     FT2Font::horiz_image_to_vert_image__doc__);
   
   behaviors().supportGetattr();
   behaviors().supportSetattr();

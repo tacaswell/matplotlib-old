@@ -313,10 +313,10 @@ namespace agg
         }
         
     private:
-        base_ren_type      m_ren;
-        pod_deque<rect, 4> m_clip;
-        unsigned           m_curr_cb;
-        rect               m_bounds;
+        base_ren_type  m_ren;
+        array<rect, 4> m_clip;
+        unsigned       m_curr_cb;
+        rect           m_bounds;
     };
 
 

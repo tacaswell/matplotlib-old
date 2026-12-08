@@ -7,6 +7,8 @@ commands with the same names.
 
     * cohere - Coherence (normalized cross spectral density)
 
+    * conv     - convolution
+    
     * corrcoef - The matrix of correlation coefficients
 
     * csd - Cross spectral density uing Welch's average periodogram
@@ -83,6 +85,10 @@ def window_hanning(x):
 def window_none(x):
     "No window function; simply return x"
     return x
+
+def conv(x, y, mode=2):
+    'convolve x with y'
+    return convolve(x,y,mode)
 
 def detrend(x, key=None):
     if key is None or key=='constant':

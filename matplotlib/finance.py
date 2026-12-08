@@ -50,7 +50,7 @@ def quotes_historical_yahoo(ticker, date1, date2,
     try:
         lines = urlopen(url).readlines()
     except IOError, exc:
-        print 'urlopen() failure\n' + url + '\n' + exc.strerror[1]
+        print >>sys.stderr, 'urlopen() failure\n' + url + '\n' + exc.strerror[1]
         return None
         
     for line in lines[1:]:
@@ -228,15 +228,15 @@ def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
     # note this code assumes if any value open, close, low, high is
     # missing they all are missing
 
-    rangeSegments = [ (i, low, i, high) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
+    rangeSegments = [ ((i, low), (i, high)) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
 
     # the ticks will be from ticksize to 0 in points at the origin and
     # we'll translate these to the i, close location
-    openSegments = [  (-ticksize, 0, 0, 0) ]
+    openSegments = [  ((-ticksize, 0), (0, 0)) ]
 
     # the ticks will be from 0 to ticksize in points at the origin and
     # we'll translate these to the i, close location
-    closeSegments = [ (0, 0, ticksize, 0) ]
+    closeSegments = [ ((0, 0), (ticksize, 0)) ]
 
 
     offsetsOpen = [ (i, open) for i, open in zip(xrange(len(opens)), opens) if open != -1 ]
@@ -286,9 +286,6 @@ def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
                                      transOffset  = ax.transData,
                                      )
     closeCollection.set_transform(tickTransform)
-    ax.add_collection(rangeCollection)
-    ax.add_collection(openCollection)
-    ax.add_collection(closeCollection)
 
     minx, maxx = (0, len(rangeSegments))
     miny = min([low for low in lows if low !=-1])
@@ -296,6 +293,11 @@ def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
     corners = (minx, miny), (maxx, maxy)
     ax.update_datalim(corners)
     ax.autoscale_view()
+
+    # add these last
+    ax.add_collection(rangeCollection)
+    ax.add_collection(openCollection)
+    ax.add_collection(closeCollection)
     return rangeCollection, openCollection, closeCollection
 
 
@@ -325,7 +327,7 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
     
     barVerts = [ ( (left, 0), (left, close-open), (right, close-open), (right, 0) ) for open, close in zip(opens, closes) if open != -1 and close!=-1 ]
 
-    rangeSegments = [ (i, low, i, high) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
+    rangeSegments = [ ((i, low), (i, high)) for i, low, high in zip(xrange(len(lows)), lows, highs) if low != -1 ]
 
 
 
@@ -373,8 +375,6 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
 
 
 
-    ax.add_collection(barCollection)
-    ax.add_collection(rangeCollection)
 
     minx, maxx = (0, len(rangeSegments))
     miny = min([low for low in lows if low !=-1])
@@ -383,6 +383,10 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
     corners = (minx, miny), (maxx, maxy)
     ax.update_datalim(corners)
     ax.autoscale_view()
+
+    # add these last
+    ax.add_collection(barCollection)
+    ax.add_collection(rangeCollection)
     return rangeCollection, barCollection
 
 def volume_overlay(ax, opens, closes, volumes,
@@ -436,7 +440,7 @@ def volume_overlay(ax, opens, closes, volumes,
 
 
 
-    ax.add_collection(barCollection)
+
 
 
     minx, maxx = (0, len(offsetsBars))
@@ -445,6 +449,8 @@ def volume_overlay(ax, opens, closes, volumes,
     corners = (minx, miny), (maxx, maxy)
     ax.update_datalim(corners)
     ax.autoscale_view()
+
+    # add these last
     return barCollection
 
     
@@ -491,7 +497,7 @@ def index_bar(ax, vals,
 
 
 
-    ax.add_collection(barCollection)
+
 
 
     minx, maxx = (0, len(offsetsBars))
@@ -500,6 +506,9 @@ def index_bar(ax, vals,
     corners = (minx, miny), (maxx, maxy)
     ax.update_datalim(corners)
     ax.autoscale_view()
+
+    # add these last
+    ax.add_collection(barCollection)
     return barCollection
 
     

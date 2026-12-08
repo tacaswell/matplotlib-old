@@ -4,7 +4,7 @@ This module contains the instantiations of color mapping classes
 
 import colors
 from matplotlib import rcParams
-
+from numerix import nx
 LUTSIZE = rcParams['image.lut']
 
 _gray_data =  {'red':   ((0., 0, 0), (1., 1, 1)),
@@ -75,7 +75,7 @@ class ScalarMappable:
     
     def set_array(self, A):
         'Set the image array from numeric/numarray A'
-        self._A = A
+        self._A = A.astype(nx.Float32)
 
     def set_clim(self, vmin=None, vmax=None):
         'set the norm limits for image scaling'

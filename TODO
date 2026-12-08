@@ -428,7 +428,7 @@
 
 -- DONE fix set_def font example and update API_CHANGES
 
--- upload 0.54.2 zip
+-- CLOSED upload 0.54.2 zip
 
 -- DONE need a new way to indicate linestyle
 
@@ -462,3 +462,75 @@
 -- add colorbar  to screenshots
 
 -- add jim's legend patch
+
+-- DONE clear clip for agg
+
+-- DONE layer images broken
+
+-- font dict in wx is broken w/ respect to new font names
+
+-- DONE update nav section of tutorial
+
+-- DONE track down transforms memleak
+
+-- DONE make sure you handle cacheing of rotated mathtext properly
+
+-- handle deprecated connect across backends graciously
+
+-- embedding_in_wx3 seems broken with numeric
+
+-- DONE add new connect to API_CHANGES
+
+-- port new toolbar to embedding examples
+
+-- DONE \sum height problem - see mathtext_tut
+
+-- DONE check for zero zoom to rect
+
+-- make sure toolbar events and user events can coexist happily
+
+-- DONE copy in axis and text return undo
+
+-- repeated zoom in to rect causes tick labels to stop updating and
+   eventual crash with 
+
+ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; cannot transform
+Traceback (most recent call last):
+  File "/usr/local/lib/python2.3/site-packages/matplotlib/backends/backend_gtk.py", line 713, in wrapper
+    xdata, ydata = a.transData.inverse_xy_tup((thisEvent.x, thisEvent.y))
+ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; cannot transform
+Traceback (most recent call last):
+  File "/usr/local/lib/python2.3/site-packages/matplotlib/backends/backend_gtk.py", line 713, in wrapper
+    xdata, ydata = a.transData.inverse_xy_tup((thisEvent.x, thisEvent.y))
+ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; cannot transform
+
+
+-- DONE some backends (ps and svg) appear to layout legend_demo2 text
+   improperly
+
+-- DONE text colors for svg
+
+-- DONE update installing.html from INSTALL
+
+-- DONE rubberbanding broken on subplot_demo/gtk
+
+-- PARTIAL - need to copy function type - add copy/deepcopy support
+   for transforms
+
+-- DONE (added stroke width) text looks funky in SVG - stroke width?
+
+-- DONE blit on gtkagg after print is whacked
+
+-- investigate matfile inclusion
+
+-- offset ps and svg text by max descender
+
+-- DONE mathtext PROD offset spi dependent!
+
+-- DONE layer image whacked
+
+-- DONE scatter demo2 whacked
+
+-- fail intelligently when matplotlib data is not found
+
+-- \cal{B} doesn't parse in s = r'$\cal{R}\prod_{i=\alpha\cal{B}}^\infty a_i\rm{sin}(2 \pi f x_i)$'

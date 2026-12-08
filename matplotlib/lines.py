@@ -68,6 +68,18 @@ class Line2D(Artist):
         'None' : '_draw_nothing'
         }
 
+    _aliases  = (
+        ('antialiased', 'aa'),          
+        ('color', 'c'),  
+        ('linestyle', 'ls'),                                
+        ('linewidth', 'lw'),
+        ('markeredgecolor', 'mec'),
+        ('markeredgewidth', 'mew'),
+        ('markerfacecolor', 'mfc'),
+        ('markersize', 'ms'),
+        )
+        
+        
     def __init__(self, xdata, ydata,
                  linewidth       = None, # default to rc
                  linestyle       = None, # default to rc
@@ -92,7 +104,6 @@ class Line2D(Artist):
         """
         Artist.__init__(self)
         #convert sequences to numeric arrays
-
         if not iterable(xdata):
             raise RuntimeError('xdata must be a sequence')
         if not iterable(ydata):
@@ -139,9 +150,13 @@ class Line2D(Artist):
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
 
-        
+        # set up some abbreviations for easier interactive use
+        for func, abbrev in self._aliases:
+            self.__dict__['set_%s'%abbrev] = getattr(self, 'set_%s'%func)
+            self.__dict__['get_%s'%abbrev] = getattr(self, 'get_%s'%func)        
     def get_window_extent(self, renderer):
         x, y = self._get_numeric_clipped_data_in_range()
+
 
         x, y = self._transform.numerix_x_y(x, y)
         #x, y = self._transform.seq_x_y(x, y)
@@ -214,8 +229,9 @@ class Line2D(Artist):
 
         #xys = self._transform.seq_xy_tups(zip(x,y))
         #xy, yt = zip(*xys)
-        xt, yt = self._transform.numerix_x_y(x, y)
 
+        xt, yt = self._transform.numerix_x_y(x, y)
+        #if len(xt)>1000: print xt[-5:], yt[-5:]
         gc = renderer.new_gc()
         gc.set_foreground(self._color)
         gc.set_antialiased(self._antialiased)
@@ -643,6 +659,7 @@ class Line2D(Artist):
         self._useDataClipping = line._useDataClipping
 
     def _get_rgb_face(self):
-        if self._markerfacecolor is None: rgbFace = None
+        if (self._markerfacecolor is None or
+            self._markerfacecolor.lower()=='none'): rgbFace = None
         else: rgbFace = colorConverter.to_rgb(self._markerfacecolor)
         return rgbFace

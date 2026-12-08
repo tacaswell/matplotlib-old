@@ -43,6 +43,7 @@ class Text(Artist):
 
         if color is None: color = rcParams['text.color']
         if fontproperties is None: fontproperties=FontProperties()
+
         self._color = color
         self._text = text
         self._verticalalignment = verticalalignment
@@ -73,7 +74,8 @@ class Text(Artist):
     
     def copy_properties(self, t):
         'Copy properties from t to self'
-        self._color = t._color,
+
+        self._color = t._color
         self._multialignment = t._multialignment        
         self._verticalalignment = t._verticalalignment
         self._horizontalalignment = t._horizontalalignment
@@ -205,6 +207,7 @@ class Text(Artist):
         if 0: bbox_artist(self, renderer)
         angle = self.get_angle()
         bbox, info = self._get_layout(renderer)
+
         for line, wh, x, y in info:
             x, y = self._transform.xy_tup((x, y))
             #renderer.draw_arc(gc, (1,0,0),
@@ -288,8 +291,8 @@ class Text(Artist):
             
 
     def get_rotation_matrix(self, x0, y0):
-        if self.is_math_text(): theta = 0
-        else: theta = -pi/180.0*self.get_angle()
+
+        theta = -pi/180.0*self.get_angle()
         # translate x0,y0 to origin
         Torigin = Matrix([ [1, 0, -x0],
                            [0, 1, -y0],
@@ -325,8 +328,7 @@ class Text(Artist):
         legal = ('center', 'right', 'left')
         if align not in legal:
             raise ValueError('Horizontal alignment must be one of %s' % str(legal))
-        if self._horizontalalignment == align: return     
-        self._horizontalalignment = align
+        self._horizontalalignment = align     
 
     def set_multialignment(self, align):
         """

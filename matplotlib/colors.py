@@ -44,6 +44,14 @@ def looks_like_color(c):
             return False
     else:
         return False
+
+def rgb2hex(rgb):
+    'Given a len 3 rgb tuple of 0-1 floats, return the hex string'
+    def fmt(val):
+        h=hex(int(val*255))[2:]
+        if len(h) < 2: return '0%s'%h
+        else: return h
+    return '#%s' % ''.join([fmt(val) for val in rgb])
     
 def hex2color(s):
     "Convert hex string (like html uses, eg, #efefef) to a r,g,b tuple"

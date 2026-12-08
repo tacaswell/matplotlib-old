@@ -241,11 +241,14 @@ class LineCollection(Collection):
                  colors        = None,
                  antialiaseds  = None,
 		 offsets = None,
-		 transOffset = identity_transform()
+		 transOffset = None,
                  ):
         """
-        sements is a sequence of ( (x00, y00, x01, y01), (x10, y10,
-        y11, y11), ) tuples
+        segments is a sequence of ( line0, line1, line2), where linen =
+        (x0, y0), (x1, y1), ... (xm, ym).  Each line can be a
+        different length
+
+        
 
         colors must be a tuple of RGBA tuples (eg arbitrary color
         strings, etc, not allowed).
@@ -275,14 +278,14 @@ class LineCollection(Collection):
     def draw(self, renderer):
         renderer.open_group('linecollection')
         self._transform.freeze()
-	self._transOffset.freeze()
+        if self._transOffset is not None: self._transOffset.freeze()
 
         renderer.draw_line_collection(
             self._segments, self._transform, self.clipbox, 
             self._colors, self._lw, self._aa, self._offsets,
 	    self._transOffset)
         self._transform.thaw()
-	self._transOffset.thaw()
+	if self._transOffset is not None: self._transOffset.thaw()
 	renderer.close_group('linecollection')
 
     def set_linewidth(self, lw):

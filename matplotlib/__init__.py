@@ -113,9 +113,9 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.60.2'
-__revision__ = '$Revision: 1.64 $'
-__date__     = '$Date: 2004/07/09 16:26:39 $'
+__version__  = '0.61.0'
+__revision__ = '$Revision: 1.72 $'
+__date__     = '$Date: 2004/08/09 14:40:09 $'
 
 import sys, os
 import distutils.sysconfig
@@ -172,7 +172,7 @@ def get_data_path():
     # C:\Python23\share\matplotlib into your dist dir.  See
     # http://starship.python.net/crew/theller/moin.cgi/MatPlotLib
     # for more info
-    if sys.frozen:
+    if sys.platform=='win32' and sys.frozen:
         path = os.path.join(os.path.split(sys.path[0])[0], 'matplotlibdata')
         return path
     raise RuntimeError('Could not find the matplotlib data files')
@@ -212,6 +212,17 @@ def validate_numerix(s):
     else:
         raise ValueError('Numerix must be Numeric or numarray')
 
+def validate_toolbar(s):
+    """
+    return toolbar string 'None', 'classic', 'toolbar2'
+    """
+    s = s.lower()
+    if s=='none': return 'None'
+    elif s=='classic': return s
+    elif s=='toolbar2': return s    
+    else:
+        raise ValueError('toolbar must be None | classic | toolbar2')
+
 class validate_nseq_float:
     def __init__(self, n):
         self.n = n
@@ -226,6 +237,7 @@ class validate_nseq_float:
 
 def validate_color(s):
     'return a valid color arg'
+    if s.lower() == 'none': return 'None'
     if len(s)==1 and s.isalpha(): return s
     if s.find(',')>=0: # looks like an rgb
         # get rid of grouping symbols
@@ -276,6 +288,7 @@ def validate_fontsize(s):
 defaultParams = {
     'backend'           : ['GTK', str],
     'numerix'           : ['Numeric', validate_numerix],
+    'toolbar'           : ['classic', validate_toolbar],
     'datapath'          : [get_data_path(), validate_path_exists],
     'interactive'       : [False, validate_bool],
 
@@ -462,6 +475,92 @@ rcParams = rc_params()
 
 rcParamsDefault = dict(rcParams.items()) # a copy
 
+def rc(group, **kwargs):
+    """
+    Set the current rc params.  Group is the grouping for the rc, eg
+    for lines.linewidth the group is 'lines', for axes.facecolor, the
+    group is 'axes', and so on.  kwargs is a list of attribute
+    name/value pairs, eg
+
+      rc('lines', linewidth=2, color='r')
+
+    sets the current rc params and is equivalent to
+    
+      rcParams['lines.linewidth'] = 2
+      rcParams['lines.color'] = 'r'
+
+    The following aliases are available to save typing for interactive
+    users
+        'lw'  : 'linewidth'
+        'ls'  : 'linestyle'        
+        'c'   : 'color'
+        'fc'  : 'facecolor'
+        'ec'  : 'edgecolor'
+        'mfc' : 'markerfacecolor'
+        'mec' : 'markeredgecolor'
+        'mew' : 'markeredgewidth'
+        'aa'  : 'antialiased'            
+        'l'   : 'lines'
+        'a'   : 'axes'
+        'f'   : 'figure'
+        'p'   : 'patches'
+        'g'   : 'grid'
+
+    Thus you could abbreviate the above rc command as
+
+          rc('l', lw=2, c='r')
+
+
+    Note you can use python's kwargs dictionary facility to store
+    dictionaries of default parameters.  Eg, you can customize the
+    font rc as follows
+
+      font = {'family' : 'monospace',
+              'weight' : 'bold',
+              'size'   : 'larger',
+             }
+
+      rc('font', **font)  # pass in the font dict as kwargs
+
+    This enables you to easily switch between several configurations.
+    Use rcdefaults to restore the default rc params after changes.
+    """
+
+    aliases = {
+        'lw'  : 'linewidth',
+        'ls'  : 'linestyle',
+        'c'   : 'color',                        
+        'fc'  : 'facecolor',
+        'ec'  : 'edgecolor',
+        'mfc' : 'markerfacecolor',
+        'mec' : 'markeredgecolor',
+        'mew' : 'markeredgewidth',
+        'aa'  : 'antialiased',                        
+        'l'   : 'lines',
+        'a'   : 'axes',
+        'f'   : 'figure',
+        'p'   : 'patches',
+        'g'   : 'grid',        
+        }
+    
+    for k,v in kwargs.items():
+        name = aliases.get(k) or k
+        key = '%s.%s' % (group, name)
+        if not rcParams.has_key(key):
+            raise KeyError('Unrecognized key "%s" for group "%s" and name "%s"' %
+                           (key, group, name))
+        
+        rcParams[key] = v
+
+
+def rcdefaults():
+    """
+    Restore the default rc params - the ones that were created at
+    matplotlib load time
+    """
+    rcParams.update(rcParamsDefault)
+
+
 
 # Now allow command line to override
 
@@ -476,7 +575,7 @@ if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
 
 _knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1,
                   'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
-                  'TkAgg':1, 'WXAgg':1,}
+                  'TkAgg':1, 'WXAgg':1, 'FltkAgg':1,}
 
 def use(arg):
     """

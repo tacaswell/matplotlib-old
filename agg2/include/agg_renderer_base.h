@@ -112,11 +112,11 @@ namespace agg
         int         ymax()     const { return m_clip_box.y2; }
 
         //--------------------------------------------------------------------
-        const rect& bounding_clip_box() const { return m_clip_box;    }
-        int         bounding_xmin()     const { return m_clip_box.x1; }
-        int         bounding_ymin()     const { return m_clip_box.y1; }
-        int         bounding_xmax()     const { return m_clip_box.x2; }
-        int         bounding_ymax()     const { return m_clip_box.y2; }
+        const rect& bounding_clip_box() { return m_clip_box;    }
+        int         bounding_xmin()     { return m_clip_box.x1; }
+        int         bounding_ymin()     { return m_clip_box.y1; }
+        int         bounding_xmax()     { return m_clip_box.x2; }
+        int         bounding_ymax()     { return m_clip_box.y2; }
 
         //--------------------------------------------------------------------
         void clear(const color_type& c)

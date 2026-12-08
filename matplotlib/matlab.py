@@ -31,6 +31,7 @@ Plotting commands
   hold     - set the axes hold state
   legend   - make an axes legend
   loglog   - a log log plot
+  imread   - load image file into array
   imshow   - plot image data
   pcolor   - make a pseudocolor plot
   plot     - make a line plot
@@ -148,6 +149,9 @@ from cm import ColormapJet, Grayscale, get_cmap
 from figure import Figure
 import image
 from matplotlib import rcParams, rcParamsDefault, get_backend
+from backend_bases import FigureCanvasBase
+from image import imread as _imread
+import matplotlib
 
 def colors():
     """
@@ -215,6 +219,7 @@ def plotting():
     hold     - set the hold state on current axes
     legend   - add a legend to the axes
     loglog   - a log log plot
+    imread   - load image file into array
     imshow   - plot image data
     pcolor   - make a pseudocolor plot
     plot     - make a line plot
@@ -247,13 +252,22 @@ def get_current_fig_manager():
         figManager = _matlab_helpers.Gcf.get_active()
     return figManager
 
+def mpl_connect(s, func):
+    return get_current_fig_manager().canvas.mpl_connect(s, func)
+mpl_connect.__doc__ = FigureCanvasBase.mpl_connect.__doc__
+
+def mpl_disconnect(cid):
+    return get_current_fig_manager().canvas.mpl_disconnect(cid)
+mpl_disconnect.__doc__ = FigureCanvasBase.mpl_disconnect.__doc__
+
 def get_plot_commands(): return ( 'axes', 'axis', 'bar', 'cla', 'clf',
     'close', 'colorbar', 'cohere', 'csd', 'draw', 'errorbar',
     'figlegend', 'figtext', 'figimage', 'figure', 'fill', 'gca',
-    'gcf', 'gci', 'get', 'gray', 'jet', 'hist', 'hold', 'imshow',
-    'legend', 'loglog', 'rc', 'pcolor', 'plot', 'psd', 'savefig',
-    'scatter', 'set', 'semilogx', 'semilogy', 'show', 'specgram',
-    'stem', 'subplot', 'table', 'text', 'title', 'xlabel', 'ylabel')
+    'gcf', 'gci', 'get', 'gray', 'jet', 'hist', 'hold', 'imread',
+    'imshow', 'legend', 'loglog', 'rc', 'pcolor', 'plot', 'psd',
+    'savefig', 'scatter', 'set', 'semilogx', 'semilogy', 'show',
+    'specgram', 'stem', 'subplot', 'table', 'text', 'title', 'xlabel',
+    'ylabel')
 
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
@@ -337,34 +351,6 @@ def axes(*args, **kwargs):
     return ret
 
 def bar(*args, **kwargs):
-    """
-    BAR(left, height)
-
-    Make a bar plot with rectangles at
-      left, left+width, 0, height
-    left and height are Numeric arrays
-
-    Return value is a list of Rectangle patch instances
-
-    BAR(left, height, width, bottom,
-        color, yerr, xerr, capsize, yoff)
-
-    xerr and yerr, if not None, will be used to generate errorbars
-    on the bar chart
-
-    color specifies the color of the bar
-    ecolor specifies the color of any errorbar
-
-    capsize determines the length in points of the error bar caps
-
-
-    The optional arguments color, width and bottom can be either
-    scalars or len(x) sequences
-
-    This enables you to use bar as the basis for stacked bar
-    charts, or candlestick plots
-    """
-    
     try: patches =  gca().bar(*args, **kwargs)
     except Exception, msg:
         s = exception_to_str(msg)
@@ -372,7 +358,7 @@ def bar(*args, **kwargs):
         raise RuntimeError(msg)
     draw_if_interactive()
     return patches
-
+bar.__doc__ = Axes.bar.__doc__
 
 def _get_target_images(target=None):
     if target is None:
@@ -539,7 +525,7 @@ def colorbar(tickfmt='%1.1f'):
     cax.set_yticks(ticks)
 
     cticks = linspace(cmin, cmax, len(ticks))
-    cax.set_yticklabels(['%1.1f'%tick for tick in cticks])
+    cax.set_yticklabels([tickfmt%tick for tick in cticks])
 
     # restore the current axes
     axes(ax)
@@ -906,6 +892,9 @@ def hlines(*args, **kwargs):
     draw_if_interactive()
     return lines
 
+def imread(*args, **kwargs):
+    return _imread(*args, **kwargs)
+imread.__doc__ = _imread.__doc__
 
 def imshow(*args, **kwargs):
     try: im =  gca().imshow(*args, **kwargs)
@@ -920,7 +909,7 @@ def imshow(*args, **kwargs):
     else:
         draw_if_interactive()
     gci._current = im
-    
+
     return im
 imshow.__doc__ = Axes.imshow.__doc__
 
@@ -1182,8 +1171,9 @@ def plot(*args, **kwargs):
 
     Neither line will be antialiased.
     """
-    
-    try: lines =  gca().plot(*args, **kwargs)
+
+    try:
+        lines =  gca().plot(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
@@ -1256,92 +1246,15 @@ def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         return ret
     
 
-def rc(group, **kwargs):
-    """
-    Set the current rc params.  Group is the grouping for the rc, eg
-    for lines.linewidth the group is 'lines', for axes.facecolor, the
-    group is 'axes', and so on.  kwargs is a list of attribute
-    name/value pairs, eg
-
-      rc('lines', linewidth=2, color='r')
-
-    sets the current rc params and is equivalent to
-    
-      rcParams['lines.linewidth'] = 2
-      rcParams['lines.color'] = 'r'
-
-    The following aliases are available to save typing for interactive
-    users
-        'lw'  : 'linewidth'
-        'ls'  : 'linestyle'        
-        'c'   : 'color'
-        'fc'  : 'facecolor'
-        'ec'  : 'edgecolor'
-        'mfc' : 'markerfacecolor'
-        'mec' : 'markeredgecolor'
-        'mew' : 'markeredgewidth'
-        'aa'  : 'antialiased'            
-        'l'   : 'lines'
-        'a'   : 'axes'
-        'f'   : 'figure'
-        'p'   : 'patches'
-        'g'   : 'grid'
-
-    Thus you could abbreviate the above rc command as
-
-          rc('l', lw=2, c='r')
-
-
-    Note you can use python's kwargs dictionary facility to store
-    dictionaries of default parameters.  Eg, you can customize the
-    font rc as follows
-
-      font = {'family' : 'monospace',
-              'weight' : 'bold',
-              'size'   : 'larger',
-             }
-
-      rc('font', **font)  # pass in the font dict as kwargs
-
-    This enables you to easily switch between several configurations.
-    Use rcdefaults to restore the default rc params after changes.
-    """
-
-    aliases = {
-        'lw'  : 'linewidth',
-        'ls'  : 'linestyle',
-        'c'   : 'color',                        
-        'fc'  : 'facecolor',
-        'ec'  : 'edgecolor',
-        'mfc' : 'markerfacecolor',
-        'mec' : 'markeredgecolor',
-        'mew' : 'markeredgewidth',
-        'aa'  : 'antialiased',                        
-        'l'   : 'lines',
-        'a'   : 'axes',
-        'f'   : 'figure',
-        'p'   : 'patches',
-        'g'   : 'grid',        
-        }
-    
-    for k,v in kwargs.items():
-        name = aliases.get(k) or k
-        key = '%s.%s' % (group, name)
-        if not rcParams.has_key(key):
-            raise KeyError('Unrecognized key "%s" for group "%s" and name "%s"' %
-                           (key, group, name))
-        
-        rcParams[key] = v
-
+def rc(*args, **kwargs):
+    matplotlib.rc(*args, **kwargs)
     draw_if_interactive()
-
+rc.__doc__ =   matplotlib.rc.__doc__
 
 def rcdefaults():
-    """
-    Restore the default rc params - the ones that were created at
-    matplotlib load time
-    """
-    rcParams.update(rcParamsDefault)
+    matplotlib.rcdefaults()
+    draw_if_interactive()
+rcdefaults.__doc__ =   matplotlib.rcdefaults.__doc__
 
 def save(fname, X, fmt='%1.4f'):
     """
@@ -1511,28 +1424,9 @@ def set(h, *args, **kwargs):
     return [x for x in flatten(ret)]
 
 
-def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
-             window=mlab.window_hanning, noverlap=128,
-             cmap = None):
-    """
-    Compute a spectrogram of data in x.  Data are split into NFFT
-    length segements and the PSD of each section is computed.  The
-    windowing function window is applied to each segment, and the
-    amount of overlap of each segment is specified with noverlap
+def specgram(*args, **kwargs):
 
-    cmap is a a matplotlib.cm colormap instance; if None use default
-    determined by rc
-    
-    See help(psd) for information on the other arguments
-
-    return value is Pxx, freqs, bins, im
-
-    bins are the time points the spectrogram is calculated over
-    freqs is an array of frequencies
-    Pxx is a len(times) x len(freqs) array of power
-    im is a matplotlib image
-    """
-    try: ret =  gca().specgram(x, NFFT, Fs, detrend, window, noverlap, cmap)
+    try: ret =  gca().specgram(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
@@ -1541,6 +1435,7 @@ def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         gci._current = im
         draw_if_interactive()
         return ret
+specgram.__doc__ = Axes.specgram.__doc__
 
 def stem(*args, **kwargs):
     """

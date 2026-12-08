@@ -224,11 +224,11 @@ instructions on how to port your code.
             else:
                 origin = self._images[0].origin
 
-            ims = [(im.make_image(renderer), im.ox, im.oy) for im in self._images]
+            ims = [(im.make_image(), im.ox, im.oy) for im in self._images]
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
-            renderer.draw_image(0, 0, im, origin)
+            renderer.draw_image(0, 0, im, origin, self.bbox)
 
 
 

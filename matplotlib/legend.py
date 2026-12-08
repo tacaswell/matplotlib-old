@@ -154,11 +154,6 @@ class Legend(Artist):
         bboxesHandles = [h.get_window_extent(renderer) for h in self._handles]
 
 
-        if 0:
-            for box in bboxesText:
-                print 'text', box.get_bounds()
-            for box in bboxesHandles:
-                print 'handle', box.get_bounds()
         bboxesAll = bboxesText
         bboxesAll.extend(bboxesHandles)
         bbox = bbox_all(bboxesAll)

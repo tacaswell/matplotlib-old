@@ -51,9 +51,9 @@ namespace agg
     {
         enum status
         {
-            status_move_to,
-            status_line_to,
-            status_stop
+            move_to,
+            line_to,
+            stop
         };
 
         struct contour_header_type
@@ -63,8 +63,8 @@ namespace agg
             gpc_vertex* vertices;
         };
 
-        typedef pod_deque<gpc_vertex, 8>          vertex_array_type;
-        typedef pod_deque<contour_header_type, 6> contour_header_array_type;
+        typedef array<gpc_vertex, 8>          vertex_array_type;
+        typedef array<contour_header_type, 6> contour_header_array_type;
 
 
     public:
@@ -80,7 +80,7 @@ namespace agg
         conv_gpc(source_a_type& a, source_b_type& b, gpc_op_e op = gpc_or) :
             m_src_a(&a),
             m_src_b(&b),
-            m_status(status_move_to),
+            m_status(move_to),
             m_vertex(-1),
             m_contour(-1),
             m_operation(op)
@@ -300,7 +300,7 @@ namespace agg
             for(i = 0; i < p.num_contours; i++)
             {
                 const contour_header_type& h = m_contour_accumulator[i];
-                // *ph++ = h.hole_flag;
+                //*ph++ = h.hole_flag;
                 pv->num_vertices = h.num_vertices;
                 pv->vertex = h.vertices;
                 ++pv;
@@ -313,7 +313,7 @@ namespace agg
     template<class VSA, class VSB> 
     void conv_gpc<VSA, VSB>::start_extracting()
     {
-        m_status = status_move_to;
+        m_status = move_to;
         m_contour = -1;
         m_vertex = -1;
     }
@@ -402,16 +402,16 @@ namespace agg
     template<class VSA, class VSB> 
     unsigned conv_gpc<VSA, VSB>::vertex(double* x, double* y)
     {
-        if(m_status == status_move_to)
+        if(m_status == move_to)
         {
             if(next_contour()) 
             {
                 if(next_vertex(x, y))
                 {
-                    m_status = status_line_to;
+                    m_status = line_to;
                     return path_cmd_move_to;
                 }
-                m_status = status_stop;
+                m_status = stop;
                 return path_cmd_end_poly | path_flags_close;
             }
         }
@@ -423,7 +423,7 @@ namespace agg
             }
             else
             {
-                m_status = status_move_to;
+                m_status = move_to;
             }
             return path_cmd_end_poly | path_flags_close;
         }

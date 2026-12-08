@@ -256,10 +256,34 @@ namespace agg
         }
 
         //--------------------------------------------------------------------
-        void reset(); 
-        void filling_rule(filling_rule_e filling_rule);
-        void clip_box(double x1, double y1, double x2, double y2);
-        void reset_clipping();
+        void reset() 
+        { 
+            m_outline.reset(); 
+            m_status = status_initial;
+        }
+
+        //--------------------------------------------------------------------
+        void filling_rule(filling_rule_e filling_rule) 
+        { 
+            m_filling_rule = filling_rule; 
+        }
+
+        //--------------------------------------------------------------------
+        void clip_box(double x1, double y1, double x2, double y2)
+        {
+            reset();
+            m_clip_box = rect(poly_coord(x1), poly_coord(y1),
+                              poly_coord(x2), poly_coord(y2));
+            m_clip_box.normalize();
+            m_clipping = true;
+        }
+
+        //--------------------------------------------------------------------
+        void reset_clipping()
+        {
+            reset();
+            m_clipping = false;
+        }
 
         //--------------------------------------------------------------------
         template<class GammaF> void gamma(const GammaF& gamma_function)
@@ -272,13 +296,169 @@ namespace agg
         }
 
         //--------------------------------------------------------------------
-        void add_vertex(double x, double y, unsigned cmd);
-        void move_to(int x, int y);
-        void line_to(int x, int y);
-        void close_polygon();
-        void move_to_d(double x, double y);
-        void line_to_d(double x, double y);
-        
+        void move_to_no_clip(int x, int y)
+        {
+            if(m_status == status_line_to)
+            {
+                close_polygon_no_clip();
+            }
+            m_outline.move_to(x, y); 
+            m_clipped_start_x = x;
+            m_clipped_start_y = y;
+            m_status = status_line_to;
+        }
+
+
+        //--------------------------------------------------------------------
+        void line_to_no_clip(int x, int y)
+        {
+            if(m_status != status_initial)
+            {
+                m_outline.line_to(x, y); 
+                m_status = status_line_to;
+            }
+        }
+
+
+        //--------------------------------------------------------------------
+        void close_polygon_no_clip()
+        {
+            if(m_status == status_line_to)
+            {
+                m_outline.line_to(m_clipped_start_x, m_clipped_start_y);
+                m_status = status_closed;
+            }
+        }
+
+
+        //--------------------------------------------------------------------
+        void move_to(int x, int y) 
+        { 
+            if(m_clipping)
+            {
+                if(m_outline.sorted()) 
+                {
+                    reset();
+                }
+                if(m_status == status_line_to)
+                {
+                    close_polygon();
+                }
+                m_prev_x = m_start_x = x;
+                m_prev_y = m_start_y = y;
+                m_status = status_initial;
+                m_prev_flags = clipping_flags(x, y, m_clip_box);
+                if(m_prev_flags == 0)
+                {
+                    move_to_no_clip(x, y);
+                }
+            }
+            else
+            {
+                move_to_no_clip(x, y);
+            }
+        }
+
+
+    private:
+        //--------------------------------------------------------------------
+        void clip_segment(int x, int y) 
+        {
+            unsigned flags = clipping_flags(x, y, m_clip_box);
+            if(m_prev_flags == flags)
+            {
+                if(flags == 0)
+                {
+                    if(m_status == status_initial)
+                    {
+                        move_to_no_clip(x, y);
+                    }
+                    else
+                    {
+                        line_to_no_clip(x, y);
+                    }
+                }
+            }
+            else
+            {
+                int cx[4];
+                int cy[4];
+                unsigned n = clip_liang_barsky(m_prev_x, m_prev_y, 
+                                               x, y, 
+                                               m_clip_box, 
+                                               cx, cy);
+                const int* px = cx;
+                const int* py = cy;
+                while(n--)
+                {
+                    if(m_status == status_initial)
+                    {
+                        move_to_no_clip(*px++, *py++);
+                    }
+                    else
+                    {
+                        line_to_no_clip(*px++, *py++);
+                    }
+                }
+            }
+            m_prev_flags = flags;
+            m_prev_x = x;
+            m_prev_y = y;
+        }
+
+
+    public:
+        //--------------------------------------------------------------------
+        void line_to(int x, int y) 
+        { 
+            if(m_clipping)
+            {
+                clip_segment(x, y);
+            }
+            else
+            {
+                line_to_no_clip(x, y);
+            }
+        }
+
+        //--------------------------------------------------------------------
+        void close_polygon() 
+        { 
+            if(m_clipping)
+            {
+                clip_segment(m_start_x, m_start_y);
+            }
+            close_polygon_no_clip();
+        }
+
+        //--------------------------------------------------------------------
+        void move_to_d(double x, double y) { move_to(poly_coord(x), 
+                                                     poly_coord(y)); }
+        void line_to_d(double x, double y) { line_to(poly_coord(x), 
+                                                     poly_coord(y)); }
+
+        //--------------------------------------------------------------------
+        void add_vertex(double x, double y, unsigned cmd)
+        {
+            if(is_close(cmd))
+            {
+                close_polygon();
+            }
+            else
+            {
+                if(is_move_to(cmd)) 
+                {
+                    move_to(poly_coord(x), poly_coord(y));
+                }
+                else 
+                {
+                    if(is_vertex(cmd))
+                    {
+                        line_to(poly_coord(x), poly_coord(y));
+                    }
+                }
+            }
+        }
 
         //--------------------------------------------------------------------
         int min_x() const { return m_outline.min_x(); }
@@ -517,16 +697,8 @@ namespace agg
 
 
     private:
-        //--------------------------------------------------------------------
-        // Disable copying
         rasterizer_scanline_aa(const rasterizer_scanline_aa&);
         const rasterizer_scanline_aa& operator = (const rasterizer_scanline_aa&);
-
-        //--------------------------------------------------------------------
-        void move_to_no_clip(int x, int y);
-        void line_to_no_clip(int x, int y);
-        void close_polygon_no_clip();
-        void clip_segment(int x, int y);
 
     private:
         outline_aa     m_outline;
@@ -546,235 +718,6 @@ namespace agg
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::reset() 
-    { 
-        m_outline.reset(); 
-        m_status = status_initial;
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::filling_rule(filling_rule_e filling_rule) 
-    { 
-        m_filling_rule = filling_rule; 
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::clip_box(double x1, double y1, double x2, double y2)
-    {
-        reset();
-        m_clip_box = rect(poly_coord(x1), poly_coord(y1),
-                          poly_coord(x2), poly_coord(y2));
-        m_clip_box.normalize();
-        m_clipping = true;
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::reset_clipping()
-    {
-        reset();
-        m_clipping = false;
-    }
-
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::move_to_no_clip(int x, int y)
-    {
-        if(m_status == status_line_to)
-        {
-            close_polygon_no_clip();
-        }
-        m_outline.move_to(x, y); 
-        m_clipped_start_x = x;
-        m_clipped_start_y = y;
-        m_status = status_line_to;
-    }
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::line_to_no_clip(int x, int y)
-    {
-        if(m_status != status_initial)
-        {
-            m_outline.line_to(x, y); 
-            m_status = status_line_to;
-        }
-    }
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::close_polygon_no_clip()
-    {
-        if(m_status == status_line_to)
-        {
-            m_outline.line_to(m_clipped_start_x, m_clipped_start_y);
-            m_status = status_closed;
-        }
-    }
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::clip_segment(int x, int y) 
-    {
-        unsigned flags = clipping_flags(x, y, m_clip_box);
-        if(m_prev_flags == flags)
-        {
-            if(flags == 0)
-            {
-                if(m_status == status_initial)
-                {
-                    move_to_no_clip(x, y);
-                }
-                else
-                {
-                    line_to_no_clip(x, y);
-                }
-            }
-        }
-        else
-        {
-            int cx[4];
-            int cy[4];
-            unsigned n = clip_liang_barsky(m_prev_x, m_prev_y, 
-                                           x, y, 
-                                           m_clip_box, 
-                                           cx, cy);
-            const int* px = cx;
-            const int* py = cy;
-            while(n--)
-            {
-                if(m_status == status_initial)
-                {
-                    move_to_no_clip(*px++, *py++);
-                }
-                else
-                {
-                    line_to_no_clip(*px++, *py++);
-                }
-            }
-        }
-        m_prev_flags = flags;
-        m_prev_x = x;
-        m_prev_y = y;
-    }
-
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::add_vertex(double x, double y, unsigned cmd)
-    {
-        if(is_close(cmd))
-        {
-            close_polygon();
-        }
-        else
-        {
-            if(is_move_to(cmd)) 
-            {
-                move_to(poly_coord(x), poly_coord(y));
-            }
-            else 
-            {
-                if(is_vertex(cmd))
-                {
-                    line_to(poly_coord(x), poly_coord(y));
-                }
-            }
-        }
-    }
-
-
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::move_to(int x, int y) 
-    { 
-        if(m_clipping)
-        {
-            if(m_outline.sorted()) 
-            {
-                reset();
-            }
-            if(m_status == status_line_to)
-            {
-                close_polygon();
-            }
-            m_prev_x = m_start_x = x;
-            m_prev_y = m_start_y = y;
-            m_status = status_initial;
-            m_prev_flags = clipping_flags(x, y, m_clip_box);
-            if(m_prev_flags == 0)
-            {
-                move_to_no_clip(x, y);
-            }
-        }
-        else
-        {
-            move_to_no_clip(x, y);
-        }
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::line_to(int x, int y) 
-    { 
-        if(m_clipping)
-        {
-            clip_segment(x, y);
-        }
-        else
-        {
-            line_to_no_clip(x, y);
-        }
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::close_polygon() 
-    { 
-        if(m_clipping)
-        {
-            clip_segment(m_start_x, m_start_y);
-        }
-        close_polygon_no_clip();
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::move_to_d(double x, double y) 
-    { 
-        move_to(poly_coord(x), poly_coord(y)); 
-    }
-
-    //------------------------------------------------------------------------
-    template<unsigned AA_Shift> 
-    void rasterizer_scanline_aa<AA_Shift>::line_to_d(double x, double y) 
-    { 
-        line_to(poly_coord(x), poly_coord(y)); 
-    }
 
 
     //------------------------------------------------------------------------

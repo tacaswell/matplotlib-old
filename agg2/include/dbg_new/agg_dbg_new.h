@@ -1,4 +1,4 @@
-//----------------------------------------------------------------------------
+/----------------------------------------------------------------------------
 // Anti-Grain Geometry - Version 2.0 
 // Copyright (C) 2002 Maxim Shemanarev (McSeem)
 //
@@ -24,7 +24,7 @@
 #include <stdarg.h>
 #endif
 
-//#define AGG_DBG_NEW_CHECK_ADDR
+#define AGG_DBG_NEW_CHECK_ADDR
 
 void* operator new (unsigned size, const char* file, int line);
 void* operator new [] (unsigned size, const char* file, int line);

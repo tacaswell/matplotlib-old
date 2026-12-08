@@ -398,42 +398,43 @@ dictionary can optionally be created.
     fontdict = {}
     #  Add fonts from list of known font files.
     seen = {}
-    for fname in fontfiles:
+    for fpath in fontfiles:
+        fname = fpath.split('/')[-1]
         if seen.has_key(fname):  continue
         else: seen[fname] = 1
         if fontext == 'ttf':
             try:
-                font = ft2font.FT2Font(str(fname))
+                font = ft2font.FT2Font(str(fpath))
             except RuntimeError:
-                print >> sys.stderr, "Could not open font file", fname
+                print >> sys.stderr, "Could not open font file", fpath
                 continue
             prop = ttfFontProperty(font)
         elif fontext == 'afm':
             try:
-                #print 'parsing', fname
-                font = afm.AFM(file(fname))
+                #print 'parsing', fpath
+                font = afm.AFM(file(fpath))
             except RuntimeError:
-                print >> sys.stderr, "Could not open font file", fname
+                print >> sys.stderr, "Could not open font file", fpath
                 continue
             prop = afmFontProperty(font)
-        add_filename(fontdict, prop, fname)
+        add_filename(fontdict, prop, fpath)
 
         #  !!!!  Default font algorithm needs improvement
         if   prop.name.lower() in ['bitstream vera serif', 'times']:
             prop.name = 'serif'
-            add_filename(fontdict, prop, fname)
+            add_filename(fontdict, prop, fpath)
         elif prop.name.lower() in ['bitstream vera sans', 'helvetica']:
             prop.name = 'sans-serif'
-            add_filename(fontdict, prop, fname)
+            add_filename(fontdict, prop, fpath)
         elif prop.name.lower() in ['zapf chancery', 'itc zapf chancery']:
             prop.name = 'cursive'
-            add_filename(fontdict, prop, fname)
+            add_filename(fontdict, prop, fpath)
         elif prop.name.lower() in ['western', 'itc avant garde gothic']:
             prop.name = 'fantasy'
-            add_filename(fontdict, prop, fname)
+            add_filename(fontdict, prop, fpath)
         elif prop.name.lower() in ['bitstream vera sans mono', 'courier']:
             prop.name = 'monospace' 
-            add_filename(fontdict, prop, fname)
+            add_filename(fontdict, prop, fpath)
 
     return fontdict
 
@@ -736,8 +737,8 @@ font dictionary can act like a font cache.
                     paths.append(ttfpath)
 
         #  Load TrueType fonts and create font dictionary.
-
-        self.ttffiles = findSystemFonts(paths)  + findSystemFonts()
+        
+        self.ttffiles = findSystemFonts(paths) + findSystemFonts()
         for fname in self.ttffiles:
             if fname.lower().find('vera.ttf')>=0:
                 self.defaultFont = fname
@@ -747,10 +748,9 @@ font dictionary can act like a font cache.
             self.defaultFont = self.ttffiles[0]
         
         cache_message = \
-"""Building TTF font cache for non-PS backends.  Saving to %s.
-Delete this file if you want the cache rebuilt the next time you run
-matplotlib.
-"""
+"""Saving TTF font cache for non-PS backends to %s.
+Delete this file to have matplotlib rebuild the cache."""
+        
         ttfpath = os.environ.get('HOME', get_data_path())
         ttfcache = os.path.join(ttfpath, '.ttffont.cache')
         try:
@@ -810,10 +810,8 @@ Sheet, Level 1 (CSS1; http://www.w3.org/TR/1998/REC-CSS2-19980512/)
 documentation for a description of the font finding algorithm.
 """
         cache_message = \
-"""Building AFM font cache for PS backend.  Saving to %s.
-Delete this file if you want the cache rebuilt the next time you create
-a PS file.
-"""
+"""Saving AFM font cache for PS backend to %s.
+Delete this file to have matplotlib rebuild the cache."""
 
         debug = False
 

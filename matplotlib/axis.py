@@ -2,7 +2,7 @@
 Classes for the ticks and x and y axis
 """
 from __future__ import division
-import sys, math, re
+import sys, math, re, copy
 from numerix import arange, array, asarray, ones, zeros, \
      nonzero, take, Float, log10, logical_and
 
@@ -176,7 +176,8 @@ class XTick(Tick):
         # the y loc is 3 points below the min of y axis
         # get the affine as an a,b,c,d,tx,ty list
         # x in data coords, y in axes coords
-        t =  Text(x=loc, y=0,
+        t =  Text(
+            x=loc, y=0,
             fontproperties=FontProperties(size=rcParams['tick.labelsize']),
             color=rcParams['tick.color'],
             verticalalignment='top',
@@ -185,7 +186,7 @@ class XTick(Tick):
 
 
         trans = blend_xy_sep_transform( self.axes.transData,
-                                            self.axes.transAxes)
+                                        self.axes.transAxes)
         #offset the text downward with a post transformation
         transOffset = translation_transform(
             Value(0), Value(-1)*self._padPixels)
@@ -197,6 +198,7 @@ class XTick(Tick):
 
 
     def _get_text2(self, loc):
+
         'Get the default Text 2 instance'
         # x in data coords, y in axes coords
         t =  Text(x=loc, y=1,
@@ -559,6 +561,10 @@ class Axis(Artist):
     def get_major_locator(self):
         'Get the locator of the major ticker'
         return self._majorLocator 
+
+    def get_minor_locator(self):
+        'Get the locator of the minor ticker'
+        return self._minorLocator 
         
     def get_major_ticks(self):
         'get the tick instances; grow as necessary'
@@ -569,8 +575,8 @@ class Axis(Artist):
             # update the new tick label properties from the old
             protoTick = self._majorTicks[0]
             for i in range(numticks-len(self._majorTicks)):
-                #tick = self._get_tick(major=True)
-                tick = protoTick
+                tick = self._get_tick(major=True)
+                #tick = protoTick
                 if self._gridOnMajor: tick.gridOn = True
                 self._copy_tick_props(protoTick, tick)
                 self._majorTicks.append(tick)

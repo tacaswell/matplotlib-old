@@ -4,8 +4,8 @@ Classes for including text in a figure.
 from __future__ import (absolute_import, division, print_function,
                         unicode_literals)
 
-from matplotlib.externals import six
-from matplotlib.externals.six.moves import zip
+import six
+from six.moves import zip
 
 import math
 import warnings
@@ -121,7 +121,8 @@ docstring.interpd.update(Text="""
     transform                  a matplotlib.transform transformation instance
     usetex                     [True | False | None]
     variant                    ['normal' | 'small-caps']
-    verticalalignment or va    ['center' | 'top' | 'bottom' | 'baseline']
+    verticalalignment or va    ['center' | 'top' | 'bottom' | 'baseline' |
+                                'center_baseline' ]
     visible                    [True | False]
     weight or fontweight       ['normal' | 'bold' | 'heavy' | 'light' |
                                 'ultrabold' | 'ultralight']
@@ -331,7 +332,7 @@ class Text(Artist):
         multiple-alignment information. Note that it returns an extent
         of a rotated text when necessary.
         """
-        key = self.get_prop_tup()
+        key = self.get_prop_tup(renderer=renderer)
         if key in self._cached:
             return self._cached[key]
 
@@ -354,7 +355,7 @@ class Text(Artist):
 
         baseline = 0
         for i, line in enumerate(lines):
-            clean_line, ismath = self.is_math_text(line)
+            clean_line, ismath = self.is_math_text(line, self.get_usetex())
             if clean_line:
                 w, h, d = renderer.get_text_width_height_descent(clean_line,
                                                         self._fontproperties,
@@ -436,6 +437,8 @@ class Text(Artist):
                 offsety = (ymin + height)
             elif valign == 'baseline':
                 offsety = (ymin + height) - baseline
+            elif valign == 'center_baseline':
+                offsety = ymin + height - baseline / 2.0
             else:
                 offsety = ymin
         else:
@@ -455,6 +458,8 @@ class Text(Artist):
                 offsety = ymax1
             elif valign == 'baseline':
                 offsety = ymax1 - baseline
+            elif valign == 'center_baseline':
+                offsety = (ymin1 + ymax1 - baseline) / 2.0
             else:
                 offsety = ymin1
 
@@ -777,7 +782,8 @@ class Text(Artist):
                 y = y + posy
                 if renderer.flipy():
                     y = canvash - y
-                clean_line, ismath = textobj.is_math_text(line)
+                clean_line, ismath = textobj.is_math_text(line,
+                                                          self.get_usetex())
 
                 if textobj.get_path_effects():
                     from matplotlib.patheffects import PathEffectRenderer
@@ -892,7 +898,7 @@ class Text(Artist):
         # specified with 'set_x' and 'set_y'.
         return self._x, self._y
 
-    def get_prop_tup(self):
+    def get_prop_tup(self, renderer=None):
         """
         Return a hashable tuple of properties.
 
@@ -905,7 +911,7 @@ class Text(Artist):
                 self._verticalalignment, self._horizontalalignment,
                 hash(self._fontproperties),
                 self._rotation, self._rotation_mode,
-                self.figure.dpi, id(self._renderer),
+                self.figure.dpi, id(renderer or self._renderer),
                 )
 
     def get_text(self):
@@ -1207,7 +1213,7 @@ class Text(Artist):
         self.stale = True
 
     @staticmethod
-    def is_math_text(s):
+    def is_math_text(s, usetex=None):
         """
         Returns a cleaned string and a boolean flag.
         The flag indicates if the given string *s* contains any mathtext,
@@ -1217,7 +1223,9 @@ class Text(Artist):
         """
         # Did we find an even number of non-escaped dollar signs?
         # If so, treat is as math text.
-        if rcParams['text.usetex']:
+        if usetex is None:
+            usetex = rcParams['text.usetex']
+        if usetex:
             if s == ' ':
                 s = r'\ '
             return s, 'TeX'
@@ -1251,7 +1259,7 @@ class Text(Artist):
         `rcParams['text.usetex']`
         """
         if usetex is None:
-            self._usetex = None
+            self._usetex = rcParams['text.usetex']
         else:
             self._usetex = bool(usetex)
         self.stale = True
@@ -1388,7 +1396,7 @@ class TextWithDash(Text):
         # specified with set_x and set_y
         return self._dashx, self._dashy
 
-    def get_prop_tup(self):
+    def get_prop_tup(self, renderer=None):
         """
         Return a hashable tuple of properties.
 
@@ -1396,7 +1404,7 @@ class TextWithDash(Text):
         want to cache derived information about text (e.g., layouts) and
         need to know if the text has changed.
         """
-        props = [p for p in Text.get_prop_tup(self)]
+        props = [p for p in Text.get_prop_tup(self, renderer=renderer)]
         props.extend([self._x, self._y, self._dashlength,
                       self._dashdirection, self._dashrotation, self._dashpad,
                       self._dashpush])
@@ -2226,7 +2234,6 @@ class Annotation(Text, _AnnotationBase):
 
             d = self.arrowprops.copy()
             ms = d.pop("mutation_scale", self.get_size())
-            ms = renderer.points_to_pixels(ms)
             self.arrow_patch.set_mutation_scale(ms)
 
             if "arrowstyle" not in d:
@@ -2243,11 +2250,10 @@ class Annotation(Text, _AnnotationBase):
                         " use 'headlength' to set the head length in points.")
                 headlength = d.pop('headlength', 12)
 
-                to_style = self.figure.dpi / (72 * ms)
-
-                stylekw = dict(head_length=headlength * to_style,
-                               head_width=headwidth * to_style,
-                               tail_width=width * to_style)
+                # NB: ms is in pts
+                stylekw = dict(head_length=headlength / ms,
+                               head_width=headwidth / ms,
+                               tail_width=width / ms)
 
                 self.arrow_patch.set_arrowstyle('simple', **stylekw)
 

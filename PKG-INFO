@@ -1,6 +1,6 @@
 Metadata-Version: 1.1
 Name: matplotlib
-Version: 1.5.3
+Version: 2.0.0
 Summary: Python plotting package
 Home-page: http://matplotlib.org
 Author: John D. Hunter, Michael Droettboom
@@ -19,6 +19,10 @@ Classifier: Development Status :: 5 - Production/Stable
 Classifier: Intended Audience :: Science/Research
 Classifier: License :: OSI Approved :: Python Software Foundation License
 Classifier: Programming Language :: Python
-Classifier: Programming Language :: Python :: 2
+Classifier: Programming Language :: Python :: 2.7
 Classifier: Programming Language :: Python :: 3
+Classifier: Programming Language :: Python :: 3.3
+Classifier: Programming Language :: Python :: 3.4
+Classifier: Programming Language :: Python :: 3.5
+Classifier: Programming Language :: Python :: 3.6
 Classifier: Topic :: Scientific/Engineering :: Visualization

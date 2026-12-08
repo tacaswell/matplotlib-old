@@ -7,6 +7,9 @@
 // From Python
 #include <structmember.h>
 
+#define STRINGIFY(s) XSTRINGIFY(s)
+#define XSTRINGIFY(s) #s
+
 static PyObject *convert_xys_to_array(std::vector<double> &xys)
 {
     npy_intp dims[] = {(npy_intp)xys.size() / 2, 2 };
@@ -279,15 +282,15 @@ static PyObject *PyGlyph_get_bbox(PyGlyph *self, void *closure)
 static PyTypeObject *PyGlyph_init_type(PyObject *m, PyTypeObject *type)
 {
     static PyMemberDef members[] = {
-        {(char *)"width", T_INT, offsetof(PyGlyph, width), READONLY, (char *)""},
-        {(char *)"height", T_INT, offsetof(PyGlyph, height), READONLY, (char *)""},
-        {(char *)"horiBearingX", T_INT, offsetof(PyGlyph, horiBearingX), READONLY, (char *)""},
-        {(char *)"horiBearingY", T_INT, offsetof(PyGlyph, horiBearingY), READONLY, (char *)""},
-        {(char *)"horiAdvance", T_INT, offsetof(PyGlyph, horiAdvance), READONLY, (char *)""},
-        {(char *)"linearHoriAdvance", T_INT, offsetof(PyGlyph, linearHoriAdvance), READONLY, (char *)""},
-        {(char *)"vertBearingX", T_INT, offsetof(PyGlyph, vertBearingX), READONLY, (char *)""},
-        {(char *)"vertBearingY", T_INT, offsetof(PyGlyph, vertBearingY), READONLY, (char *)""},
-        {(char *)"vertAdvance", T_INT, offsetof(PyGlyph, vertAdvance), READONLY, (char *)""},
+        {(char *)"width", T_LONG, offsetof(PyGlyph, width), READONLY, (char *)""},
+        {(char *)"height", T_LONG, offsetof(PyGlyph, height), READONLY, (char *)""},
+        {(char *)"horiBearingX", T_LONG, offsetof(PyGlyph, horiBearingX), READONLY, (char *)""},
+        {(char *)"horiBearingY", T_LONG, offsetof(PyGlyph, horiBearingY), READONLY, (char *)""},
+        {(char *)"horiAdvance", T_LONG, offsetof(PyGlyph, horiAdvance), READONLY, (char *)""},
+        {(char *)"linearHoriAdvance", T_LONG, offsetof(PyGlyph, linearHoriAdvance), READONLY, (char *)""},
+        {(char *)"vertBearingX", T_LONG, offsetof(PyGlyph, vertBearingX), READONLY, (char *)""},
+        {(char *)"vertBearingY", T_LONG, offsetof(PyGlyph, vertBearingY), READONLY, (char *)""},
+        {(char *)"vertAdvance", T_LONG, offsetof(PyGlyph, vertAdvance), READONLY, (char *)""},
         {NULL}
     };
 
@@ -460,11 +463,14 @@ static PyObject *PyFT2Font_new(PyTypeObject *type, PyObject *args, PyObject *kwd
     PyFT2Font *self;
     self = (PyFT2Font *)type->tp_alloc(type, 0);
     self->x = NULL;
+    self->fname = NULL;
     self->py_file = NULL;
     self->fp = NULL;
     self->close_file = 0;
     self->offset = 0;
     memset(&self->stream, 0, sizeof(FT_StreamRec));
+    self->mem = 0;
+    self->mem_size = 0;
     return (PyObject *)self;
 }
 
@@ -615,9 +621,10 @@ const char *PyFT2Font_get_kerning__doc__ =
 
 static PyObject *PyFT2Font_get_kerning(PyFT2Font *self, PyObject *args, PyObject *kwds)
 {
-    int left, right, mode, result;
+    FT_UInt left, right, mode;
+    int result;
 
-    if (!PyArg_ParseTuple(args, "iii:get_kerning", &left, &right, &mode)) {
+    if (!PyArg_ParseTuple(args, "III:get_kerning", &left, &right, &mode)) {
         return NULL;
     }
 
@@ -637,12 +644,15 @@ static PyObject *PyFT2Font_set_text(PyFT2Font *self, PyObject *args, PyObject *k
 {
     PyObject *textobj;
     double angle = 0.0;
-    FT_UInt32 flags = FT_LOAD_FORCE_AUTOHINT;
+    FT_Int32 flags = FT_LOAD_FORCE_AUTOHINT;
     std::vector<double> xys;
     const char *names[] = { "string", "angle", "flags", NULL };
 
+    /* This makes a technically incorrect assumption that FT_Int32 is
+       int. In theory it can also be long, if the size of int is less
+       than 32 bits. This is very unlikely on modern platforms. */
     if (!PyArg_ParseTupleAndKeywords(
-             args, kwds, "O|dI:set_text", (char **)names, &textobj, &angle, &flags)) {
+             args, kwds, "O|di:set_text", (char **)names, &textobj, &angle, &flags)) {
         return NULL;
     }
 
@@ -706,11 +716,14 @@ const char *PyFT2Font_load_char__doc__ =
 static PyObject *PyFT2Font_load_char(PyFT2Font *self, PyObject *args, PyObject *kwds)
 {
     long charcode;
-    FT_UInt32 flags = FT_LOAD_FORCE_AUTOHINT;
+    FT_Int32 flags = FT_LOAD_FORCE_AUTOHINT;
     const char *names[] = { "charcode", "flags", NULL };
 
+    /* This makes a technically incorrect assumption that FT_Int32 is
+       int. In theory it can also be long, if the size of int is less
+       than 32 bits. This is very unlikely on modern platforms. */
     if (!PyArg_ParseTupleAndKeywords(
-             args, kwds, "k|I:load_char", (char **)names, &charcode, &flags)) {
+             args, kwds, "l|i:load_char", (char **)names, &charcode, &flags)) {
         return NULL;
     }
 
@@ -741,11 +754,14 @@ const char *PyFT2Font_load_glyph__doc__ =
 static PyObject *PyFT2Font_load_glyph(PyFT2Font *self, PyObject *args, PyObject *kwds)
 {
     FT_UInt glyph_index;
-    FT_UInt32 flags = FT_LOAD_FORCE_AUTOHINT;
+    FT_Int32 flags = FT_LOAD_FORCE_AUTOHINT;
     const char *names[] = { "glyph_index", "flags", NULL };
 
+    /* This makes a technically incorrect assumption that FT_Int32 is
+       int. In theory it can also be long, if the size of int is less
+       than 32 bits. This is very unlikely on modern platforms. */
     if (!PyArg_ParseTupleAndKeywords(
-             args, kwds, "I|I:load_glyph", (char **)names, &glyph_index, &flags)) {
+             args, kwds, "I|i:load_glyph", (char **)names, &glyph_index, &flags)) {
         return NULL;
     }
 
@@ -895,7 +911,7 @@ static PyObject *PyFT2Font_get_glyph_name(PyFT2Font *self, PyObject *args, PyObj
     unsigned int glyph_number;
     char buffer[128];
 
-    if (!PyArg_ParseTuple(args, "i:get_glyph_name", &glyph_number)) {
+    if (!PyArg_ParseTuple(args, "I:get_glyph_name", &glyph_number)) {
         return NULL;
     }
 
@@ -953,6 +969,27 @@ static PyObject *PyFT2Font_get_charmap(PyFT2Font *self, PyObject *args, PyObject
 
     return charmap;
 }
+
+
+const char *PyFT2Font_get_char_index__doc__ =
+    "get_char_index()\n"
+    "\n"
+    "Given a character code, returns a glyph index.\n";
+
+static PyObject *PyFT2Font_get_char_index(PyFT2Font *self, PyObject *args, PyObject *kwds)
+{
+    FT_UInt index;
+    FT_ULong ccode;
+
+    if (!PyArg_ParseTuple(args, "k:get_char_index", &ccode)) {
+        return NULL;
+    }
+
+    index = FT_Get_Char_Index(self->x->get_face(), ccode);
+
+    return PyLong_FromLong(index);
+}
+
 
 const char *PyFT2Font_get_sfnt__doc__ =
     "get_sfnt(name)\n"
@@ -1606,6 +1643,7 @@ static PyTypeObject *PyFT2Font_init_type(PyObject *m, PyTypeObject *type)
         {"draw_glyph_to_bitmap", (PyCFunction)PyFT2Font_draw_glyph_to_bitmap, METH_VARARGS|METH_KEYWORDS, PyFT2Font_draw_glyph_to_bitmap__doc__},
         {"get_glyph_name", (PyCFunction)PyFT2Font_get_glyph_name, METH_VARARGS, PyFT2Font_get_glyph_name__doc__},
         {"get_charmap", (PyCFunction)PyFT2Font_get_charmap, METH_NOARGS, PyFT2Font_get_charmap__doc__},
+        {"get_char_index", (PyCFunction)PyFT2Font_get_char_index, METH_VARARGS, PyFT2Font_get_char_index__doc__},
         {"get_sfnt", (PyCFunction)PyFT2Font_get_sfnt, METH_NOARGS, PyFT2Font_get_sfnt__doc__},
         {"get_name_index", (PyCFunction)PyFT2Font_get_name_index, METH_VARARGS, PyFT2Font_get_name_index__doc__},
         {"get_ps_font_info", (PyCFunction)PyFT2Font_get_ps_font_info, METH_NOARGS, PyFT2Font_get_ps_font_info__doc__},
@@ -1737,7 +1775,7 @@ PyMODINIT_FUNC initft2font(void)
     int error = FT_Init_FreeType(&_ft2Library);
 
     if (error) {
-        PyErr_SetString(PyExc_RuntimeError, "Could not find initialize the freetype2 library");
+        PyErr_SetString(PyExc_RuntimeError, "Could not initialize the freetype2 library");
         INITERROR;
     }
 
@@ -1750,6 +1788,10 @@ PyMODINIT_FUNC initft2font(void)
         if (PyModule_AddStringConstant(m, "__freetype_version__", version_string)) {
             INITERROR;
         }
+    }
+
+    if (PyModule_AddStringConstant(m, "__freetype_build_type__", STRINGIFY(FREETYPE_BUILD_TYPE))) {
+        INITERROR;
     }
 
     import_array();

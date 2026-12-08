@@ -293,34 +293,23 @@ static PyObject *PyRendererAgg_draw_image(PyRendererAgg *self, PyObject *args, P
     double x;
     double y;
     numpy::array_view<agg::int8u, 3> image;
-    double w = 0;
-    double h = 0;
-    agg::trans_affine trans;
-    bool resize = false;
 
     if (!PyArg_ParseTuple(args,
-                          "O&ddO&|ddO&:draw_image",
+                          "O&ddO&:draw_image",
                           &convert_gcagg,
                           &gc,
                           &x,
                           &y,
                           &image.converter_contiguous,
-                          &image,
-                          &w,
-                          &h,
-                          &convert_trans_affine,
-                          &trans)) {
+                          &image)) {
         return NULL;
     }
 
-    if (PyTuple_Size(args) == 4) {
-        x = mpl_round(x);
-        y = mpl_round(y);
-    } else {
-        resize = true;
-    }
+    x = mpl_round(x);
+    y = mpl_round(y);
 
-    CALL_CPP("draw_image", (self->x->draw_image(gc, x, y, image, w, h, trans, resize)));
+    gc.alpha = 1.0;
+    CALL_CPP("draw_image", (self->x->draw_image(gc, x, y, image)));
 
     Py_RETURN_NONE;
 }
@@ -401,8 +390,8 @@ static PyObject *PyRendererAgg_draw_quad_mesh(PyRendererAgg *self, PyObject *arg
 {
     GCAgg gc;
     agg::trans_affine master_transform;
-    size_t mesh_width;
-    size_t mesh_height;
+    unsigned int mesh_width;
+    unsigned int mesh_height;
     numpy::array_view<const double, 3> coordinates;
     numpy::array_view<const double, 2> offsets;
     agg::trans_affine offset_trans;
@@ -470,14 +459,14 @@ PyRendererAgg_draw_gouraud_triangle(PyRendererAgg *self, PyObject *args, PyObjec
 
     if (points.dim(0) != 3 || points.dim(1) != 2) {
         PyErr_Format(PyExc_ValueError,
-                     "points must be a 3x2 array, got %dx%d",
+                     "points must be a 3x2 array, got %" NPY_INTP_FMT "x%" NPY_INTP_FMT,
                      points.dim(0), points.dim(1));
         return NULL;
     }
 
     if (colors.dim(0) != 3 || colors.dim(1) != 4) {
         PyErr_Format(PyExc_ValueError,
-                     "colors must be a 3x4 array, got %dx%d",
+                     "colors must be a 3x4 array, got %" NPY_INTP_FMT "x%" NPY_INTP_FMT,
                      colors.dim(0), colors.dim(1));
         return NULL;
     }
@@ -511,21 +500,21 @@ PyRendererAgg_draw_gouraud_triangles(PyRendererAgg *self, PyObject *args, PyObje
 
     if (points.size() != 0 && (points.dim(1) != 3 || points.dim(2) != 2)) {
         PyErr_Format(PyExc_ValueError,
-                     "points must be a Nx3x2 array, got %dx%dx%d",
+                     "points must be a Nx3x2 array, got %" NPY_INTP_FMT "x%" NPY_INTP_FMT "x%" NPY_INTP_FMT,
                      points.dim(0), points.dim(1), points.dim(2));
         return NULL;
     }
 
     if (colors.size() != 0 && (colors.dim(1) != 3 || colors.dim(2) != 4)) {
         PyErr_Format(PyExc_ValueError,
-                     "colors must be a Nx3x4 array, got %dx%dx%d",
+                     "colors must be a Nx3x4 array, got %" NPY_INTP_FMT "x%" NPY_INTP_FMT "x%" NPY_INTP_FMT,
                      colors.dim(0), colors.dim(1), colors.dim(2));
         return NULL;
     }
 
     if (points.size() != colors.size()) {
         PyErr_Format(PyExc_ValueError,
-                     "points and colors arrays must be the same length, got %d and %d",
+                     "points and colors arrays must be the same length, got %" NPY_INTP_FMT " and %" NPY_INTP_FMT,
                      points.dim(0), colors.dim(0));
         return NULL;
     }

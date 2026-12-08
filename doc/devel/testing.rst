@@ -1,7 +1,8 @@
 .. _testing:
 
-Testing
-=======
+============================
+Developer's tips for testing
+============================
 
 Matplotlib has a testing infrastructure based on nose_, making it easy
 to write new tests. The tests are in :mod:`matplotlib.tests`, and
@@ -9,7 +10,7 @@ customizations to the nose testing infrastructure are in
 :mod:`matplotlib.testing`. (There is other old testing cruft around,
 please ignore it while we consolidate our testing to these locations.)
 
-.. _nose: http://nose.readthedocs.org/en/latest/
+.. _nose: https://nose.readthedocs.io/en/latest/
 
 Requirements
 ------------
@@ -17,21 +18,37 @@ Requirements
 The following software is required to run the tests:
 
   - nose_, version 1.0 or later
-
-  - `mock <http://www.voidspace.org.uk/python/mock/>`_, when running python
+  - `mock <https://docs.python.org/dev/library/unittest.mock.html>`_, when running python
     versions < 3.3
-
-  - `Ghostscript <http://pages.cs.wisc.edu/~ghost/>`_ (to render PDF
+  - `Ghostscript <https://www.ghostscript.com/>`_ (to render PDF
     files)
-
-  - `Inkscape <http://inkscape.org>`_ (to render SVG files)
+  - `Inkscape <https://inkscape.org>`_ (to render SVG files)
 
 Optionally you can install:
 
-  - `coverage <http://nedbatchelder.com/code/coverage/>`_ to collect coverage
+  - `coverage <https://coverage.readthedocs.io/en/latest/>`_ to collect coverage
     information
+  - `pep8 <http://pep8.readthedocs.io/en/latest>`_ to test coding standards
 
-  - `pep8 <http://pep8.readthedocs.org/en/latest>`_ to test coding standards
+Building matplotlib for image comparison tests
+----------------------------------------------
+
+matplotlib's test suite makes heavy use of image comparison tests,
+meaning the result of a plot is compared against a known good result.
+Unfortunately, different versions of FreeType produce differently
+formed characters, causing these image comparisons to fail.  To make
+them reproducible, matplotlib can be built with a special local copy
+of FreeType.  This is recommended for all matplotlib developers.
+
+Add the following content to a ``setup.cfg`` file at the root of the
+matplotlib source directory::
+
+  [test]
+  local_freetype = True
+  tests = True
+
+or by setting the ``MPLLOCALFREETYPE`` environmental variable to any true
+value.
 
 Running the tests
 -----------------
@@ -49,7 +66,7 @@ commands, such as:
 ``--no-network``          Disable tests that require network access
 ========================  ===========
 
-Additional arguments are passed on to nosetests. See the nose 
+Additional arguments are passed on to nosetests. See the nose
 documentation for supported arguments. Some of the more important ones are given
 here:
 
@@ -87,7 +104,7 @@ matplotlib library function :func:`matplotlib.test`::
       pip install mock
 
 
-.. _`nosetest arguments`: http://nose.readthedocs.org/en/latest/usage.html
+.. _`nosetest arguments`: http://nose.readthedocs.io/en/latest/usage.html
 
 
 Writing a simple test
@@ -183,17 +200,6 @@ decorator:
      If some variation is expected in the image between runs, this
      value may be adjusted.
 
-Freetype version
-----------------
-
-Due to subtle differences in the font rendering under different
-version of freetype some care must be taken when generating the
-baseline images.  Currently (early 2015), almost all of the images
-were generated using ``freetype 2.5.3-21`` on Fedora 21 and only the
-fonts that ship with ``matplotlib`` (regenerated in PR #4031 / commit
-005cfde02751d274f2ab8016eddd61c3b3828446) and travis is using
-``freetype 2.4.8`` on ubuntu.
-
 Known failing tests
 -------------------
 
@@ -231,7 +237,7 @@ this module to the list of default tests, append its name to
 Using Travis CI
 ---------------
 
-`Travis CI <http://travis-ci.org/>`_ is a hosted CI system "in the
+`Travis CI <https://travis-ci.org/>`_ is a hosted CI system "in the
 cloud".
 
 Travis is configured to receive notifications of new commits to GitHub
@@ -249,19 +255,20 @@ If you want to enable Travis CI for your personal matplotlib GitHub
 repo, simply enable the repo to use Travis CI in either the Travis CI
 UI or the GitHub UI (Admin | Service Hooks). For details, see `the
 Travis CI Getting Started page
-<http://about.travis-ci.org/docs/user/getting-started/>`_.  This
+<https://docs.travis-ci.com/user/getting-started/>`_.  This
 generally isn't necessary, since any pull request submitted against
 the main matplotlib repository will be tested.
 
 Once this is configured, you can see the Travis CI results at
-http://travis-ci.org/your_GitHub_user_name/matplotlib -- here's `an
+https://travis-ci.org/your_GitHub_user_name/matplotlib -- here's `an
 example <https://travis-ci.org/msabramo/matplotlib>`_.
 
 
 Using tox
 ---------
 
-`Tox <http://tox.testrun.org/>`_ is a tool for running tests against
+`Tox <https://tox.readthedocs.io/en/latest/>`_ is a tool for running
+tests against
 multiple Python environments, including multiple versions of Python
 (e.g., 2.7, 3.4, 3.5) and even different Python implementations
 altogether (e.g., CPython, PyPy, Jython, etc.)
@@ -299,4 +306,4 @@ edit this file if you want to add new environments to test (e.g.,
 ``py33``) or if you want to tweak the dependencies or the way the
 tests are run. For more info on the ``tox.ini`` file, see the `Tox
 Configuration Specification
-<http://tox.testrun.org/latest/config.html>`_.
+<https://tox.readthedocs.io/en/latest/config.html>`_.

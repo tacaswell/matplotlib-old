@@ -8,19 +8,16 @@ Overview
     :Release: |version|
     :Date: |today|
 
-    Download `PDF <Matplotlib.pdf>`_
-
 
 .. toctree::
    :maxdepth: 2
 
-   style_changes.rst
    users/index.rst
+   api/index.rst
    faq/index.rst
+   mpl_toolkits/index.rst
    resources/index.rst
    devel/index.rst
-   mpl_toolkits/index.rst
-   api/index.rst
    examples/index.rst
    glossary/index.rst
 

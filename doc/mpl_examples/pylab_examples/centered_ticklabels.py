@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 fh = cbook.get_sample_data('aapl.npy.gz')
 try:
     # Python3 cannot load python2 .npy files with datetime(object) arrays
-    # unless the encoding is set to bytes. Hovever this option was
+    # unless the encoding is set to bytes. However this option was
     # not added until numpy 1.10 so this example will only work with
     # python 2 or with numpy 1.10 and later.
     r = np.load(fh, encoding='bytes')
@@ -45,6 +45,6 @@ for tick in ax.xaxis.get_minor_ticks():
     tick.tick2line.set_markersize(0)
     tick.label1.set_horizontalalignment('center')
 
-imid = len(r)/2
+imid = len(r)//2
 ax.set_xlabel(str(r.date[imid].year))
 plt.show()

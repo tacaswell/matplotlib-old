@@ -50,12 +50,12 @@ completely, leaving a purely object-oriented approach.
 
 Parts of a Figure
 =================
-.. image:: fig_map.png
+.. image:: anatomy.png
 
 :class:`~matplotlib.figure.Figure`
 ----------------------------------
 
-The **whole** figure (marked as the outer red box).  The figure keeps
+The **whole** figure.  The figure keeps
 track of all the child :class:`~matplotlib.axes.Axes`, a smattering of
 'special' artists (titles, figure legends, etc), and the **canvas**.
 (Don't worry too much about the canvas, it is crucial as it is the
@@ -370,14 +370,14 @@ renderer for user interfaces is ``Agg`` which uses the `Anti-Grain
 Geometry`_ C++ library to make a raster (pixel) image of the figure.
 All of the user interfaces except ``macosx`` can be used with
 agg rendering, e.g.,
-``WXAgg``, ``GTKAgg``, ``QT4Agg``, ``TkAgg``.  In
+``WXAgg``, ``GTKAgg``, ``QT4Agg``, ``QT5Agg``, ``TkAgg``.  In
 addition, some of the user interfaces support other rendering engines.
 For example, with GTK, you can also select GDK rendering (backend
-``GTK``) or Cairo rendering (backend ``GTKCairo``).
+``GTK`` deprecated in 2.0) or Cairo rendering (backend ``GTKCairo``).
 
 For the rendering engines, one can also distinguish between `vector
-<http://en.wikipedia.org/wiki/Vector_graphics>`_ or `raster
-<http://en.wikipedia.org/wiki/Raster_graphics>`_ renderers.  Vector
+<https://en.wikipedia.org/wiki/Vector_graphics>`_ or `raster
+<https://en.wikipedia.org/wiki/Raster_graphics>`_ renderers.  Vector
 graphics languages issue drawing commands like "draw a line from this
 point to this point" and hence are scale free, and raster backends
 generate a pixel representation of the line whose accuracy depends on a
@@ -404,7 +404,7 @@ SVG             :term:`svg`    :term:`vector graphics` --
                 :term:`svg`
                 ...
 :term:`GDK`     :term:`png`    :term:`raster graphics` --
-                :term:`jpg`    the `Gimp Drawing Kit`_
+                :term:`jpg`    the `Gimp Drawing Kit`_ Deprecated in 2.0
                 :term:`tiff`
                 ...
 =============   ============   ================================================
@@ -421,8 +421,9 @@ GTKAgg         Agg rendering to a :term:`GTK` 2.x canvas (requires PyGTK_ and
                pycairo_ or cairocffi_; Python2 only)
 GTK3Agg        Agg rendering to a :term:`GTK` 3.x canvas (requires PyGObject_
                and pycairo_ or cairocffi_)
-GTK            GDK rendering to a :term:`GTK` 2.x canvas (not recommended)
-               (requires PyGTK_ and pycairo_ or cairocffi_; Python2 only)
+GTK            GDK rendering to a :term:`GTK` 2.x canvas (not recommended and d
+               eprecated in 2.0) (requires PyGTK_ and pycairo_ or cairocffi_;
+               Python2 only)
 GTKCairo       Cairo rendering to a :term:`GTK` 2.x canvas (requires PyGTK_
                and pycairo_ or cairocffi_; Python2 only)
 GTK3Cairo      Cairo rendering to a :term:`GTK` 3.x canvas (requires PyGObject_
@@ -430,7 +431,7 @@ GTK3Cairo      Cairo rendering to a :term:`GTK` 3.x canvas (requires PyGObject_
 WXAgg          Agg rendering to to a :term:`wxWidgets` canvas
                (requires wxPython_)
 WX             Native :term:`wxWidgets` drawing to a :term:`wxWidgets` Canvas
-               (not recommended) (requires wxPython_)
+               (not recommended and deprecated in 2.0) (requires wxPython_)
 TkAgg          Agg rendering to a :term:`Tk` canvas (requires TkInter_)
 Qt4Agg         Agg rendering to a :term:`Qt4` canvas (requires PyQt4_ or ``pyside``)
 Qt5Agg         Agg rendering in a :term:`Qt5` canvas (requires PyQt5_)
@@ -440,19 +441,19 @@ macosx         Cocoa rendering in OSX windows
 ============   ================================================================
 
 .. _`Anti-Grain Geometry`: http://antigrain.com/
-.. _Postscript: http://en.wikipedia.org/wiki/PostScript
-.. _`Portable Document Format`: http://en.wikipedia.org/wiki/Portable_Document_Format
-.. _`Scalable Vector Graphics`: http://en.wikipedia.org/wiki/Scalable_Vector_Graphics
-.. _`Cairo graphics`: http://en.wikipedia.org/wiki/Cairo_(graphics)
-.. _`Gimp Drawing Kit`: http://en.wikipedia.org/wiki/GDK
+.. _Postscript: https://en.wikipedia.org/wiki/PostScript
+.. _`Portable Document Format`: https://en.wikipedia.org/wiki/Portable_Document_Format
+.. _`Scalable Vector Graphics`: https://en.wikipedia.org/wiki/Scalable_Vector_Graphics
+.. _`Cairo graphics`: https://en.wikipedia.org/wiki/Cairo_(graphics)
+.. _`Gimp Drawing Kit`: https://en.wikipedia.org/wiki/GDK
 .. _PyGTK: http://www.pygtk.org
-.. _PyGObject: https://live.gnome.org/PyGObject
-.. _pycairo: http://www.cairographics.org/pycairo/
+.. _PyGObject: https://wiki.gnome.org/action/show/Projects/PyGObject
+.. _pycairo: https://www.cairographics.org/pycairo/
 .. _cairocffi: https://pythonhosted.org/cairocffi/
-.. _wxPython: http://www.wxpython.org/
-.. _TkInter: http://wiki.python.org/moin/TkInter
-.. _PyQt4: http://www.riverbankcomputing.co.uk/software/pyqt/intro
-.. _PyQt5: http://www.riverbankcomputing.co.uk/software/pyqt/intro
+.. _wxPython: https://www.wxpython.org/
+.. _TkInter: https://wiki.python.org/moin/TkInter
+.. _PyQt4: https://riverbankcomputing.com/software/pyqt/intro
+.. _PyQt5: https://riverbankcomputing.com/software/pyqt/intro
 
 WX backends
 ===========
@@ -462,7 +463,7 @@ does not support python3. A work in progress redesigned version known as
 wxPython-Phoenix_ does support python3.
 Matplotlib should work with both versions.
 
-.. _wxPython-Phoenix: http://wxpython.org/Phoenix/docs/html/main.html
+.. _wxPython-Phoenix: https://wxpython.org/Phoenix/docs/html/main.html
 
 GTK and Cairo
 =============
@@ -522,8 +523,8 @@ and turned off via :func:`matplotlib.pyplot.ioff`.
 
 .. note::
    Interactive mode works with suitable backends in ipython and in
-   the ordinary python shell, but it does *not* work in the IDLE IDE. 
-   If the default backend does not support interactivity, an interactive 
+   the ordinary python shell, but it does *not* work in the IDLE IDE.
+   If the default backend does not support interactivity, an interactive
    backend can be explicitly activated using any of the methods discussed in `What is a backend?`_.
 
 

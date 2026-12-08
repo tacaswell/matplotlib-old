@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.15 2005/02/08 23:46:30 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.19 2005/03/14 19:38:37 newville Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -113,8 +113,8 @@ except:
     print >>sys.stderr, "Matplotlib backend_wx requires wxPython be installed"
     sys.exit()    
 
-wxapp = wxPySimpleApp()
-wxapp.SetExitOnFrameDelete(True)
+# wxapp = wxPySimpleApp()
+# wxapp.SetExitOnFrameDelete(True)
 
 
 #!!! this is the call that is causing the exception swallowing !!!
@@ -151,7 +151,7 @@ class fake_stderr:
 import matplotlib
 from matplotlib import verbose
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureCanvasBase, FigureManagerBase, error_msg, NavigationToolbar2, \
+     FigureCanvasBase, FigureManagerBase, NavigationToolbar2, \
      cursors
 from matplotlib._pylab_helpers import Gcf
 from matplotlib.artist import Artist
@@ -1060,21 +1060,21 @@ The current aspect ration will be kept."""
         """Capture key press."""
         key = self._get_key(evt)
         evt.Skip()
-        FigureCanvasBase.key_press_event(self, key)
+        FigureCanvasBase.key_press_event(self, key, guiEvent=evt)
     
     def _onKeyUp(self, evt):
         """Release key."""
         key = self._get_key(evt)
         #print 'release key', key
         evt.Skip()
-        FigureCanvasBase.key_release_event(self, key)
+        FigureCanvasBase.key_release_event(self, key, guiEvent=evt)
  
     def _onRightButtonDown(self, evt):
         """Start measuring on an axis."""
         x = evt.GetX()
         y = self.figure.bbox.height() - evt.GetY()
         evt.Skip()
-        FigureCanvasBase.button_press_event(self, x, y, 3)        
+        FigureCanvasBase.button_press_event(self, x, y, 3, guiEvent=evt)        
 
 
     def _onRightButtonUp(self, evt):
@@ -1082,14 +1082,14 @@ The current aspect ration will be kept."""
         x = evt.GetX()
         y = self.figure.bbox.height() - evt.GetY()
         evt.Skip()
-        FigureCanvasBase.button_release_event(self, x, y, 3)        
+        FigureCanvasBase.button_release_event(self, x, y, 3, guiEvent=evt)        
 
     def _onLeftButtonDown(self, evt):
         """Start measuring on an axis."""
         x = evt.GetX()
         y = self.figure.bbox.height() - evt.GetY()
         evt.Skip()
-        FigureCanvasBase.button_press_event(self, x, y, 1)        
+        FigureCanvasBase.button_press_event(self, x, y, 1, guiEvent=evt)        
 
     def _onLeftButtonUp(self, evt):
         """End measuring on an axis."""
@@ -1097,7 +1097,7 @@ The current aspect ration will be kept."""
         y = self.figure.bbox.height() - evt.GetY()
         #print 'release button', 1
         evt.Skip()
-        FigureCanvasBase.button_release_event(self, x, y, 1)
+        FigureCanvasBase.button_release_event(self, x, y, 1, guiEvent=evt)
 
     def _onMouseWheel(self, evt):
         # TODO: implement mouse wheel handler
@@ -1109,7 +1109,7 @@ The current aspect ration will be kept."""
         x = evt.GetX()
         y = self.figure.bbox.height() - evt.GetY()
         evt.Skip()
-        FigureCanvasBase.motion_notify_event(self, x, y)
+        FigureCanvasBase.motion_notify_event(self, x, y, guiEvent=evt)
 
 
 ########################################################################
@@ -1156,6 +1156,8 @@ def show():
         figwin.canvas.draw()
  
     if show._needmain and not matplotlib.is_interactive():
+        wxapp = wx.PySimpleApp()
+        wxapp.SetExitOnFrameDelete(True)
         wxapp.MainLoop()
         show._needmain = False        
 show._needmain = True
@@ -1206,7 +1208,6 @@ class FigureFrameWx(wxFrame):
         else:
             self.toolbar = None
         
-
         if self.toolbar is not None:
             self.toolbar.Realize()
             if wxPlatform == '__WXMAC__':
@@ -1322,8 +1323,8 @@ def _load_bitmap(filename):
 
     bmpFilename = os.path.normpath(os.path.join(basedir, filename))
     if not os.path.exists(bmpFilename):
-        verbose.report_error('Could not find bitmap file "%s"; dying'%bmpFilename)
-        sys.exit()
+        raise IOError('Could not find bitmap file "%s"; dying'%bmpFilename)
+
     bmp = wxBitmap(bmpFilename, wxBITMAP_TYPE_XPM)
     return bmp
 
@@ -1876,5 +1877,5 @@ class PrintoutWx(wx.Printout):
 
 Toolbar = NavigationToolbarWx
 FigureManager = FigureManagerWx
-error_msg = error_msg_wx
+
 

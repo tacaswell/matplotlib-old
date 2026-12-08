@@ -1,22 +1,21 @@
 from __future__ import division
 
-import os, math
+import math, os, warnings
 import sys
 def fn_name(): return sys._getframe(1).f_code.co_name
 
 import matplotlib
-from matplotlib import verbose
+
+import matplotlib.numerix as numerix
 from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, ones, nx
 
-import matplotlib.numerix as numerix
-from matplotlib.cbook import is_string_like, enumerate
-from matplotlib.font_manager import fontManager
-
-from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
-     FigureManagerBase, FigureCanvasBase, error_msg
 from matplotlib._pylab_helpers import Gcf
+from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
+     FigureManagerBase, FigureCanvasBase
+from matplotlib.cbook import is_string_like, enumerate
 from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
 from matplotlib.mathtext import math_parse_s_ft2font
 
 pygtk_version_required = (1,99,16)
@@ -29,7 +28,7 @@ except:
     raise SystemExit('PyGTK version %d.%d.%d or greater is required to run the GTK Matplotlib backends'
                      % pygtk_version_required)
 
-import gtk, gobject, pango
+import gtk, pango
 from gtk import gdk
 if gtk.pygtk_version < pygtk_version_required:
     raise SystemExit ("PyGTK %d.%d.%d is installed\n"
@@ -38,12 +37,14 @@ if gtk.pygtk_version < pygtk_version_required:
 backend_version = "%d.%d.%d" % gtk.pygtk_version
 del pygtk_version_required
 
+# do after gtk else get "pygtk.require() must be called before importing gtk" errors
+if numerix.which[0] == "numarray":
+    from matplotlib._na_backend_gdk import pixbuf_get_pixels_array
+else:
+    from matplotlib._nc_backend_gdk import pixbuf_get_pixels_array
+
 
 DEBUG = False
-
-# the true dots per inch on the screen; should be display dependent
-# see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
-PIXELS_PER_INCH = 96
 
 # Image formats that this backend supports - for FileChooser and print_figure()
 IMAGE_FORMAT          = ['eps', 'jpg', 'png', 'ps', 'svg'] + ['bmp'] # , 'raw', 'rgb']
@@ -78,7 +79,7 @@ class RendererGDK(RendererBase):
     rotated = {}  # a map from text prop tups to rotated text pixbufs
 
     def __init__(self, gtkDA, dpi):
-        # gtkDA is used in '<widget>.create_pango_layout(s)' only
+        # gtkDA is used in '<widget>.create_pango_layout(s)' (and cmap line below) only
         self.gtkDA = gtkDA
         self.dpi   = dpi
         self._cmap = gtkDA.get_colormap()
@@ -112,37 +113,31 @@ class RendererGDK(RendererBase):
             # set clip rect?
 
         flipud = origin=='lower'
-        rows, cols, s = im.as_str(flipud)
+        rows, cols, image_str = im.as_str(flipud)
 
-        X = fromstring(s, UInt8)
-        X.shape = rows, cols, 4
+        image_array = fromstring(image_str, UInt8)
+        image_array.shape = rows, cols, 4
 
-        pb = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
-                            #has_alpha=1, bits_per_sample=8,
-                            has_alpha=True, bits_per_sample=8,
-                            width=cols, height=rows)
-        try:
-            pa = pb.get_pixels_array()
-        except AttributeError:
-            pa = pb.pixel_array
-        except RuntimeError, exc: #  pygtk was not compiled with Numeric Python support
-            verbose.report_error('Error: %s' % exc)
-            return
+        pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
+                                has_alpha=True, bits_per_sample=8,
+                                width=cols, height=rows)
 
-        pa[:,:,:] = X
+        array = pixbuf_get_pixels_array(pixbuf)
+        array[:,:,:] = image_array
 
         gc = self.new_gc()
 
-        if flipud:  y = self.height-y-rows
+        if flipud:
+            y = self.height-y-rows
 
-        try: # requires GTK+ 2.2
+        try: # new in 2.2
             # can use None instead of gc.gdkGC, if don't need clipping
-            self.gdkDrawable.draw_pixbuf (gc.gdkGC, pb, 0, 0,
+            self.gdkDrawable.draw_pixbuf (gc.gdkGC, pixbuf, 0, 0,
                                           int(x), int(y), cols, rows,
                                           gdk.RGB_DITHER_NONE, 0, 0)
         except AttributeError:
-            # is deprecated
-            pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
+            # deprecated in 2.2
+            pixbuf.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
                                   int(x), int(y), cols, rows,
                                   gdk.RGB_DITHER_NONE, 0, 0)
 
@@ -192,7 +187,7 @@ class RendererGDK(RendererBase):
             return
 
         if angle not in (0,90):
-            verbose.report_error('The GTK backend cannot draw text at a %i degree angle, try GtkAgg instead' % angle)
+            warnings.warn('The GDK/GTK backend cannot draw text at a %i degree angle' % angle)
 
         elif ismath:
             self._draw_mathtext(gc, x, y, s, prop, angle)
@@ -216,7 +211,7 @@ class RendererGDK(RendererBase):
             x -= width
         y -= height
         
-        imw, imh, s = fonts[0].image_as_str()
+        imw, imh, image_str = fonts[0].image_as_str()
         N = imw*imh
 
         # a numpixels by num fonts array
@@ -225,8 +220,8 @@ class RendererGDK(RendererBase):
         for i, font in enumerate(fonts):
             if angle == 90:
                 font.horiz_image_to_vert_image() # <-- Rotate
-            imw, imh, s = font.image_as_str()
-            Xall[:,i] = fromstring(s, UInt8)  
+            imw, imh, image_str = font.image_as_str()
+            Xall[:,i] = fromstring(image_str, UInt8)  
 
         # get the max alpha at each pixel
         Xs = numerix.mlab.max(Xall,1)
@@ -234,30 +229,25 @@ class RendererGDK(RendererBase):
         # convert it to it's proper shape
         Xs.shape = imh, imw
 
-        pb = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, has_alpha=True,
-                            bits_per_sample=8, width=imw, height=imh)
+        pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, has_alpha=True,
+                                bits_per_sample=8, width=imw, height=imh)
 
-        try:
-            pa = pb.get_pixels_array()
-        except AttributeError:
-            pa = pb.pixel_array
-        except RuntimeError, exc: #  'pygtk was not compiled with Numeric Python support'
-            verbose.report_error('mathtext not supported: %s' % exc)
-            return        
+        array = pixbuf_get_pixels_array(pixbuf)
 
         rgb = gc.get_rgb()
-        pa[:,:,0]=int(rgb[0]*255)
-        pa[:,:,1]=int(rgb[1]*255)
-        pa[:,:,2]=int(rgb[2]*255)
-        pa[:,:,3]=Xs
+        array[:,:,0]=int(rgb[0]*255)
+        array[:,:,1]=int(rgb[1]*255)
+        array[:,:,2]=int(rgb[2]*255)
+        array[:,:,3]=Xs
 
-        try: # requires GTK+ 2.2
+        try: # new in 2.2
             # can use None instead of gc.gdkGC, if don't need clipping
-            self.gdkDrawable.draw_pixbuf (gc.gdkGC, pb, 0, 0,
-                                          int(x), int(y), cols, rows,
+            self.gdkDrawable.draw_pixbuf (gc.gdkGC, pixbuf, 0, 0,
+                                          int(x), int(y), imw, imh,
                                           gdk.RGB_DITHER_NONE, 0, 0)
         except AttributeError:
-            pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
+            # deprecated in 2.2
+            pixbuf.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
                                   int(x), int(y), imw, imh,
                                   gdk.RGB_DITHER_NONE, 0, 0)
             
@@ -294,7 +284,7 @@ class RendererGDK(RendererBase):
                                   visual=gdrawable.get_visual(),
                                   width=w, height=h)
         if imageFlip == None or imageBack == None or imageVert == None:
-            verbose.report_error("Could not renderer vertical text")
+            warnings.warn("Could not renderer vertical text")
             return
         imageFlip.set_colormap(self._cmap)
         for i in range(w):
@@ -318,6 +308,9 @@ class RendererGDK(RendererBase):
         """
         Create a pango layout instance for Text 's' with properties 'prop'.
         Return - pango layout (from cache if already exists)
+
+        Note that pango assumes a logical DPI of 96
+        Ref: pango/fonts.c/pango_font_description_set_size() manual page
         """
         # problem? - cache gets bigger and bigger, is never cleared out
         # two (not one) layouts are created for every text item s (then they are cached) - why?
@@ -327,7 +320,7 @@ class RendererGDK(RendererBase):
         if value != None:
             return value
 
-        size = prop.get_size_in_points() * self.dpi.get() / PIXELS_PER_INCH
+        size = prop.get_size_in_points() * self.dpi.get() / 96.0
         size = round(size)
 
         font_str = '%s, %s %i' % (prop.get_name(), prop.get_style(), size,)
@@ -348,7 +341,6 @@ class RendererGDK(RendererBase):
         return True
 
     def get_canvas_width_height(self):
-        #return self.gtkDA.allocation.width, self.gtkDA.allocation.height        
         return self.width, self.height
 
     def get_text_width_height(self, s, prop, ismath):
@@ -366,7 +358,7 @@ class RendererGDK(RendererBase):
 
 
     def points_to_pixels(self, points):
-        return points * PIXELS_PER_INCH/72.0 * self.dpi.get()/72.0
+        return points/72.0 * self.dpi.get()
 
 
 class GraphicsContextGDK(GraphicsContextBase):
@@ -406,6 +398,9 @@ class GraphicsContextGDK(GraphicsContextBase):
                         int(rgb[0]*65535),int(rgb[1]*65535),int(rgb[2]*65535))
             return color
 
+
+    #def set_antialiased(self, b):
+        # anti-aliasing is not supported by GDK
 
     def set_capstyle(self, cs):
         GraphicsContextBase.set_capstyle(self, cs)
@@ -476,15 +471,13 @@ class FigureCanvasGDK(FigureCanvasBase):
         self._renderer_init()
 
     def _renderer_init(self):
-        #self._renderer = RendererGDK (self, self.figure.dpi) # self is no longer a widget subclass
         self._renderer = RendererGDK (gtk.DrawingArea(), self.figure.dpi)
 
         
-    def _render_to_pixmap(self, width, height):
+    def _render_figure(self, width, height):
         """Render the figure to a gdk.Pixmap, is used for
            - rendering the pixmap to display        (pylab.draw)
            - rendering the pixmap to save to a file (pylab.savefig)
-        Should not be overridden
         """
         if DEBUG: print 'FigureCanvasGDK.%s' % fn_name()
         create_pixmap = False
@@ -499,7 +492,6 @@ class FigureCanvasGDK(FigureCanvasBase):
 
         if create_pixmap:
             if DEBUG: print 'FigureCanvasGTK.%s new pixmap' % fn_name()
-            #self._pixmap = gtk.gdk.Pixmap (self.window, self._pixmap_width,
             self._pixmap = gtk.gdk.Pixmap (None, self._pixmap_width,
                                            self._pixmap_height, depth=24)
             # gtk backend must use self.window
@@ -525,7 +517,7 @@ class FigureCanvasGDK(FigureCanvasBase):
         if ext in ('jpg', 'png'):          # native printing
             width, height = self.figure.get_width_height()
             width, height = int(width), int(height)
-            self._render_to_pixmap(width, height)
+            self._render_figure(width, height)
 
             # jpg colors don't match the display very well, png colors match better
             pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8,
@@ -536,10 +528,8 @@ class FigureCanvasGDK(FigureCanvasBase):
         
             # pixbuf.save() recognises 'jpeg' not 'jpg'
             if ext == 'jpg': ext = 'jpeg' 
-            try:
-                pixbuf.save(filename, ext)
-            except gobject.GError, exc:
-                error_msg('Save figure failure:\n%s' % (exc,), parent=self)
+
+            pixbuf.save(filename, ext)
 
         elif ext in ('eps', 'ps', 'svg',):
             if ext == 'svg':
@@ -547,29 +537,17 @@ class FigureCanvasGDK(FigureCanvasBase):
             else:
                 from backend_ps  import FigureCanvasPS  as FigureCanvas
 
-            try:
-                fc = self.switch_backends(FigureCanvas)
-                fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
-            except IOError, exc:
-                error_msg("Save figure failure:\n%s: %s" %
-                          (exc.filename, exc.strerror), parent=self)
-            except Exception, exc:
-                error_msg("Save figure failure:\n%s" % exc, parent=self)
-
+            
+            fc = self.switch_backends(FigureCanvas)
+            fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
         elif ext in ('bmp', 'raw', 'rgb',):
-            try: 
-                from backend_agg import FigureCanvasAgg  as FigureCanvas
-            except:
-                error_msg('Save figure failure:\n'
-                          'Agg must be loaded to save as bmp, raw and rgb',
-                          parent=self)                
-            else:
-                fc = self.switch_backends(FigureCanvas)
-                fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
+            
+            from backend_agg import FigureCanvasAgg  as FigureCanvas
+            fc = self.switch_backends(FigureCanvas)
+            fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
 
         else:
-            error_msg('Format "%s" is not supported.\nSupported formats are %s.' %
-                      (ext, ', '.join(IMAGE_FORMAT)),
-                      parent=self)
+            raise ValueError('Format "%s" is not supported.\nSupported formats are %s.' %
+                             (ext, ', '.join(IMAGE_FORMAT)))
 
         self.figure.set_canvas(self)

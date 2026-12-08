@@ -9,6 +9,7 @@
 #include <png.h>
 
 #include "agg_conv_transform.h"
+#include "agg_conv_curve.h"
 #include "agg_scanline_storage_aa.h"
 #include "agg_scanline_storage_bin.h"
 #include "util/agg_color_conv_rgb8.h"
@@ -18,6 +19,9 @@
 #include "_backend_agg.h"
 #include "_transforms.h"
 #include "mplutils.h"
+
+#include "swig_runtime.h"
+ 
 
 #ifdef NUMARRAY
 #include "numarray/arrayobject.h" 
@@ -31,8 +35,8 @@
 GCAgg::GCAgg(const Py::Object &gc, double dpi) : 
   dpi(dpi), isaa(true), linewidth(1.0), alpha(1.0), cliprect(NULL), 
   Ndash(0), dashOffset(0.0), dasha(NULL)
-  {
-
+{
+  
   linewidth = points_to_pixels ( gc.getAttr("_linewidth") ) ;
   alpha = Py::Float( gc.getAttr("_alpha") );
   color = get_color(gc);
@@ -51,7 +55,7 @@ GCAgg::_set_antialiased(const Py::Object& gc) {
 
 agg::rgba
 GCAgg::get_color(const Py::Object& gc) {
-
+  _VERBOSE("GCAgg::get_color");  
   Py::Tuple rgb = Py::Tuple( gc.getAttr("_rgb") );
   
   double alpha = Py::Float( gc.getAttr("_alpha") );
@@ -109,34 +113,31 @@ GCAgg::_set_dashes(const Py::Object& gc) {
   //return the dashOffset, dashes sequence tuple.  
   _VERBOSE("GCAgg::_set_dashes");
   
-  if (dasha != NULL) {
-    delete [] dasha;
-    dasha = NULL;
-  }
-
+  delete [] dasha;
+  dasha = NULL;
+  
   Py::Tuple dashtup = gc.getAttr("_dashes");
   
   if (dashtup.length()!=2) 
     throw Py::ValueError(Printf("GC dashtup must be a length 2 tuple; found %d", dashtup.length()).str());    
   
-
+  
   bool useDashes = dashtup[0].ptr() != Py_None;
   
-  if ( useDashes ) { 
+  if ( !useDashes ) return;  
     
-    dashOffset = points_to_pixels(dashtup[0]);
-    Py::SeqBase<Py::Object> dashSeq;
-    dashSeq = dashtup[1]; 
+  dashOffset = points_to_pixels(dashtup[0]);
+  Py::SeqBase<Py::Object> dashSeq;
+  dashSeq = dashtup[1]; 
     
-    Ndash = dashSeq.length();
-    if (Ndash%2 != 0  ) 
-      throw Py::ValueError(Printf("dash sequence must be an even length sequence; found %d", Ndash).str());     
+  Ndash = dashSeq.length();
+  if (Ndash%2 != 0  ) 
+    throw Py::ValueError(Printf("dash sequence must be an even length sequence; found %d", Ndash).str());     
+  
+  dasha = new double[Ndash];    
     
-    dasha = new double[Ndash];    
-    
-    for (size_t i=0; i<Ndash; i++) 
-      dasha[i] = points_to_pixels(dashSeq[i]);
-  }
+  for (size_t i=0; i<Ndash; i++) 
+    dasha[i] = points_to_pixels(dashSeq[i]);
   
 }
 
@@ -146,17 +147,14 @@ GCAgg::_set_clip_rectangle( const Py::Object& gc) {
   //set the clip rectangle from the gc
   
   _VERBOSE("GCAgg::set_clip_rectangle");
-  
 
   delete [] cliprect;
-  Py::Object o ( gc.getAttr( "_cliprect" ) );
+  cliprect = NULL;
   
-  if (o.ptr()==Py_None) {
-    // set clipping to false and return success
-    delete [] cliprect;
-    cliprect=NULL;
+  Py::Object o ( gc.getAttr( "_cliprect" ) );
+  if (o.ptr()==Py_None) 
     return;
-  }
+  
   
   Py::SeqBase<Py::Object> rect( o );
   
@@ -164,8 +162,7 @@ GCAgg::_set_clip_rectangle( const Py::Object& gc) {
   double b = Py::Float(rect[1]) ; 
   double w = Py::Float(rect[2]) ; 
   double h = Py::Float(rect[3]) ; 
-
-  delete [] cliprect;
+  
   cliprect = new double[4];
   cliprect[0] = l;
   cliprect[1] = b;
@@ -222,12 +219,12 @@ RendererAgg::set_clipbox_rasterizer( double *cliprect) {
     rendererBase->reset_clipping(true); 
   }
   else {
-  
+    
     double l = cliprect[0] ; 
     double b = cliprect[1] ; 
     double w = cliprect[2] ; 
     double h = cliprect[3] ; 
-  
+    
     theRasterizer->clip_box(l, height-(b+h),
 			    l+w, height-b);
   }
@@ -237,7 +234,7 @@ RendererAgg::set_clipbox_rasterizer( double *cliprect) {
 
 std::pair<bool, agg::rgba> 
 RendererAgg::_get_rgba_face(const Py::Object& rgbFace, double alpha) {
-
+  _VERBOSE("RendererAgg::_get_rgba_face");  
   std::pair<bool, agg::rgba> face;
   
   if (rgbFace.ptr() == Py_None) {
@@ -249,40 +246,59 @@ RendererAgg::_get_rgba_face(const Py::Object& rgbFace, double alpha) {
     face.second = rgb_to_color(rgb, alpha);
   }
   return face;
- 
+  
 }
 
 template <class VS>
 void
 RendererAgg::_fill_and_stroke(VS& path, 
 			      const GCAgg& gc, 
-			      const facepair_t& face) {
+			      const facepair_t& face,
+			      bool curvy) {
+  typedef agg::conv_curve<VS> curve_t;
+  
   if (face.first) {
     rendererAA->color(face.second);
-    theRasterizer->add_path(path);    
+    if (curvy) {
+      curve_t curve(path);
+      theRasterizer->add_path(curve);    
+    }
+    else
+      theRasterizer->add_path(path);    
     agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);        
   }
   
-  //now fill the edge
-  agg::conv_stroke<VS> stroke(path);
-  stroke.width(gc.linewidth);
-  stroke.line_cap(gc.cap);
-  stroke.line_join(gc.join);
-  rendererAA->color(gc.color);
-  theRasterizer->add_path(stroke);
+  //now stroke the edge
+  if (curvy) {
+    curve_t curve(path);
+    agg::conv_stroke<curve_t> stroke(curve);
+    stroke.width(gc.linewidth);
+    stroke.line_cap(gc.cap);
+    stroke.line_join(gc.join);
+    rendererAA->color(gc.color);
+    theRasterizer->add_path(stroke);
+  }
+  else {
+    agg::conv_stroke<VS> stroke(path);
+    stroke.width(gc.linewidth);
+    stroke.line_cap(gc.cap);
+    stroke.line_join(gc.join);
+    rendererAA->color(gc.color);
+    theRasterizer->add_path(stroke);
+  }
   agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);
-
+  
 }
 
 Py::Object
 RendererAgg::draw_rectangle(const Py::Tuple & args) {
   _VERBOSE("RendererAgg::draw_rectangle");
   args.verify_length(6);
-
-
+  
+  
   GCAgg gc = GCAgg(args[0], dpi);
   facepair_t face = _get_rgba_face(args[1], gc.alpha);
-
+  
   
   double l = Py::Float( args[2] ); 
   double b = Py::Float( args[3] ); 
@@ -300,7 +316,7 @@ RendererAgg::draw_rectangle(const Py::Tuple & args) {
   path.line_to(l, b);
   path.close_polygon();
   
-  _fill_and_stroke(path, gc, face);
+  _fill_and_stroke(path, gc, face, false);
   
   return Py::Object();
   
@@ -310,10 +326,10 @@ Py::Object
 RendererAgg::draw_ellipse(const Py::Tuple& args) {
   _VERBOSE("RendererAgg::draw_ellipse");
   args.verify_length(6);  
-
+  
   GCAgg gc = GCAgg(args[0], dpi);
   facepair_t face = _get_rgba_face(args[1], gc.alpha);
-
+  
   
   double x = Py::Float( args[2] ); 
   double y = Py::Float( args[3] ); 
@@ -324,7 +340,7 @@ RendererAgg::draw_ellipse(const Py::Tuple& args) {
   
   //last arg is num steps
   agg::ellipse path(x, height-y, w, h, 100); 
-
+  
   _fill_and_stroke(path, gc, face);  
   return Py::Object();
   
@@ -333,12 +349,12 @@ RendererAgg::draw_ellipse(const Py::Tuple& args) {
 Py::Object
 RendererAgg::draw_polygon(const Py::Tuple& args) {
   _VERBOSE("RendererAgg::draw_polygon");
-
+  
   args.verify_length(3);  
-
+  
   GCAgg gc = GCAgg(args[0], dpi);
   facepair_t face = _get_rgba_face(args[1], gc.alpha);
-
+  
   Py::SeqBase<Py::Object> points( args[2] );
   
   set_clipbox_rasterizer(gc.cliprect);
@@ -352,8 +368,9 @@ RendererAgg::draw_polygon(const Py::Tuple& args) {
   // and behind access
   double xs[Npoints];
   double ys[Npoints];
-  Py::Tuple xy;
-  for (size_t i=0; i<Npoints; ++i) {
+
+  for (size_t i=0; i<Npoints; i++) {
+    Py::SeqBase<Py::Object> xy(points[i]);
     xy = Py::Tuple(points[i]);
     xs[i] = Py::Float(xy[0]);
     ys[i] = Py::Float(xy[1]);
@@ -363,7 +380,7 @@ RendererAgg::draw_polygon(const Py::Tuple& args) {
   
   
   agg::path_storage path;  
-  for (size_t j=0; j<Npoints; ++j) {
+  for (size_t j=0; j<Npoints; j++) {
     
     double x = xs[j];
     double y = ys[j];
@@ -373,7 +390,7 @@ RendererAgg::draw_polygon(const Py::Tuple& args) {
   }
   path.close_polygon();
   
-  _fill_and_stroke(path, gc, face);
+  _fill_and_stroke(path, gc, face, false);
   _VERBOSE("RendererAgg::draw_polygon DONE");
   return Py::Object();
   
@@ -390,12 +407,6 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
   
   //segments, trans, clipbox, colors, linewidths, antialiaseds
   Py::SeqBase<Py::Object> segments = args[0];  
-    
-  /* this line is broken, mysteriously
-     if (!Transformation::check(args[1])) 
-     throw Py::TypeError("RendererAgg::draw_line_collection(segments, transform, ...) expected a Transformation instance for transform");
-     
-  */
   
   Transformation* transform = static_cast<Transformation*>(args[1].ptr());
   
@@ -422,7 +433,7 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
   size_t N = Nsegments;
   size_t Ndash = 0;
   
-  Py::Tuple dashtup(linestyle);
+  Py::SeqBase<Py::Object> dashtup(linestyle);
   bool useDashes = dashtup[0].ptr() != Py_None;
   
   double offset = 0;
@@ -454,14 +465,20 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
   
   double xo(0.0), yo(0.0), thisx(0.0), thisy(0.0);
   std::pair<double, double> xy;  
-  Py::Tuple xyo;
+  Py::SeqBase<Py::Object> xyo;
   Py::SeqBase<Py::Object> xys;
-  for (size_t i=0; i<N; ++i) {
+  for (size_t i=0; i<N; i++) {
     if (usingOffsets) {
-      xyo = Py::Tuple(offsets[i%Noffsets]);
+      xyo = Py::SeqBase<Py::Object>(offsets[i%Noffsets]);
       xo = Py::Float(xyo[0]);
       yo = Py::Float(xyo[1]);
-      xy = transOffset->operator()(xo,yo);
+      try {
+	xy = transOffset->operator()(xo,yo);
+      }
+      catch (...) {
+	throw Py::ValueError("Domain error on transOffset->operator in draw_line_collection");  
+      }
+      
       xo = xy.first;
       yo = xy.second;
     }
@@ -477,7 +494,14 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
       xyo = xys[j];
       thisx = Py::Float(xyo[0]);
       thisy = Py::Float(xyo[1]);
-      xy = transform->operator()(thisx,thisy);
+      try {
+	xy = transform->operator()(thisx,thisy);
+      }
+      
+      catch (...) {
+	throw Py::ValueError("Domain error on transOffset->operator in draw_line_collection");  
+      }
+      
       thisx = xy.first;
       thisy = xy.second;
       
@@ -499,10 +523,10 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
       //stroke.line_cap(cap);
       //stroke.line_join(join);
       stroke.width(lw);
-      //freeze was here std::cout << "\t adding path!" << std::endl;         
       theRasterizer->add_path(stroke);
     }
     else {
+      
       dash_t dash(path);
       //dash.dash_start(offset);
       for (size_t idash=0; idash<Ndash/2; idash++) 
@@ -516,7 +540,7 @@ RendererAgg::draw_line_collection(const Py::Tuple& args) {
     }
     
     // get the color and render
-    Py::Tuple rgba = Py::Tuple(colors[ i%Nc]);
+    Py::SeqBase<Py::Object> rgba(colors[ i%Nc]);
     double r = Py::Float(rgba[0]);
     double g = Py::Float(rgba[1]);
     double b = Py::Float(rgba[2]); 
@@ -578,7 +602,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
   catch(...) {
     throw Py::ValueError("Domain error on eval_scalars in RendererAgg::draw_poly_collection");  
   }
-
+  
   
   set_clip_from_bbox(args[2]);
   
@@ -601,7 +625,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
     catch(...) {
       throw Py::ValueError("Domain error on transoffset eval_scalars in RendererAgg::draw_poly_collection");  
     }
-
+    
   }
   
   size_t Noffsets = offsets.length();
@@ -614,32 +638,44 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
   size_t N = (Noffsets>Nverts) ? Noffsets : Nverts;
   
   std::pair<double, double> xyo, xy;
-  Py::Tuple thisverts;
-  for (size_t i=0; i<N; ++i) {
+  Py::SeqBase<Py::Object> thisverts;
+  for (size_t i=0; i<N; i++) {
     
     thisverts = verts[i % Nverts];
     
     if (usingOffsets) {
-      Py::Tuple pos = Py::Tuple(offsets[i]);
+      Py::SeqBase<Py::Object> pos = Py::SeqBase<Py::Object>(offsets[i]);
       double xo = Py::Float(pos[0]);
       double yo = Py::Float(pos[1]);
-      xyo = transOffset->operator()(xo, yo);
+      try {
+	xyo = transOffset->operator()(xo, yo);
+      }
+      catch (...) {
+	throw Py::ValueError("Domain error on transOffset->operator in draw_line_collection");  
+      }
+      
     }
     
     size_t Nverts = thisverts.length();
     agg::path_storage path;
     
-    Py::Tuple thisvert;
+    Py::SeqBase<Py::Object>  thisvert;
     
     
     // dump the verts to double arrays so we can do more efficient
     // look aheads and behinds when doing snapto pixels
     double xs[Nverts], ys[Nverts];    
-    for (size_t j=0; j<Nverts; ++j) {
-      thisvert = Py::Tuple(thisverts[j]);
+    for (size_t j=0; j<Nverts; j++) {
+      thisvert = thisverts[j];
       double x = Py::Float(thisvert[0]);
       double y = Py::Float(thisvert[1]);
-      xy = transform->operator()(x, y);      
+      try {
+	xy = transform->operator()(x, y);      
+      }
+      catch(...) {
+	throw Py::ValueError("Domain error on eval_scalars in RendererAgg::draw_poly_collection");  
+      }
+
       
       if (usingOffsets) {
 	xy.first  += xyo.first;
@@ -652,7 +688,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
       
     }
     
-    for (size_t j=0; j<Nverts; ++j) {
+    for (size_t j=0; j<Nverts; j++) {
       
       double x = xs[j];
       double y = ys[j];
@@ -682,7 +718,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
     path.close_polygon();
     int isaa = Py::Int(antialiaseds[i%Naa]);     
     // get the facecolor and render
-    Py::Tuple rgba = Py::Tuple(facecolors[ i%Nface]);
+    Py::SeqBase<Py::Object>  rgba = Py::SeqBase<Py::Object>(facecolors[ i%Nface]);
     double r = Py::Float(rgba[0]);
     double g = Py::Float(rgba[1]);
     double b = Py::Float(rgba[2]);
@@ -703,7 +739,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
     } //renderer face
     
     // get the edgecolor and render
-    rgba = Py::Tuple(edgecolors[ i%Nedge]);
+    rgba = Py::SeqBase<Py::Object>(edgecolors[ i%Nedge]);
     r = Py::Float(rgba[0]);
     g = Py::Float(rgba[1]);
     b = Py::Float(rgba[2]);
@@ -759,7 +795,7 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
   catch(...) {
     throw Py::ValueError("Domain error on eval_scalars in RendererAgg::draw_regpoly_collection");  
   }
-
+  
   
   Py::SeqBase<Py::Object> verts = args[3];  
   Py::SeqBase<Py::Object> sizes = args[4];  
@@ -781,19 +817,25 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
   // dump the x.y vertices into a double array for faster access
   double xverts[Nverts];
   double yverts[Nverts];
-  Py::Tuple xy;
-  for (size_t i=0; i<Nverts; ++i) {
-    xy = Py::Tuple(verts[i]);
+  Py::SeqBase<Py::Object> xy;
+  for (size_t i=0; i<Nverts; i++) {
+    xy = Py::SeqBase<Py::Object>(verts[i]);
     xverts[i] = Py::Float(xy[0]);
     yverts[i] = Py::Float(xy[1]);
   }
   
   std::pair<double, double> offsetPair;
-  for (size_t i=0; i<Noffsets; ++i) {
-    Py::Tuple pos = Py::Tuple(offsets[i]);
+  for (size_t i=0; i<Noffsets; i++) {
+    Py::SeqBase<Py::Object> pos = Py::SeqBase<Py::Object>(offsets[i]);
     double xo = Py::Float(pos[0]);
     double yo = Py::Float(pos[1]);
-    offsetPair = transOffset->operator()(xo, yo);
+    try {
+      offsetPair = transOffset->operator()(xo, yo);
+    }
+    catch(...) {
+      throw Py::ValueError("Domain error on eval_scalars in RendererAgg::draw_regpoly_collection");  
+    }
+
     
     
     double scale = Py::Float(sizes[i%Nsizes]);
@@ -801,7 +843,7 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
     
     agg::path_storage path;
     
-    for (size_t j=0; j<Nverts; ++j) {
+    for (size_t j=0; j<Nverts; j++) {
       thisx = scale*xverts[j] + offsetPair.first;
       thisy = scale*yverts[j] + offsetPair.second;
       thisy = height - thisy;
@@ -813,7 +855,7 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
     path.close_polygon();
     int isaa = Py::Int(antialiaseds[i%Naa]);     
     // get the facecolor and render
-    Py::Tuple rgba = Py::Tuple(facecolors[ i%Nface]);
+    Py::SeqBase<Py::Object> rgba = Py::SeqBase<Py::Object>(facecolors[ i%Nface]);
     double r = Py::Float(rgba[0]);
     double g = Py::Float(rgba[1]);
     double b = Py::Float(rgba[2]);
@@ -834,7 +876,7 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
     } //renderer face
     
     // get the edgecolor and render
-    rgba = Py::Tuple(edgecolors[ i%Nedge]);
+    rgba = Py::SeqBase<Py::Object>(edgecolors[ i%Nedge]);
     r = Py::Float(rgba[0]);
     g = Py::Float(rgba[1]);
     b = Py::Float(rgba[2]);
@@ -867,34 +909,34 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
 Py::Object
 RendererAgg::draw_lines(const Py::Tuple& args) {
   
-
+  
   _VERBOSE("RendererAgg::draw_lines");
   args.verify_length(4);  
   GCAgg gc = GCAgg(args[0], dpi);
   set_clipbox_rasterizer(gc.cliprect);
-
+  
   Py::Object xo = args[1];
   Py::Object yo = args[2];
-
+  
   PyArrayObject *xa = (PyArrayObject *) PyArray_ContiguousFromObject(xo.ptr(), PyArray_DOUBLE, 1, 1); 
   
   if (xa==NULL) 
     throw Py::TypeError("RendererAgg::draw_lines expected numerix array");
-
+  
   
   PyArrayObject *ya = (PyArrayObject *) PyArray_ContiguousFromObject(yo.ptr(), PyArray_DOUBLE, 1, 1); 
-
+  
   if (ya==NULL) 
     throw Py::TypeError("RendererAgg::draw_lines expected numerix array");
-
-
+  
+  
   size_t Nx = xa->dimensions[0];
   size_t Ny = ya->dimensions[0];
   
   if (Nx!=Ny) 
     throw Py::ValueError(Printf("x and y must be equal length arrays; found %d and %d", Nx, Ny).str());
-
-
+  
+  
   Transformation* mpltransform = static_cast<Transformation*>(args[3].ptr());
   
   double a, b, c, d, tx, ty;
@@ -904,26 +946,26 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
   catch(...) {
     throw Py::ValueError("Domain error on affine_params_api in RendererAgg::draw_lines");  
   }
-
+  
   agg::trans_affine xytrans = agg::trans_affine(a,b,c,d,tx,ty);  
-
+  
   
   agg::path_storage path;
- 
-
+  
+  
   bool needNonlinear = mpltransform->need_nonlinear_api();
   
   double thisx, thisy;
   bool moveto = true;
   double heightd = height;
-
+  
   double lastx(-2.0), lasty(-2.0);
-
-  for (size_t i=0; i<Nx; ++i) {
+  
+  for (size_t i=0; i<Nx; i++) {
     thisx = *(double *)(xa->data + i*xa->strides[0]);
     thisy = *(double *)(ya->data + i*ya->strides[0]);
     
-	
+    
     if (needNonlinear)
       try {
 	mpltransform->nonlinear_only_api(&thisx, &thisy);
@@ -932,7 +974,7 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
 	moveto = true;
 	continue;
       }
-
+    
     //use agg's transformer?
     xytrans.transform(&thisx, &thisy);
     thisy = heightd - thisy; //flipy
@@ -941,7 +983,7 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
     if (!moveto && (i>0) && fabs(thisx-lastx)<1.0 && fabs(thisy-lasty)<1.0) {
       continue;
     }
-
+    
     lastx = thisx;
     lasty = thisy;
     if (moveto)
@@ -955,9 +997,9 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
   
   Py_XDECREF(xa);
   Py_XDECREF(ya);
-
+  
   _render_lines_path(path, gc);
-
+  
   _VERBOSE("RendererAgg::draw_lines DONE");
   return Py::Object();
   
@@ -965,14 +1007,14 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
 
 void 
 RendererAgg::_render_lines_path(agg::path_storage &path, const GCAgg& gc) {
-
+  
   typedef agg::path_storage path_t;
   //typedef agg::conv_transform<agg::path_storage, agg::trans_affine> path_t;
   typedef agg::conv_stroke<path_t> stroke_t;
   typedef agg::conv_dash<path_t> dash_t;
-
+  
   //path_t transpath(path, xytrans);
-
+  
   if (gc.dasha==NULL ) { //no dashes
     stroke_t stroke(path);
     stroke.width(gc.linewidth);
@@ -982,7 +1024,7 @@ RendererAgg::_render_lines_path(agg::path_storage &path, const GCAgg& gc) {
     theRasterizer->add_path(stroke);
   }
   else {
-
+    
     dash_t dash(path);
     
     //todo: dash.dash_start(gc.dashOffset);
@@ -996,7 +1038,7 @@ RendererAgg::_render_lines_path(agg::path_storage &path, const GCAgg& gc) {
     theRasterizer->add_path(stroke);
     
   }
-    
+  
   if ( gc.isaa ) {
     rendererAA->color(gc.color);    
     agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA); 
@@ -1005,35 +1047,43 @@ RendererAgg::_render_lines_path(agg::path_storage &path, const GCAgg& gc) {
     rendererBin->color(gc.color);     
     agg::render_scanlines(*theRasterizer, *slineBin, *rendererBin); 
   }
-
+  
 }
 
+
 Py::Object
-RendererAgg::draw_markers(const Py::Tuple& args) {
-  //draw_markers(gc, path, xo, yo, transform)
+RendererAgg::_draw_markers(const Py::Tuple& args) {
+  //draw_markers(gc, path, rgbFace, xo, yo, transform)
   theRasterizer->reset_clipping();
-
+  
   _VERBOSE("RendererAgg::draw_markers");
-  args.verify_length(5);  
-
+  args.verify_length(6);  
+  
   GCAgg gc = GCAgg(args[0], dpi);
-  Py::SeqBase<Py::Object> pathseq = args[1];
 
-  Py::Object xo = args[2];
-  Py::Object yo = args[3];
+  agg::path_storage *ppath;
+  swig_type_info * descr = SWIG_TypeQuery("agg::path_storage *");  
+  assert(descr);
+  if (SWIG_ConvertPtr(args[1].ptr(),(void **)(&ppath), descr, 0) == -1) 
+    throw Py::TypeError("Could not convert path_storage");
 
+
+  facepair_t face = _get_rgba_face(args[2], gc.alpha);
+  Py::Object xo = args[3];
+  Py::Object yo = args[4];
+  
   PyArrayObject *xa = (PyArrayObject *) PyArray_ContiguousFromObject(xo.ptr(), PyArray_DOUBLE, 1, 1); 
   
   if (xa==NULL) 
     throw Py::TypeError("RendererAgg::draw_markers expected numerix array");
-
+  
   
   PyArrayObject *ya = (PyArrayObject *) PyArray_ContiguousFromObject(yo.ptr(), PyArray_DOUBLE, 1, 1); 
-
+  
   if (ya==NULL) 
     throw Py::TypeError("RendererAgg::draw_markers expected numerix array");
-
-  Transformation* mpltransform = static_cast<Transformation*>(args[4].ptr());
+  
+  Transformation* mpltransform = static_cast<Transformation*>(args[5].ptr());
   
   double a, b, c, d, tx, ty;
   try {
@@ -1044,8 +1094,8 @@ RendererAgg::draw_markers(const Py::Tuple& args) {
   }
   
   agg::trans_affine xytrans = agg::trans_affine(a,b,c,d,tx,ty);  
+  
 
-  size_t Npath = pathseq.length();
   size_t Nx = xa->dimensions[0];
   size_t Ny = ya->dimensions[0];
   
@@ -1055,64 +1105,20 @@ RendererAgg::draw_markers(const Py::Tuple& args) {
   
   double heightd = double(height);  
   
-  // initialize the marker path
-  agg::path_storage marker;
-  
-  bool fill = false;
-  agg::rgba fillColor;
+  bool curvy = false;
+  size_t Npath = ppath->total_vertices();
   for (size_t i=0; i<Npath; i++) {
-    Py::Tuple tup = Py::Tuple(pathseq[i]);
-    unsigned code = Py::Int(tup[0]);
-    if (code==1) { //moveto
-      double x = Py::Float(tup[1]);
-      double y = Py::Float(tup[2]);
-      marker.move_to(x, -y);
-    }
-    else if (code==2) { //lineto
-      double x = Py::Float(tup[1]);
-      double y = Py::Float(tup[2]);
-      marker.line_to(x, -y);
-    }
-    else if (code==6) { //endpoly
-      marker.close_polygon();
-      fill = Py::Int(tup[1]);
-      if (fill) {
-	fillColor.r = Py::Float(tup[2]);
-	fillColor.g = Py::Float(tup[3]);
-	fillColor.b = Py::Float(tup[4]);
-	fillColor.a = Py::Float(tup[5]);
-      }
-    }
-    
+    double x, y;
+    unsigned code = ppath->vertex(&x, &y);
+
+    if (code==3||code==4||code==5)
+      curvy = true;
   }
-
-
-  //maxim's suggestions for cached scanlines
-  agg::scanline_storage_aa8 scanlines;
-
-  theRasterizer->reset();
-  theRasterizer->add_path(marker);
-  agg::render_scanlines(*theRasterizer, *slineP8, scanlines);      
-  unsigned fillSize = scanlines.byte_size();
-  agg::int8u* fillCache = new agg::int8u[fillSize]; // or any container
-  scanlines.serialize(fillCache);
-
-
-
-  agg::conv_stroke<agg::path_storage > stroke(marker);
-  stroke.width(gc.linewidth);
-  stroke.line_cap(gc.cap);
-  stroke.line_join(gc.join);
-
-  theRasterizer->reset();
-  theRasterizer->add_path(stroke);
-  agg::render_scanlines(*theRasterizer, *slineP8, scanlines);      
-  unsigned strokeSize = scanlines.byte_size();
-  agg::int8u* strokeCache = new agg::int8u[strokeSize]; // or any container
-  scanlines.serialize(strokeCache);
-
-
-
+  
+  
+  
+  
+  
   theRasterizer->reset_clipping();
   
   
@@ -1128,10 +1134,13 @@ RendererAgg::draw_markers(const Py::Tuple& args) {
   }
   
   double thisx, thisy;
-  for (size_t i=0; i<Nx; ++i) {
+
+  agg::path_storage markers;
+  for (size_t i=0; i<Nx; i++) {
     thisx = *(double *)(xa->data + i*xa->strides[0]);
     thisy = *(double *)(ya->data + i*ya->strides[0]);
 
+    
     if (mpltransform->need_nonlinear_api())
       try {       
 	mpltransform->nonlinear_only_api(&thisx, &thisy);
@@ -1139,221 +1148,244 @@ RendererAgg::draw_markers(const Py::Tuple& args) {
       catch(...) {
 	continue;
       }
-
+    
     xytrans.transform(&thisx, &thisy);
-
-
+    
+    
     thisy = heightd - thisy;  //flipy
-    //thisx = (int)(thisx)+0.5; //snapto
-    //thisy = (int)(thisy)+0.5;
-    //std::cout << "adding " << thisx << " " << thisy << std::endl;
+    markers.move_to(thisx, thisy);
+    //agg::path_storage marker;
+    double x, y;
+    unsigned cmd;
+    ppath->rewind(0);
+    while(!agg::is_stop(cmd = ppath->vertex(&x, &y)))
+      markers.add_vertex(x+thisx, thisy-y, cmd);
+       
+    _fill_and_stroke(markers, gc, face, curvy);    
+  } //for each marker
+  
 
+  Py_XDECREF(xa);
+  Py_XDECREF(ya);
+  
+  return Py::Object();
+  
+}
+
+
+Py::Object
+RendererAgg::draw_markers(const Py::Tuple& args) {
+  //draw_markers(gc, path, rgbFace, xo, yo, transform)
+  theRasterizer->reset_clipping();
+  
+  _VERBOSE("RendererAgg::draw_markers");
+  args.verify_length(6);  
+  
+  GCAgg gc = GCAgg(args[0], dpi);
+
+  agg::path_storage *ppath;
+  swig_type_info * descr = SWIG_TypeQuery("agg::path_storage *");  
+  assert(descr);
+  if (SWIG_ConvertPtr(args[1].ptr(),(void **)(&ppath), descr, 0) == -1) 
+    throw Py::TypeError("Could not convert path_storage");
+  facepair_t face = _get_rgba_face(args[2], gc.alpha);
+  
+  Py::Object xo = args[3];
+  Py::Object yo = args[4];
+  
+  PyArrayObject *xa = (PyArrayObject *) PyArray_ContiguousFromObject(xo.ptr(), PyArray_DOUBLE, 1, 1); 
+  
+  if (xa==NULL) 
+    throw Py::TypeError("RendererAgg::draw_markers expected numerix array");
+  
+  
+  PyArrayObject *ya = (PyArrayObject *) PyArray_ContiguousFromObject(yo.ptr(), PyArray_DOUBLE, 1, 1); 
+  
+  if (ya==NULL) 
+    throw Py::TypeError("RendererAgg::draw_markers expected numerix array");
+  
+  Transformation* mpltransform = static_cast<Transformation*>(args[5].ptr());
+  
+  double a, b, c, d, tx, ty;
+  try {
+    mpltransform->affine_params_api(&a, &b, &c, &d, &tx, &ty);
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on affine_params_api in RendererAgg::draw_markers");  
+  }
+  
+  agg::trans_affine xytrans = agg::trans_affine(a,b,c,d,tx,ty);  
+  
+  size_t Nx = xa->dimensions[0];
+  size_t Ny = ya->dimensions[0];
+  
+  if (Nx!=Ny) 
+    throw Py::ValueError(Printf("x and y must be equal length arrays; found %d and %d", Nx, Ny).str());
+  
+  
+  double heightd = double(height);  
+
+
+  ppath->rewind(0);
+  ppath->flip_y(0,0);
+  typedef agg::conv_curve<agg::path_storage> curve_t;
+  curve_t curve(*ppath);
+
+
+  //maxim's suggestions for cached scanlines
+  agg::scanline_storage_aa8 scanlines;  
+  theRasterizer->reset();
+
+  agg::int8u* fillCache = NULL;
+  unsigned fillSize = 0;
+  if (face.first) {
+    theRasterizer->add_path(curve);
+    agg::render_scanlines(*theRasterizer, *slineP8, scanlines);      
+    fillSize = scanlines.byte_size();
+    fillCache = new agg::int8u[fillSize]; // or any container
+    scanlines.serialize(fillCache);
+  }
+  
+  
+  agg::conv_stroke<curve_t> stroke(curve);
+  stroke.width(gc.linewidth);
+  stroke.line_cap(gc.cap);
+  stroke.line_join(gc.join);  
+  theRasterizer->reset();
+  theRasterizer->add_path(stroke);
+  agg::render_scanlines(*theRasterizer, *slineP8, scanlines);      
+  unsigned strokeSize = scanlines.byte_size();
+  agg::int8u* strokeCache = new agg::int8u[strokeSize]; // or any container
+  scanlines.serialize(strokeCache);
+  
+  
+  
+  theRasterizer->reset_clipping();
+  
+  
+  if (gc.cliprect==NULL) {    
+    rendererBase->reset_clipping(true); 
+  }
+  else {
+    int l = (int)(gc.cliprect[0]) ; 
+    int b = (int)(gc.cliprect[1]) ; 
+    int w = (int)(gc.cliprect[2]) ; 
+    int h = (int)(gc.cliprect[3]) ;     
+    rendererBase->clip_box(l, height-(b+h),l+w, height-b);
+  }
+  
+  double thisx, thisy;
+  for (size_t i=0; i<Nx; i++) {
+    thisx = *(double *)(xa->data + i*xa->strides[0]);
+    thisy = *(double *)(ya->data + i*ya->strides[0]);
+    
+    if (mpltransform->need_nonlinear_api())
+      try {       
+	mpltransform->nonlinear_only_api(&thisx, &thisy);
+      }
+      catch(...) {
+	continue;
+      }
+    
+    xytrans.transform(&thisx, &thisy);
+    
+    
+    thisy = heightd - thisy;  //flipy
+    
     agg::serialized_scanlines_adaptor_aa8 sa;
     agg::serialized_scanlines_adaptor_aa8::embedded_scanline sl;
-
-    //render the fill
-    sa.init(fillCache, fillSize, thisx, thisy);
-    rendererAA->color(fillColor);          
-    agg::render_scanlines(sa, sl, *rendererAA);
-
+    
+    if (face.first) {
+      //render the fill
+      sa.init(fillCache, fillSize, thisx, thisy);
+      rendererAA->color(face.second);          
+      agg::render_scanlines(sa, sl, *rendererAA);
+    }
+    
     //render the stroke
     sa.init(strokeCache, strokeSize, thisx, thisy);
     rendererAA->color(gc.color);          
     agg::render_scanlines(sa, sl, *rendererAA);
-
+    
   } //for each marker
-
+  
   Py_XDECREF(xa);
   Py_XDECREF(ya);
-     
+  
+  if (face.first) 
+    delete [] fillCache;
   delete [] strokeCache;
-  delete [] fillCache;
+  
   return Py::Object();
   
 }
 
-
-/*
 Py::Object
-RendererAgg::draw_markers(const Py::Tuple& args) {
-  //draw_markers(gc, path, xo, yo, transform)
+RendererAgg::draw_path(const Py::Tuple& args) {
+  //draw_path(gc, rgbFace, path, transform)
   theRasterizer->reset_clipping();
-  _VERBOSE("RendererAgg::draw_markers");
-  args.verify_length(5);  
-  Py::Object gc = args[0];
-  Py::SeqBase<Py::Object> pathseq = args[1];
-  Py::SeqBase<Py::Object> xo = args[2];
-  Py::SeqBase<Py::Object> yo = args[3];
-
-  Transformation* mpltransform = static_cast<Transformation*>(args[4].ptr());
-
   
+  _VERBOSE("RendererAgg::draw_path");
+  args.verify_length(4);  
+  
+  GCAgg gc = GCAgg(args[0], dpi);
+  facepair_t face = _get_rgba_face(args[1], gc.alpha);
+
+  agg::path_storage *path;
+  swig_type_info * descr = SWIG_TypeQuery("agg::path_storage *");  
+  assert(descr);
+  if (SWIG_ConvertPtr(args[2].ptr(),(void **)(&path), descr, 0) == -1) 
+    throw Py::TypeError("Could not convert path_storage");
+  
+
+  Transformation* mpltransform = static_cast<Transformation*>(args[3].ptr());
   
   double a, b, c, d, tx, ty;
-  mpltransform->affine_params_api(&a, &b, &c, &d, &tx, &ty);
-  agg::trans_affine xytrans = agg::trans_affine(a,b,c,d,tx,ty);  
-
-  
-  set_clip_rectangle(gc);
-  size_t Npath = pathseq.length();
-  size_t Nx = xo.length();
-  size_t Ny = yo.length();
-  
-  if (Nx!=Ny) 
-    throw Py::ValueError(Printf("x and y must be equal length sequences; found %d and %d", Nx, Ny).str());
-  
-  
-  
-  agg::vcgen_stroke::line_cap_e cap = get_linecap(gc);
-  agg::vcgen_stroke::line_join_e join = get_joinstyle(gc);
-  
-  
-  double lw = points_to_pixels ( gc.getAttr("_linewidth") ) ;
-  //std::cout << "agg lw " << lw << std::endl;
-  agg::rgba color = get_color(gc);
-  double heightd = double(height);  
-  
-  // process the dashes
-  Py::Tuple dashtup = get_dashes(gc);
-  
-  Py::SeqBase<Py::Object> dashSeq;
-  bool useDashes = dashtup[0].ptr() != Py_None;
-  double offset = 0;
-
-  double *dasha = NULL; 
-
-  size_t Ndashes = 0;
-  if ( useDashes ) { 
-    //TODO: use offset
-    offset = points_to_pixels_snapto(dashtup[0]);
-    dashSeq = dashtup[1]; 
-    
-    Ndashes = dashSeq.length();
-    if (Ndashes%2 != 0  ) 
-      throw Py::ValueError(Printf("dashes must be an even length sequence; found %d", Ndashes).str());     
-    
-    dasha = new double[Ndashes];    
-    
-    for (size_t i=0; i<Ndashes; i++) 
-      dasha[i] = points_to_pixels_snapto(dashSeq[i]);
-  }  
-
-  
-  // initialize the marker path
-  agg::path_storage marker;
-  
-  bool fill = false;
-  agg::rgba fillColor;
-  for (size_t i=0; i<Npath; i++) {
-    Py::Tuple tup = Py::Tuple(pathseq[i]);
-    unsigned code = Py::Int(tup[0]);
-    if (code==1) { //moveto
-      double x = Py::Float(tup[1]);
-      double y = Py::Float(tup[2]);
-      marker.move_to(x, -y);
-    }
-    else if (code==2) { //lineto
-      double x = Py::Float(tup[1]);
-      double y = Py::Float(tup[2]);
-      marker.line_to(x, -y);
-    }
-    else if (code==6) { //endpoly
-      marker.close_polygon();
-      fill = Py::Int(tup[1]);
-      if (fill) {
-	fillColor.r = Py::Float(tup[2]);
-	fillColor.g = Py::Float(tup[3]);
-	fillColor.b = Py::Float(tup[4]);
-	fillColor.a = Py::Float(tup[5]);
-      }
-    }
-    
+  try {
+    mpltransform->affine_params_api(&a, &b, &c, &d, &tx, &ty);
+  }
+  catch(...) {
+    throw Py::ValueError("Domain error on affine_params_api in RendererAgg::draw_path");  
   }
   
-  int isaa = antialiased(gc);
+  agg::trans_affine xytrans = agg::trans_affine(a,b,c,d,tx,ty);  
   
-
-  agg::path_storage path;
-  typedef agg::conv_transform<agg::path_storage, agg::trans_affine> transpath_t;
-  typedef agg::conv_dash<transpath_t> dash_t;
+  double heightd = double(height);  
+  agg::path_storage tpath;  // the mpl transformed path
+  bool needNonlinear = mpltransform->need_nonlinear_api();
+  size_t Nx = path->total_vertices();
+  double x, y;
+  unsigned cmd;
+  bool curvy = false;
+  for (size_t i=0; i<Nx; i++) {
+    cmd = path->vertex(i, &x, &y);
+    if (cmd==agg::path_cmd_curve3 || cmd==agg::path_cmd_curve4) curvy=true;
+    if (needNonlinear)
+      try {
+	mpltransform->nonlinear_only_api(&x, &y);
+      }
+      catch (...) {
+	throw Py::ValueError("Domain error on nonlinear_only_api in RendererAgg::draw_path");
+    
+      }
+    
+    //use agg's transformer?
+    xytrans.transform(&x, &y);
+    y = heightd - y; //flipy
+    tpath.add_vertex(x,y,cmd);
+  }
   
-  for (size_t i=0; i<Nx; ++i) {
-    double thisx = Py::Float( xo[i] );
-    double thisy = Py::Float( yo[i] );
-    //std::cout << "Input " << thisx << " " << thisy << std::endl;
-
-    try {
-      //std::cout << thisy << std::endl;
-      if (mpltransform->need_nonlinear_api())
-	mpltransform->nonlinear_only_api(&thisx, &thisy);
-    }
-    catch (..) {
-      //std::cout << "caught a live one, ignoring" << std::endl;
-      continue;
-    }
-
-    xytrans.transform(&thisx, &thisy);
-
-
-    thisy = heightd - thisy;  //flipy
-    thisx = (int)(thisx)+0.5; //snapto
-    thisy = (int)(thisy)+0.5;
-    //std::cout << "Output " << thisx << " " << thisy << std::endl;
-    agg::trans_affine mtx;
-    mtx *= agg::trans_affine_translation(thisx,thisy);
-    transpath_t trans(marker, mtx);
-    
-    if (fill) {
-      rendererAA->color(fillColor);
-      theRasterizer->add_path(trans);    
-      agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);     
-    }
-
-    //std::cout << width << " " << height << std::endl;
-    if (! useDashes ) {
-      agg::conv_stroke<transpath_t> stroke(trans);
-      stroke.line_cap(cap);
-      stroke.line_join(join);
-      stroke.width(lw);
-      theRasterizer->add_path(stroke);
-      
-    }
-    else {
-      dash_t dash(trans);
-      //dash.dash_start(offset);
-      for (size_t idash=0; idash<Ndashes/2; idash++) 
-	dash.add_dash(dasha[2*idash], dasha[2*idash+1]);
-      
-      agg::conv_stroke<dash_t> stroke(dash);
-      //stroke.line_cap(cap);
-      //stroke.line_join(join);
-      stroke.width(lw);
-      theRasterizer->add_path(stroke);
-      
-    }
-
-    if ( isaa ) {
-      rendererAA->color(color);    
-      agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA); 
-    }
-    else {
-      rendererBin->color(color);     
-      agg::render_scanlines(*theRasterizer, *slineBin, *rendererBin); 
-    }
-
-  } //for each marker
-    
-  if (useDashes) delete [] dasha;  
+  _fill_and_stroke(tpath, gc, face, curvy);
   return Py::Object();
   
 }
 
-*/
+
 
 Py::Object
 RendererAgg::draw_text(const Py::Tuple& args) {
   _VERBOSE("RendererAgg::draw_text");
-
+  
   args.verify_length(4);
   
   
@@ -1361,12 +1393,12 @@ RendererAgg::draw_text(const Py::Tuple& args) {
   
   int x = Py::Int( args[1] );
   int y = Py::Int( args[2] );
-
+  
   GCAgg gc = GCAgg(args[3], dpi);
- 
+  
   set_clipbox_rasterizer( gc.cliprect);
-
-
+  
+  
   pixfmt::color_type p;
   p.r = int(255*gc.color.r); 
   p.b = int(255*gc.color.b); 
@@ -1375,7 +1407,7 @@ RendererAgg::draw_text(const Py::Tuple& args) {
   
   //y = y-font->image.height;
   unsigned thisx, thisy;
-
+  
   double l = 0;
   double b = 0;
   double r = width;
@@ -1388,10 +1420,10 @@ RendererAgg::draw_text(const Py::Tuple& args) {
     r = l+w;
     t = b+h;
   }
-
   
-  for (size_t i=0; i<font->image.width; ++i) {
-    for (size_t j=0; j<font->image.height; ++j) {
+  
+  for (size_t i=0; i<font->image.width; i++) {
+    for (size_t j=0; j<font->image.height; j++) {
       thisx = i+x+font->image.offsetx; 
       thisy = j+y+font->image.offsety; 
       if (thisx<l || thisx>=r)  continue;
@@ -1458,7 +1490,6 @@ RendererAgg::draw_image(const Py::Tuple& args) {
   }
   
   //if (isUpper) oy -= image->rowsOut;  //start at top
-  //std::cout << minx << " " << maxx << " " << miny << " " << maxy << std::endl;
   for (size_t j=0; j<image->rowsOut; j++) {
     thisy =  (size_t)(isUpper ?  oy+j : oy-j-0.5);
     if (thisy<miny || thisy>=maxy) {
@@ -1496,7 +1527,7 @@ RendererAgg::write_rgba(const Py::Tuple& args) {
   std::string fname = Py::String( args[0]);
   
   std::ofstream of2( fname.c_str(), std::ios::binary|std::ios::out);
-  for (size_t i=0; i<NUMBYTES; ++i) {
+  for (size_t i=0; i<NUMBYTES; i++) {
     of2.write((char*)&(pixBuffer[i]), sizeof(char));
   }
   return Py::Object();
@@ -1761,7 +1792,7 @@ RendererAgg::~RendererAgg() {
   delete pixFmt;
   delete renderingBuffer;
   delete [] pixBuffer;
-  
+    
 }
 
 /* ------------ module methods ------------- */
@@ -1808,6 +1839,8 @@ void RendererAgg::init_type()
 		     "draw_lines(gc, x, y,)\n");
   add_varargs_method("draw_markers", &RendererAgg::draw_markers, 
 		     "draw_markers(gc, path, x, y)\n");
+  add_varargs_method("draw_path", &RendererAgg::draw_path, 
+		     "draw_path(gc, rgbFace, path, transform)\n");
   add_varargs_method("draw_text", &RendererAgg::draw_text, 
 		     "draw_text(font, x, y, r, g, b, a)\n");
   add_varargs_method("draw_image", &RendererAgg::draw_image, 
@@ -1839,15 +1872,15 @@ DL_EXPORT(void)
 #endif
 {
   //static _backend_agg_module* _backend_agg = new _backend_agg_module;
-
+  
 #if defined(NUMARRAY)
   _VERBOSE("init_na_backend_agg");
 #else
   _VERBOSE("init_nc_backend_agg");
 #endif
-
+  
   import_array();  
-
+  
   static _backend_agg_module* _backend_agg = NULL;
   _backend_agg = new _backend_agg_module;
   

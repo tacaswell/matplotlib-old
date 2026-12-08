@@ -1,12 +1,11 @@
 """
-Abstract base classes definine the primitives that renderers and
+Abstract base classes define the primitives that renderers and
 graphics contexts must implement to serve as a matplotlib backend
 """
 
 from __future__ import division
 import sys
 
-from matplotlib import verbose
 from cbook import is_string_like, enumerate, strip_math, Stack
 from colors import colorConverter
 from numerix import array, sqrt, pi, log, asarray, ones, Float
@@ -29,48 +28,17 @@ class RendererBase:
         """
         pass
     
-    def get_canvas_width_height(self):
-        'return the canvas width and height in display coords'
-        return 1, 1
-
-    def get_text_width_height(self, s, prop, ismath):
-        """
-        get the width and height in display coords of the string s
-        with FontPropertry prop
-        """
-        return 1,1
-                              
-    def flipy(self):
-        'return true if y small numbers are top for renderer'
-        return True
-    
-    def points_to_pixels(self, points):
-        """
-        Convert points to display units (as a float).
-        You need to override this function (unless your backend doesn't have
-        dpi, eg, postscript or svg).
-        Many imaging systems assume some value for pixels per inch.
-        points to pixels = points * pixels_per_inch/72.0 * dpi/72.0
-        """
-        return points  
-
-        
-    def get_text_extent(self, text):
-        """
-        Get the text extent in window coords
-        """
-        return lbwh_to_bbox(0,0,1,1)  # your values here
-
-
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc using GraphicsContext instance gcEdge, centered at x,y,
         with width and height and angles from 0.0 to 360.0
+        0 degrees is at 3-o'clock
+        positive angles are anti-clockwise
         
         If the color rgbFace is not None, fill the arc with it.
         """
-        pass  # derived must override
-
+        raise NotImplementedError
+    
     def draw_image(self, x, y, im, origin, bbox):
         """
         Draw the Image instance into the current axes; x is the
@@ -84,25 +52,21 @@ class RendererBase:
         bbox is a matplotlib.transforms.BBox instance for clipping, or
         None
         """
-        print >>sys.stderr, 'This backend does not yet support images'
+        raise NotImplementedError
 
-    def draw_line(self, gc, x1, y1, x2, y2):
+    def _draw_markers(self, gc, path, rgbFace, x, y, trans):
         """
-        Draw a single line from x1,y1 to x2,y2
-        """
-        pass  # derived must override
-
-    def _draw_marker(self, gc, path, x, y, trans):
-        """
-        This method is currently uncderscore hidden because the
+        This method is currently underscore hidden because the
         draw_markers method is being used as a sentinel for newstyle
         backend drawing
+
+        path - a matplotlib.agg.path_storage instance
         
-        Draw the marker specified in path with graphics context gx at
+        Draw the marker specified in path with graphics context gc at
         each of the locations in arrays x and y.  trans is a
         matplotlib.transforms.Transformation instance used to
         transform x and y to display coords.  It consists of an
-        optional ) nonlinear component and an affine.  You can access
+        optional nonlinear component and an affine.  You can access
         these two components as
 
         if transform.need_nonlinear():
@@ -112,6 +76,97 @@ class RendererBase:
         ...backend dependent affine...
         """
         pass
+    
+    def draw_line_collection(self, segments, transform, clipbox,
+                             colors, linewidths, linestyle, antialiaseds,
+                             offsets, transOffset):
+        """
+        This is a function for optimized line drawing. If you need to draw
+        many line segments with similar properties, it is faster to avoid the
+        overhead of all the object creation etc. The lack of total
+        configurability is compensated for with efficiency. Hence we don't use
+        a GC and many of the line props it supports. See
+        matplotlib.collections for more details.
+
+        segments is a sequence of ( line0, line1, line2), where linen =
+        (x0, y0), (x1, y1), ... (xm, ym).  Each line can be a
+        different length
+
+        transform is used to Transform the lines
+
+        clipbox is a  xmin, ymin, width, height clip rect
+        
+        colors is a tuple of RGBA tuples
+
+        linewidths is a tuple of linewidths
+        *** really should be called 'dashes' not 'linestyle', since
+        we call gc.set_dashes() not gc.set_linestyle() ***
+
+        linestyle is an (offset, onoffseq) tuple or None,None for solid
+
+        antialiseds is a tuple of ones or zeros indicating whether the
+        segment should be aa or not
+
+        offsets, if not None, is a list of x,y offsets to translate the lines
+        by after transform is used to transform the offset coords
+
+        This function could be overridden in the backend to possibly implement
+        faster drawing, but it is already much faster than using draw_lines()
+        by itself.
+        """
+
+        gc = self.new_gc()
+        gc.set_clip_rectangle(clipbox.get_bounds())
+        gc.set_dashes(*linestyle)
+
+        Nc        = len(colors)
+        Nlw       = len(linewidths)
+        Naa       = len(antialiaseds)
+        Nsegments = len(segments)
+
+        usingOffsets = offsets is not None
+        Noffsets  = 0
+        if usingOffsets:
+            Noffsets = len(offsets)
+
+        for i in xrange(max(Noffsets, Nsegments)):
+            color = colors[i % Nc]
+            rgb   = color[0], color[1], color[2]
+            alpha = color[-1]
+            
+            gc.set_foreground(rgb, isRGB=True)
+            gc.set_alpha( alpha )
+            gc.set_linewidth( linewidths[i % Nlw] )
+            gc.set_antialiased( antialiaseds[i % Naa] )
+            seg = segments[i % Nsegments]
+            if not len(seg): continue
+            x, y = zip(*seg)
+            x, y = transform.numerix_x_y(array(x), array(y))
+            if usingOffsets:
+                xo, yo = transOffset.xy_tup(offsets[i % Noffsets])
+                x += xo
+                y += yo
+            self.draw_lines(gc, x, y)
+            
+    def draw_line(self, gc, x1, y1, x2, y2):
+        """
+        Draw a single line from x1,y1 to x2,y2
+        """
+        raise NotImplementedError
+    
+    def draw_lines(self, gc, x, y):
+        """
+        x and y are equal length arrays, draw lines connecting each
+        point in x, y
+        """
+        raise NotImplementedError
+    
+    def draw_point(self, gc, x, y):
+        """
+        Draw a single point at x,y
+        Where 'point' is a device-unit point (or pixel), not a matplotlib point
+        """
+        raise NotImplementedError
     
     def draw_poly_collection(
         self, verts, transform, clipbox, facecolors, edgecolors,
@@ -126,7 +181,6 @@ class RendererBase:
         linewidths are a sequence of linewidths
         antialiaseds are a sequence of 0,1 integers whether to use aa
         """
-
         Nface = len(facecolors)
         Nedge = len(edgecolors)
         Nlw = len(linewidths)
@@ -144,7 +198,6 @@ class RendererBase:
         if clipbox is not None: gc.set_clip_rectangle(clipbox.get_bounds())
 
         for i in xrange(N):
-
             
             rf,gf,bf,af = facecolors[i % Nface]
             re,ge,be,ae = edgecolors[i % Nedge]
@@ -167,16 +220,35 @@ class RendererBase:
 
             self.draw_polygon(gc, rgbFace, tverts)
 
+    def draw_polygon(self, gc, rgbFace, points):
+        """
+        Draw a polygon using the GraphicsContext instance gc.
+        points is a len vertices tuple, each element
+        giving the x,y coords a vertex
+
+        If the color rgbFace is not None, fill the polygon with it
+        """  
+        raise NotImplementedError
+    
+    def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
+        """
+        Draw a non-filled rectangle using the GraphicsContext instance gcEdge,
+        with lower left at x,y with width and height.
+
+        If rgbFace is not None, fill the rectangle with it.
+        """
+        raise NotImplementedError
+    
     def draw_regpoly_collection(
         self, clipbox, offsets, transOffset, verts, sizes,
         facecolors, edgecolors, linewidths, antialiaseds):
         """
         Draw a regular poly collection
 
-        offsets is a sequence is x,y tuples and transOffset maps this
-        to display coords
+        offsets   - is a sequence is x,y tuples
+        transOffset - maps this to display coords
 
-        verts are the vertices of the regular polygon at the origin
+        verts - are the vertices of the regular polygon at the origin
 
         sizes are the area of the circle that circumscribes the
         polygon in points^2
@@ -185,19 +257,19 @@ class RendererBase:
         linewidths are a sequence of linewidths
         antialiaseds are a sequence of 0,1 integers whether to use aa
         """
+        gc = self.new_gc()
+        if clipbox is not None:
+            gc.set_clip_rectangle(clipbox.get_bounds())
+
         xverts, yverts = zip(*verts)
         xverts = asarray(xverts)
         yverts = asarray(yverts)
                    
-        Nface = len(facecolors)
-        Nedge = len(edgecolors)
-        Nlw = len(linewidths)
-        Naa = len(antialiaseds)
+        Nface  = len(facecolors)
+        Nedge  = len(edgecolors)
+        Nlw    = len(linewidths)
+        Naa    = len(antialiaseds)
         Nsizes = len(sizes)
-
-
-        gc = self.new_gc()
-        if clipbox is not None: gc.set_clip_rectangle(clipbox.get_bounds())
 
         for i, loc in enumerate(offsets):
             xo,yo = transOffset.xy_tup(loc)
@@ -221,135 +293,51 @@ class RendererBase:
             gc.set_alpha( alpha )
             gc.set_linewidth( linewidths[i % Nlw] )
             gc.set_antialiased( antialiaseds[i % Naa] )
+            
             #print 'verts', zip(thisxverts, thisyverts)
             self.draw_polygon(gc, rgbFace, zip(thisxverts, thisyverts))
-
-        
         
 
-    def draw_line_collection(self, segments, transform, clipbox,
-                             colors, linewidths, linestyle, antialiaseds,
-                             offsets, transOffset):
-        """
-        This is a function for optimized line drawing.  If you need to
-        draw many line segments with similar properties, it is faster
-        to avoid the overhead of all the object creation etc.  The
-        lack of total configurability is compensated for with
-        efficiency.  Hence we don't use a GC and many of the line
-        props it supports.  See matplotlib.collections for more
-        details
-
-        sements is a sequence of ( line0, line1, line2), where linen =
-        (x0, y0), (x1, y1), ... (xm, ym).  Each line can be a
-        different length
-
-        transform is used to Transform the lines
-
-        clipbox is a  xmin, ymin, width, height clip rect
-        
-        colors is a tuple of RGBA tuples
-
-        linewidths is a tuple of linewidths
-
-        linestyle is an (offset, onoffseq) tuple or None,None for solid
-
-        antialiseds is a tuple of ones or zeros indicating whether the
-        segment should be aa or not
-
-        offsets, if not None, is a list of x,y offsets to translate
-        the lines by after transoff is used to transform the offset
-        coords
-
-        This function is intended to be overridden by the backend
-        level in extension code for backends that want fast line
-        collection drawing.  Here is is implemented using native
-        backend calls and may be slow
-        """
-
-        gc = self.new_gc()
-
-        i = 0
-        Nc = len(colors)
-        Nlw = len(linewidths)
-
-        Naa = len(antialiaseds)
-
-        usingOffsets = offsets is not None
-        Noffsets = 0
-        Nsegments = len(segments)
-        if usingOffsets:
-            Noffsets = len(offsets)
-
-        N = max(Noffsets, Nsegments)
-            
-        gc.set_clip_rectangle(clipbox.get_bounds())
-
-        if linestyle[0] is not None:
-            offset, seq = linestyle
-            gc.set_dashes( offset, seq )
-
-        for i in xrange(N):
-            x, y = zip(*segments[i % Nsegments])
-            x, y = transform.numerix_x_y(array(x), array(y))
-
-            color = colors[i % Nc]
-            rgb = color[0], color[1], color[2]
-            alpha = color[-1]
-            
-            gc.set_foreground( rgb, isRGB=True)
-            gc.set_alpha( alpha )
-            gc.set_linewidth( linewidths[i % Nlw] )
-    
-            gc.set_antialiased( antialiaseds[i % Naa] )
-            if usingOffsets:
-                xo, yo = transOffset.xy_tup(offsets[i % Noffsets])
-                x += xo
-                y += yo
-            self.draw_lines(gc, x, y)
-            i += 1
-            
-    def draw_lines(self, gc, x, y):
-        """
-        x and y are equal length arrays, draw lines connecting each
-        point in x, y
-        """
-        pass  # derived must override
-
-    def draw_point(self, gc, x, y):
-        """
-        Draw a single point at x,y
-        """
-        pass  # derived must override
-
-    def draw_polygon(self, gc, rgbFace, points):
-        """
-        Draw a polygon using the GraphicsContext instance gc.
-        points is a len vertices tuple, each element
-        giving the x,y coords a vertex
-
-        If the color rgbFace is not None, fill the polygon with it
-        """  
-        pass # derived must override
-
-    def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
-        """
-        Draw a non-filled rectangle using the GraphicsContext instance gcEdge,
-        with lower left at x,y with width and height.
-
-        If rgbFace is not None, fill the rectangle with it.
-        """
-        pass # derived must override
-
-    def strip_math(self, s):
-        return strip_math(s)
-              
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False):
         """
         Draw the text.Text instance s at x,y (display coords) with font
-        properties instance prop at angle in degrees
-        """
-        pass
+        properties instance prop at angle in degrees, using GraphicsContext gc
 
+        **backend implementers note**
+        
+        When you are trying to determine if you have gotten your bounding box
+        right (which is what enables the text layout/alignment to work
+        properly), it helps to change the line in text.py
+
+                  if 0: bbox_artist(self, renderer)
+
+        to if 1, and then the actual bounding box will be blotted along with
+        your text.
+        """
+        raise NotImplementedError
+    
+    def flipy(self):
+        """return true if y small numbers are top for renderer
+        Is used for drawing text (text.py) and images (image.py) only
+        """
+        return True
+
+    def get_canvas_width_height(self):
+        'return the canvas width and height in display coords'
+        return 1, 1
+
+    def get_text_extent(self, text): # is not used, can be removed?
+        """
+        Get the text extent in window coords
+        """
+        return lbwh_to_bbox(0,0,1,1)  # your values here
+
+    def get_text_width_height(self, s, prop, ismath):
+        """
+        get the width and height in display coords of the string s
+        with FontPropertry prop
+        """
+        return 1,1
     
     def new_gc(self):
         """
@@ -357,6 +345,22 @@ class RendererBase:
         """
         return GraphicsContextBase()
 
+    def points_to_pixels(self, points):
+        """
+        Convert points to display units
+        points - a float or a numerix array of float
+        return points converted to pixels
+        
+        You need to override this function (unless your backend doesn't have a
+        dpi, eg, postscript or svg).
+        Some imaging systems assume some value for pixels per inch.
+        points to pixels = points * pixels_per_inch/72.0 * dpi/72.0
+        """
+        return points  
+        
+    def strip_math(self, s):
+        return strip_math(s)
+              
 
 class GraphicsContextBase:
     """An abstract base class that provides color, line styles, etc...
@@ -475,7 +479,7 @@ class GraphicsContextBase:
         if cs in ('butt', 'round', 'projecting'):
             self._capstyle = cs
         else:
-            error_msg('Unrecognized cap style.  Found %s' % cs)
+            raise ValueError('Unrecognized cap style.  Found %s' % cs)
 
     def set_clip_rectangle(self, rectangle):
         """
@@ -485,9 +489,10 @@ class GraphicsContextBase:
 
     def set_dashes(self, dash_offset, dash_list):
         """
-        Set the dash style for the gc.  dash offset is the offset
-        (usually 0).  Dash list specifies the on-off sequence as
-        points
+        Set the dash style for the gc.
+        dash_offset is the offset (usually 0).
+        dash_list specifies the on-off sequence as points
+        (None, None) specifies a solid line
         """
         self._dashes = dash_offset, dash_list
     
@@ -519,7 +524,7 @@ class GraphicsContextBase:
         if js in ('miter', 'round', 'bevel'):
             self._joinstyle = js
         else:
-            error_msg('Unrecognized join style.  Found %s' % js)
+            raise ValueError('Unrecognized join style.  Found %s' % js)
 
     def set_linewidth(self, w):
         """
@@ -532,13 +537,13 @@ class GraphicsContextBase:
         Set the linestyle to be one of ('solid', 'dashed', 'dashdot',
         'dotted').  
         """
-        if style in ('solid', 'dashed', 'dashdot', 'dotted'):
-            self._linestyle = style
+        try:
             offset, dashes = self.dashd[style]
-            self.set_dashes(offset, dashes)
-        else:
-            error_msg('Unrecognized linestyle:  Found %s' % style)
-
+        except:
+            raise ValueError('Unrecognized linestyle: %s' % style)
+        self._linestyle = style
+        self.set_dashes(offset, dashes)
+        
 
 class Event:
     """
@@ -549,9 +554,10 @@ class Event:
     canvas              # the FigureCanvas instance generating the event
     
     """
-    def __init__(self, name, canvas):
+    def __init__(self, name, canvas,guiEvent=None):
         self.name = name
         self.canvas = canvas
+        self.guiEvent = guiEvent
 
 class LocationEvent(Event):
     """
@@ -574,12 +580,12 @@ class LocationEvent(Event):
     xdata  = None       # x coord of mouse in data coords
     ydata  = None       # y coord of mouse in data coords
     
-    def __init__(self, name, canvas, x, y):
+    def __init__(self, name, canvas, x, y,guiEvent=None):
         """
         x, y in figure coords, 0,0 = bottom, left
         button pressed None, 1, 2, 3
         """
-        Event.__init__(self, name, canvas)
+        Event.__init__(self, name, canvas,guiEvent=guiEvent)
         self.x = x
         self.y = y
 
@@ -627,12 +633,13 @@ class MouseEvent(LocationEvent):
     xdata  = None       # x coord of mouse in data coords
     ydata  = None       # y coord of mouse in data coords
     
-    def __init__(self, name, canvas, x, y, button=None, key=None):
+    def __init__(self, name, canvas, x, y, button=None, key=None,
+                 guiEvent=None):
         """
         x, y in figure coords, 0,0 = bottom, left
         button pressed None, 1, 2, 3
         """
-        LocationEvent.__init__(self, name, canvas, x, y)
+        LocationEvent.__init__(self, name, canvas, x, y, guiEvent=guiEvent)
         self.button = button
         self.key = key
 
@@ -656,8 +663,8 @@ class KeyEvent(LocationEvent):
     This interface may change slightly when better support for
     modifier keys is included
     """
-    def __init__(self, name, canvas, key, x=0, y=0):
-        LocationEvent.__init__(self, name, canvas, x, y)
+    def __init__(self, name, canvas, key, x=0, y=0, guiEvent=None):
+        LocationEvent.__init__(self, name, canvas, x, y, guiEvent=guiEvent)
         self.key = key
 
 class FigureCanvasBase:
@@ -688,49 +695,49 @@ class FigureCanvasBase:
         self._key        = None  # the key pressed
         self._lastx, self._lasty = None, None
 
-    def key_press_event(self, key):
+    def key_press_event(self, key, guiEvent=None):
         self._key = key
-        event = KeyEvent('key_press_event', self, key, self._lastx, self._lasty)        
+        event = KeyEvent('key_press_event', self, key, self._lastx, self._lasty, guiEvent=guiEvent)        
         for cid, func in self.callbacks.get('key_press_event', {}).items():
             func(event)
             
-    def key_release_event(self, key):
-        event = KeyEvent('key_release_event', self, key, self._lastx, self._lasty)
+    def key_release_event(self, key, guiEvent=None):
+        event = KeyEvent('key_release_event', self, key, self._lastx, self._lasty, guiEvent=guiEvent)
         for cid, func in self.callbacks.get('key_release_event', {}).items():
             func(event)
         self._key = None
 
-    def button_press_event(self, x, y, button):
+    def button_press_event(self, x, y, button, guiEvent=None):
         """
         Backend derived classes should call this function on any mouse
         button press.  x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
         """
         self._button = button
-        event = MouseEvent('button_press_event', self, x, y, button, self._key)
+        event = MouseEvent('button_press_event', self, x, y, button, self._key, guiEvent=guiEvent)
         for cid, func in self.callbacks.get('button_press_event', {}).items():
             func(event)
 
-    def button_release_event(self, x, y, button):
+    def button_release_event(self, x, y, button, guiEvent=None):
         """
         Backend derived classes should call this function on any mouse
         button release.  x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
         """
         
-        event = MouseEvent('button_release_event', self, x, y, button, self._key)
+        event = MouseEvent('button_release_event', self, x, y, button, self._key, guiEvent=guiEvent)
         for cid, func in self.callbacks.get('button_release_event', {}).items():
             func(event)
         self._button = None        
 
-    def motion_notify_event(self, x, y):
+    def motion_notify_event(self, x, y, guiEvent=None):
         """
         Backend derived classes should call this function on any mouse
         button release.  x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
         """
         self._lastx, self._lasty = x, y
-        event = MouseEvent('motion_notify_event', self, x, y, self._button, self._key)
+        event = MouseEvent('motion_notify_event', self, x, y, self._button, self._key, guiEvent=guiEvent)
         for cid, func in self.callbacks.get('motion_notify_event', {}).items():
             func(event)
 
@@ -800,6 +807,8 @@ class FigureCanvasBase:
                 return
 
 
+
+
 class FigureManagerBase:
     """
     Helper class for matlab mode, wraps everything up into a neat bundle
@@ -814,12 +823,6 @@ class FigureManagerBase:
 
         self.canvas.mpl_connect('key_press_event', self.key_press)
         
-    def clf(self):
-        'clear the figure'
-        verbose.report_error('Deprectated; use fig.clf() instead')
-        self.canvas.figure.clf()
-        
-
     def destroy(self):
         pass
 
@@ -839,8 +842,14 @@ class FigureManagerBase:
         elif event.key == 'l':  
             event.inaxes.toggle_log_lineary()
             self.canvas.draw()
-            
-        
+
+
+    def show_popup(self, msg):
+        """
+        Display message in a popup -- GUI only
+        """
+        pass
+
 # cursors
 class Cursors:  #namespace
     HAND, POINTER, SELECT_REGION, MOVE = range(4)
@@ -1313,10 +1322,3 @@ class NavigationToolbar2:
             self.mode = 'Zoom to rect mode'
 
         self.set_message(self.mode)
-        
-def error_msg(msg, *args, **kwargs):
-    """
-    Alert an error condition with message
-    """
-    verbose.report_error('Error: %s'% msg)
-    sys.exit()

@@ -535,7 +535,7 @@ ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; c
 
 -- user events and nav event clashing on tkagg coords_demo/win32
 
--- check signal connect and disconnect in interactive use with
+-- DONE check signal connect and disconnect in interactive use with
    multiple figure creation / deletion etc.
 
 -- DONE add xlim, ylim
@@ -583,13 +583,13 @@ ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; c
 
 -- Humufr errobar
 
--- why is tkagg loading init 2x
+-- DONE why is tkagg loading init 2x
 
 -- DONE add ishold and spy
 
 -- Humufr's shared ticker bug
 
--- figure should increment the figure if one already exists
+-- DONE figure should increment the figure if one already exists
 
 -- CLOSED oplot
 
@@ -640,9 +640,37 @@ ZeroDivisionError: SeparableTransformation::eval_scalars yin interval is zero; c
     show()
 
 
--- fix contour mappable to work under changes in clim, cmap
+-- DONE fix contour mappable to work under changes in clim, cmap
 
 -- DONE make subplot delaxes on other subplots under it.
 
--- fix transoffset->operator calls in _backend_agg.cpp to handle
+-- DONE fix transoffset->operator calls in _backend_agg.cpp to handle
    exceptions
+
+-- keypress mods on pan/zoom broken in QT in linux
+
+-- DONE linestyles in contour
+
+-- check stabar in wx with toolbar = None or classic
+
+-- nan handling?
+
+-- kwarg processing - eg raise on unrecognized kwargs
+
+-- provide a literal kwarg for text strings to pass thru directly to
+   the backend, eg ps symbol formatting
+
+-- add gc warning to oo agg and FAQ
+
+-- DONE check why lowest contour is not labeled in contour_demo2 and why
+   the colormap is still not applying to the contour.
+
+-- the problem with attaching a mappable to the silent_list for
+   contours is that it doesn't carry over when the list is sliced, eg
+   when passing every 2nd contour and level to the labeler.
+
+-- colorbar image origin with contour is broken in SVG; test PS
+
+-- Bryan Cole's CXX type segfault
+
+-- japanese ft2font bug

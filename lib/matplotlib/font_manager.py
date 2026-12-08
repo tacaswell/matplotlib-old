@@ -33,7 +33,7 @@ License   : matplotlib license (PSF compatible)
             see license/LICENSE_TTFQUERY.
 """
 
-import os, sys, glob
+import os, sys, glob, warnings
 import matplotlib
 from matplotlib import afm
 from matplotlib import ft2font
@@ -73,6 +73,12 @@ X11FontDirectories  = [
     "System Folder:Fonts:"]
 
 
+home = os.environ.get('HOME')
+if home is not None:
+    # user fonts on OSX
+    path = os.path.join(home, 'Library', 'Fonts')
+    X11FontDirectories.append(path)
+
 def win32FontDirectory():
     """Return the user-specified font directory for Win32."""
 
@@ -110,12 +116,18 @@ returned by default with AFM fonts as an option.
             return glob.glob(os.path.join(directory, '*.'+fontext))
         try:
             for j in range(_winreg.QueryInfoKey(local)[1]):
-                key, direc, any = _winreg.EnumValue( local, j)
-                if not os.path.dirname(direc):
-                    direc = os.path.join(directory, direc)
-                direc = os.path.abspath(direc).lower()
-                if direc[-4:] == '.'+fontext:
-                    items[direc] = 1
+                try:
+                    key, direc, any = _winreg.EnumValue( local, j)
+                    if not os.path.dirname(direc):
+                        direc = os.path.join(directory, direc)
+                    direc = os.path.abspath(direc).lower()
+                    if direc[-4:] == '.'+fontext:
+                        items[direc] = 1
+                except EnvironmentError:
+                    continue
+                except WindowsError:
+                    continue
+                        
             return items.keys()
         finally:
             _winreg.CloseKey(local)
@@ -167,7 +179,9 @@ with AFM fonts as an option.
     elif isinstance(fontpaths, (str, unicode)):
         fontpaths = [fontpaths]
     for path in fontpaths:
-        for fname in glob.glob(os.path.join(path, '*.'+fontext)):
+        files = glob.glob(os.path.join(path, '*.'+fontext))
+        files.extend(glob.glob(os.path.join(path, '*.'+fontext.upper())))
+        for fname in files:
 
             fontfiles[os.path.abspath(fname)] = 1
     return [fname for fname in fontfiles.keys() if os.path.exists(fname)]
@@ -408,14 +422,14 @@ dictionary can optionally be created.
             try:
                 font = ft2font.FT2Font(str(fpath))
             except RuntimeError:
-                verbose.report_error("Could not open font file %s"%fpath)
+                warnings.warn("Could not open font file %s"%fpath)
                 continue
             prop = ttfFontProperty(font)
         elif fontext == 'afm':
             try:
                 font = afm.AFM(file(fpath))
             except RuntimeError:
-                verbose.report_error("Could not open font file %s"%fpath)
+                warnings.warn("Could not open font file %s"%fpath)
                 continue
             prop = afmFontProperty(font)
         add_filename(fontdict, prop, fpath)
@@ -647,7 +661,7 @@ set_family() method.
         #  Remove family names from list of font names.
         for name in names[:]:
             if name.lower() in font_family:
-                verbose.report_error( msg % name)
+                warnings.warn( msg % name)
                 while name in names:
                     names.remove(name.lower())
 
@@ -755,6 +769,7 @@ font dictionary can act like a font cache.
         
         self.ttffiles = findSystemFonts(paths) + findSystemFonts()
         for fname in self.ttffiles:
+            verbose.report('trying fontname %s' % fname, 'debug')
             if fname.lower().find('vera.ttf')>=0:
                 self.defaultFont = fname
                 break
@@ -935,7 +950,7 @@ Delete this file to have matplotlib rebuild the cache."""
 
         fontkey = FontKey(name, style, variant, weight, stretch, size)
         add_filename(fontdict, fontkey, self.defaultFont)
-        verbose.report_error('Could not match %s, %s, %s.  Returning %s' % (name, style, variant, self.defaultFont))
+        warnings.warn('Could not match %s, %s, %s.  Returning %s' % (name, style, variant, self.defaultFont))
 
         return self.defaultFont
 

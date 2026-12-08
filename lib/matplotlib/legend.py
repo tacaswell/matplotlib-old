@@ -21,7 +21,7 @@ Return value is a sequence of text, line instances that make
 up the legend
 """
 from __future__ import division
-import sys
+import sys, warnings
 from numerix import array, ones, Float
 
 
@@ -112,7 +112,7 @@ The following dimensions are in axes coords
         """
         Artist.__init__(self)
         if is_string_like(loc) and not self.codes.has_key(loc):
-            verbose.report_error('Unrecognized location %s. Falling back on upper right; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys())))
+            warnings.warn('Unrecognized location %s. Falling back on upper right; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys())))
         if is_string_like(loc): loc = self.codes.get(loc, 1)
         
         self.numpoints = numpoints
@@ -327,11 +327,15 @@ The following dimensions are in axes coords
         for t, tabove in zip(self.texts[1:], self.texts[:-1]):
             x,y = t.get_position()
             l,b,w,h = get_tbounds(tabove)
+            b -= self.labelsep
+            h += 2*self.labelsep
             hpos.append( (b,h) )
             t.set_position( (x, b-0.1*h) )
 
         # now do the same for last line
         l,b,w,h = get_tbounds(self.texts[-1])
+        b -= self.labelsep
+        h += 2*self.labelsep
         hpos.append( (b,h) )
         
         for handle, tup in zip(self.handles, hpos):
@@ -345,6 +349,7 @@ The following dimensions are in axes coords
 
         # Set the data for the legend patch
         bbox = self._get_handle_text_bbox(renderer).deepcopy()
+
         bbox.scale(1 + self.pad, 1 + self.pad)
         l,b,w,h = bbox.get_bounds()
         self.legendPatch.set_bounds(l,b,w,h)

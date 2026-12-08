@@ -1019,6 +1019,7 @@ lib/matplotlib/widgets.py
 lib/matplotlib.egg-info/PKG-INFO
 lib/matplotlib.egg-info/SOURCES.txt
 lib/matplotlib.egg-info/dependency_links.txt
+lib/matplotlib.egg-info/namespace_packages.txt
 lib/matplotlib.egg-info/not-zip-safe
 lib/matplotlib.egg-info/requires.txt
 lib/matplotlib.egg-info/top_level.txt
@@ -1335,6 +1336,7 @@ lib/matplotlib/tests/test_simplification.py
 lib/matplotlib/tests/test_spines.py
 lib/matplotlib/tests/test_streamplot.py
 lib/matplotlib/tests/test_subplots.py
+lib/matplotlib/tests/test_table.py
 lib/matplotlib/tests/test_text.py
 lib/matplotlib/tests/test_ticker.py
 lib/matplotlib/tests/test_tightlayout.py
@@ -2643,6 +2645,7 @@ lib/matplotlib/tests/baseline_images/test_streamplot/streamplot_masks_and_nans_t
 lib/matplotlib/tests/baseline_images/test_subplots/subplots_offset_text.pdf
 lib/matplotlib/tests/baseline_images/test_subplots/subplots_offset_text.png
 lib/matplotlib/tests/baseline_images/test_subplots/subplots_offset_text.svg
+lib/matplotlib/tests/baseline_images/test_table/table_zorder.png
 lib/matplotlib/tests/baseline_images/test_text/antialiased.png
 lib/matplotlib/tests/baseline_images/test_text/font_styles.pdf
 lib/matplotlib/tests/baseline_images/test_text/font_styles.png

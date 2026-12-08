@@ -101,7 +101,7 @@ from __future__ import print_function
 
 import sys
 
-__version__  = '1.3.0rc4'
+__version__  = '1.3.0rc5'
 __version__numpy__ = '1.4' # minimum required numpy version
 
 try:
@@ -718,11 +718,11 @@ def matplotlib_fname():
                 fname == os.path.join(
                     get_home(), '.matplotlib', 'matplotlibrc')):
                 warnings.warn(
-                    "Found matplotlib configuration in ~/.matplotlib. "
+                    "Found matplotlib configuration in ~/.matplotlib/. "
                     "To conform with the XDG base directory standard, "
                     "this configuration location has been deprecated "
-                    "on Linux, and the new location is now %r.  Please "
-                    "move your configuration there to ensure that "
+                    "on Linux, and the new location is now %r/matplotlib/. "
+                    "Please move your configuration there to ensure that "
                     "matplotlib will continue to find it in the future." %
                     _get_xdg_config_dir())
             return fname
@@ -1230,6 +1230,7 @@ default_test_modules = [
     'matplotlib.tests.test_spines',
     'matplotlib.tests.test_streamplot',
     'matplotlib.tests.test_subplots',
+    'matplotlib.tests.test_table',
     'matplotlib.tests.test_text',
     'matplotlib.tests.test_ticker',
     'matplotlib.tests.test_tightlayout',

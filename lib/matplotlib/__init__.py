@@ -89,9 +89,9 @@ host of others.
 """
 from __future__ import generators
 
-__version__  = '0.98.5.1'
-__revision__ = '$Revision: 6622 $'
-__date__     = '$Date: 2008-12-15 14:45:20 -0600 (Mon, 15 Dec 2008) $'
+__version__  = '0.98.5.2'
+__revision__ = '$Revision: 6660 $'
+__date__     = '$Date: 2008-12-18 06:10:51 -0600 (Thu, 18 Dec 2008) $'
 
 import os, re, shutil, subprocess, sys, warnings
 import distutils.sysconfig

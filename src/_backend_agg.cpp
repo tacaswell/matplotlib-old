@@ -2,6 +2,7 @@
 #include <png.h>
 #include "ft2font.h"
 #include "_backend_agg.h"
+#include "_image.h"
 
 static PyObject *ErrorObject;
 
@@ -47,7 +48,17 @@ double
 _points_to_pixels(RendererAggObject* renderer, double pt) {
   // convert a value in points to pixels depending on renderer dpi and
   // scrren pixels per inch
+  return (pt*PIXELS_PER_INCH/72.0*renderer->dpi/72.0);
+
+}
+
+double 
+_points_to_pixels_snapto(RendererAggObject* renderer, double pt) {
+  // convert a value in points to pixels depending on renderer dpi and
+  // scrren pixels per inch
+  // snap return pixels to grid
   return (int)(pt*PIXELS_PER_INCH/72.0*renderer->dpi/72.0)+0.5;
+
 
 }
 
@@ -361,7 +372,7 @@ RendererAgg_dealloc(RendererAggObject *self)
   delete self->ren;
 
   delete self->ras;
-  delete self->buffer;
+  delete [] self->buffer;
 }
 
 
@@ -551,6 +562,29 @@ RendererAgg_draw_rectangle(RendererAggObject *renderer, PyObject* args) {
 
 }
 
+char RendererAgg_draw_image__doc__[] = 
+"draw_image(x, y, image)\n"
+"\n"
+"Render the Image instance into the buffer, "
+"starting at pixel locations x,y"
+;
+PyObject *
+RendererAgg_draw_image(RendererAggObject *renderer, PyObject* args) {
+
+  ImageObject *image;
+  int x, y;
+  if (!PyArg_ParseTuple(args, "iiO", &x, &y, &image))
+    return NULL;
+
+  //todo: handle x and y
+  agg::rect r(0, 0, image->rowsOut, image->colsOut);
+
+  renderer->rbase->copy_from(*image->rbufOut, &r, x, y);
+  Py_INCREF(Py_None);
+  return Py_None;
+
+}
+
 
 static PyObject *
 RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
@@ -618,7 +652,7 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
   PyObject *dashSeq = NULL;
   if (useDashes) {
     //TODO: use offset
-    offset = _points_to_pixels(renderer, _seqitem_as_double(dashes, 0));
+    offset = _points_to_pixels_snapto(renderer, _seqitem_as_double(dashes, 0));
     //note, you must decref this later if useDashes
     dashSeq = PySequence_GetItem(dashes, 1); 
   };
@@ -629,14 +663,33 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
 
   double thisX, thisY;	
   unsigned winHeight = renderer->rbase->height();
-  thisX = (int)(_seqitem_as_double(x, 0))+0.5;
-  thisY = (int)(winHeight - _seqitem_as_double(y, 0))+0.5;
-  path.move_to(thisX, thisY);
-  for (int i=1; i<Nx; ++i) {
-    thisX = (int)(_seqitem_as_double(x, i))+0.5;
-    thisY = (int)(winHeight - _seqitem_as_double(y, i)) + 0.5;
-    path.line_to(thisX, thisY);
+  int antialiased = _gc_antialiased(gc);
+
+  if (Nx==2) { 
+    // this is a little hack - len(2) lines are probably grid and
+    // ticks so I'm going to snap to pixel
+    //printf("snapto %d\n", Nx);
+    thisX = (int)(_seqitem_as_double(x, 0))+0.5;
+    thisY = (int)(winHeight - _seqitem_as_double(y, 0))+0.5;
+    path.move_to(thisX, thisY);
+    for (int i=1; i<Nx; ++i) {
+      thisX = (int)(_seqitem_as_double(x, i))+0.5;
+      thisY = (int)(winHeight - _seqitem_as_double(y, i)) + 0.5;
+      path.line_to(thisX, thisY);
+    }
   }
+  else {
+    thisX = _seqitem_as_double(x, 0);
+    thisY = (winHeight - _seqitem_as_double(y, 0));
+    path.move_to(thisX, thisY);
+    for (int i=1; i<Nx; ++i) {
+      thisX = (_seqitem_as_double(x, i));
+      thisY = (winHeight - _seqitem_as_double(y, i)) ;
+      path.line_to(thisX, thisY);
+    }
+  }  
+
+  
 
 
 
@@ -671,8 +724,8 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
     agg::conv_stroke<dash_t> stroke(dash);
     double on, off;
     for (int i=0; i<N/2; i+=2) {
-      on = _points_to_pixels(renderer,  _seqitem_as_double(dashSeq, 2*i));
-      off = _points_to_pixels(renderer, _seqitem_as_double(dashSeq, 2*i+1));
+      on = _points_to_pixels_snapto(renderer,  _seqitem_as_double(dashSeq, 2*i));
+      off = _points_to_pixels_snapto(renderer, _seqitem_as_double(dashSeq, 2*i+1));
       dash.add_dash(on, off);
     }
     stroke.line_cap(cap);
@@ -682,8 +735,8 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
     Py_XDECREF(dashSeq);
   }
 
-  
-  if ( _gc_antialiased(gc) ) {
+
+  if ( antialiased ) {
   //if ( 0 ) {
     renderer->ren->color(*color);    
     renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
@@ -706,36 +759,6 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
 }
 
 
-
-static char RendererAgg_rgb__doc__[] =
-"rgb(r, g, b)\n"
-"\n"
-"Create an rgba color value with a = 0xff.";
-
-static PyObject *RendererAgg_rgb(PyObject *self, PyObject *args)
-{
-    int r, g, b;
-
-    if (!PyArg_ParseTuple(args, "iii", &r, &g, &b))
-	return NULL;
-
-    return (PyObject*)PyInt_FromLong((r << 24) + (g << 16) + (b << 8) + 0xff);
-}
-
-static char RendererAgg_rgba__doc__[] =
-"rgba(r, g, b, a)\n"
-"\n"
-"Create an rgba color value.";
-
-static PyObject *RendererAgg_rgba(PyObject *self, PyObject *args)
-{
-    int r, g, b, a;
-
-    if (!PyArg_ParseTuple(args, "iiii", &r, &g, &b, &a))
-	return NULL;
-
-    return (PyObject*)PyInt_FromLong((r << 24) + (g << 16) + (b << 8) + a);
-}
 
 char RendererAgg_draw_text__doc__[] = 
 "draw_text(font, x, y, rgba)\n"
@@ -785,6 +808,7 @@ RendererAgg_draw_text(RendererAggObject *renderer, PyObject* args) {
   return Py_None;
 
 }
+
 
 static PyObject *
 RendererAgg_write_rgba(RendererAggObject *renderer, PyObject* args) {
@@ -893,12 +917,12 @@ static PyMethodDef RendererAgg_methods[] = {
   { "draw_ellipse",	(PyCFunction)RendererAgg_draw_ellipse,	 METH_VARARGS},
   { "draw_rectangle",	(PyCFunction)RendererAgg_draw_rectangle, METH_VARARGS},
   { "draw_polygon",	(PyCFunction)RendererAgg_draw_polygon, METH_VARARGS},
+  { "draw_image",	(PyCFunction)RendererAgg_draw_image,	 METH_VARARGS, RendererAgg_draw_image__doc__},
   { "draw_lines",	(PyCFunction)RendererAgg_draw_lines,	 METH_VARARGS},
+
   { "draw_text",	(PyCFunction)RendererAgg_draw_text,	 METH_VARARGS, RendererAgg_draw_text__doc__},
   { "write_rgba",	(PyCFunction)RendererAgg_write_rgba,	 METH_VARARGS},
   { "write_png",	(PyCFunction)RendererAgg_write_png,	 METH_VARARGS},
-  { "rgb",              (PyCFunction)RendererAgg_rgb, METH_VARARGS, RendererAgg_rgb__doc__ },
-  { "rgba",             (PyCFunction)RendererAgg_rgba, METH_VARARGS, RendererAgg_rgba__doc__ },
 
   {NULL,		NULL}		/* sentinel */
 };

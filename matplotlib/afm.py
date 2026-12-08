@@ -275,6 +275,7 @@ class AFM:
         miny = 1e9
         maxy = 0
         for c in s:
+            if c == '\n': continue
             wx, name, bbox = self._metrics[ord(c)]
             l,b,w,h = bbox
             
@@ -304,6 +305,7 @@ class AFM:
         maxy = 0
         left = 0
         for c in s:
+            if c == '\n': continue
             wx, name, bbox = self._metrics[ord(c)]
             l,b,w,h = bbox
             if l<left: left = l

@@ -1,8 +1,9 @@
 from artist import Artist, DPI
+from cbook import flatten
 from matplotlib import rcParams
 from patches import Rectangle
 from text import Text, _process_text_args
-
+from legend import Legend
 from transforms import Bound1D, Bound2D, Transform
 
 class Figure(Artist):
@@ -25,6 +26,7 @@ class Figure(Artist):
         
         self.axes = []
         self._text=[]
+        self._legends = []
         
         self._figurePatch = Rectangle(
             self.dpi, self.bbox, 
@@ -82,7 +84,10 @@ class Figure(Artist):
 
         # render the figure text
         for t in self._text: t.draw(renderer)
-        
+
+        for legend in self._legends:
+            legend.draw(renderer)
+
 
     def get_axes(self):
         return self.axes
@@ -96,6 +101,41 @@ class Figure(Artist):
         return Bound2D(xmin, ymin, w, h)
         
 
+    def legend(self, handles, labels, loc):
+        """
+        Place a legend in the figure.  Labels are a sequence of
+        strings, handles is a sequence of line or patch instances, and
+        loc can be a string or an integer specifying the legend
+        location
+
+        USAGE: 
+          legend( (line1, line2, line3),
+                  ('label1', 'label2', 'label3'),
+                  'upper right')
+
+        The LOC location codes are
+
+          'best' : 0,          (currently not supported, defaults to upper right)
+          'upper right'  : 1,  (default)
+          'upper left'   : 2,
+          'lower left'   : 3,
+          'lower right'  : 4,
+          'right'        : 5,
+          'center left'  : 6,
+          'center right' : 7,
+          'lower center' : 8,
+          'upper center' : 9,
+          'center'       : 10,
+
+        The legend instance is returned
+        """
+
+
+        handles = flatten(handles)
+        l = Legend(self.dpi, self.bbox, handles, labels, loc)
+        self._legends.append(l)
+        return l
+    
     def text(self, x, y, s, *args, **kwargs):
         """
         Add text to figure at location x,y (relative 0-1 coords) See

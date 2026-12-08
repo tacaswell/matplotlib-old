@@ -25,7 +25,7 @@ import sys
 from numerix import ones, Float
 
 from artist import Artist
-from cbook import enumerate, True, False, is_string_like
+from cbook import enumerate, True, False, is_string_like, iterable
 from lines import Line2D
 from mlab import linspace
 from patches import Patch, Rectangle, bbox_artist
@@ -83,13 +83,13 @@ class Legend(Artist):
     AXESPAD = 0.02     # the border between the axes and legend edge
 
 
-    def __init__(self, axis, handles, labels, loc):
-        Artist.__init__(self, axis.dpi, axis.bbox)
+    def __init__(self, dpi, bbox, handles, labels, loc):
+        Artist.__init__(self, dpi, bbox)
         if is_string_like(loc) and not self.codes.has_key(loc):
             print >>sys.stderr, 'Unrecognized location %s. Falling back on upper right; valid locations are\n%s\t' %(loc, '\n\t'.join(self.codes.keys()))
         if is_string_like(loc): loc = self.codes.get(loc, 1)
+        
 
-        self._axis = axis
         self._loc = loc   
 
         # use axes coords
@@ -111,7 +111,7 @@ class Legend(Artist):
         self._patch = Rectangle(
             self.dpi, self.bbox,
             xy=(left, bottom), width=0.5, height=HEIGHT*len(self._texts),
-            facecolor=axis.get_axis_bgcolor(), edgecolor='k',
+            facecolor='w', edgecolor='k',
             transx = self.transx,
             transy = self.transy,
             )
@@ -233,7 +233,7 @@ class Legend(Artist):
             elif isinstance(h, Rectangle):
                 h.xy[0] = h.xy[0] + ox
                 h.xy[1] = h.xy[1] + oy
-                
+
         x, y = self._patch.get_x(), self._patch.get_y()
         self._patch.set_x(x+ox)
         self._patch.set_y(y+oy)
@@ -276,16 +276,27 @@ class Legend(Artist):
         
         BEST, UR, UL, LL, LR, R, CL, CR, LC, UC, C = range(11)
         ox, oy = 0, 0                           # center
-        if self._loc in (UL, LL, CL):           # left
-            ox = self.AXESPAD - l
-        if self._loc in (BEST, UR, LR, R, CR):  # right
-            ox = 1 - (l + w + self.AXESPAD)
-        if self._loc in (BEST, UR, UL, UC):     # upper
-            oy = 1 - (b + h + self.AXESPAD)
-        if self._loc in (LL, LR, LC):           # lower
-            oy = self.AXESPAD - b
-        if self._loc in (LC, UC, C):            # center x
-            ox = (0.5-w/2)-l
-        if self._loc in (CL, CR, C):            # center y
-            oy = (0.5-h/2)-b
-        self._offset(ox, oy)
+
+
+        if iterable(self._loc) and len(self._loc)==2:
+            xo = self._patch.get_x()
+            yo = self._patch.get_y()
+            x, y = self._loc
+            ox = x-xo
+            oy = y-yo
+            self._offset(ox, oy)
+        else:
+            if self._loc in (UL, LL, CL):           # left
+                ox = self.AXESPAD - l
+            if self._loc in (BEST, UR, LR, R, CR):  # right
+                ox = 1 - (l + w + self.AXESPAD)
+            if self._loc in (BEST, UR, UL, UC):     # upper
+                oy = 1 - (b + h + self.AXESPAD)
+            if self._loc in (LL, LR, LC):           # lower
+                oy = self.AXESPAD - b
+            if self._loc in (LC, UC, C):            # center x
+                ox = (0.5-w/2)-l
+            if self._loc in (CL, CR, C):            # center y
+                oy = (0.5-h/2)-b
+            self._offset(ox, oy)
+        

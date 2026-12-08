@@ -559,7 +559,7 @@ class Transform:
         self._boundin = boundin
         self._boundout = boundout
         self.set_funcs(funcs)
-
+        
 
     def inverse_positions(self, x):
         'Return the inverse transform of x'
@@ -620,7 +620,8 @@ class Transform:
             minin, maxin = self.func(minin), self.func(maxin)
         scale = self._boundout.interval()/(maxin-minin)
         return  scale*(self.func(x)-minin) + self._boundout.min()
-    
+
+        
     def scale(self, s, isScalarOrArray=False):
         """
         Transform the scale in s

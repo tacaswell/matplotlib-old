@@ -9,16 +9,19 @@ import mlab
 from artist import Artist
 from axis import XTick, YTick, XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, True, False
-from colors import ColormapJet
+from colors import ColormapJet, Grayscale
+from image import Image
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
+
 from mlab import meshgrid
 from matplotlib import rcParams
-from patches import Rectangle, Circle, bbox_artist
+from patches import Rectangle, Circle, Polygon, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bound2D, Transform
 
+# build a string to constants dict for images
 
 def _process_plot_format(fmt):
     """
@@ -85,14 +88,14 @@ class _process_plot_var_args:
     """
 
     Process variable length arguments to the plot command, so that
-    plot commands like the followig are supported
+    plot commands like the following are supported
 
       plot(t, s)
       plot(t1, s1, t2, s2)
       plot(t1, s1, 'ko', t2, s2)
       plot(t1, s1, 'ko', t2, s2, 'r--', t3, e3)
 
-    an arbitrary number of x,y,fmt are allowed
+    an arbitrary number of x, y, fmt are allowed
     """
 
     colors = ['b','g','r','c','m','y','k']
@@ -107,29 +110,39 @@ class _process_plot_var_args:
         firstColor = colors[0]
 
     Ncolors = len(colors)
-    def __init__(self, dpi, bbox, transx, transy):
+    def __init__(self, dpi, bbox, transx, transy, command='plot'):
         self.dpi = dpi
         self.bbox = bbox
         self.transx = transx
         self.transy = transy
         self.count = 0
+        self.command = command
         
     def __call__(self, *args, **kwargs):
         ret =  self._grab_next_args(*args, **kwargs)
         return ret
 
     def set_lineprops(self, line, **kwargs):
+        assert self.command == 'plot', 'set_lineprops only works with "plot"'
         for key, val in kwargs.items():
             funcName = "set_%s"%key
             func = getattr(line,funcName)
             func(val)
         
+    def set_patchprops(self, fill_poly, **kwargs):
+        assert self.command == 'fill', 'set_patchprops only works with "fill"'
+        for key, val in kwargs.items():
+            funcName = "set_%s"%key
+            func = getattr(fill_poly,funcName)
+            func(val)
+        
     def _plot_1_arg(self, y, **kwargs):
+        assert self.command == 'plot', 'fill needs at least 2 arguments'
         if self.count==0:
             color = self.firstColor
         else:
-            color = self.count % self.Ncolors
-            
+            color = self.colors[int(self.count % self.Ncolors)]
+
         ret =  Line2D(self.dpi, self.bbox, arange(len(y)), y,
                       color = color,
                       transx = self.transx,
@@ -141,6 +154,7 @@ class _process_plot_var_args:
 
     def _plot_2_args(self, tup2, **kwargs):
         if is_string_like(tup2[1]):
+            assert self.command == 'plot', 'fill needs at least 2 non-string arguments'
             y, fmt = tup2
             linestyle, marker, color = _process_plot_format(fmt)
             ret =  Line2D(self.dpi, self.bbox,
@@ -154,25 +168,46 @@ class _process_plot_var_args:
         else:
             x,y = tup2
             #print self.count, self.Ncolors, self.count % self.Ncolors
-            ret =  Line2D(self.dpi, self.bbox, x, y,
-                          color = self.colors[self.count % self.Ncolors],
+            if self.command == 'plot':
+                ret =  Line2D(self.dpi, self.bbox, x, y,
+                              color = self.colors[self.count % self.Ncolors],
+                              transx = self.transx,
+                              transy = self.transy,	
+                              )
+                self.set_lineprops(ret, **kwargs)
+                self.count += 1
+            elif self.command == 'fill':
+                ret = Polygon(
+                    self.dpi, self.bbox,
+                    zip(x,y),
+                    fill=True,
+                    transx = self.transx, 
+                    transy = self.transy, 
+                    )
+                self.set_patchprops(ret, **kwargs)
+            return ret
+
+    def _plot_3_args(self, tup3, **kwargs):
+        if self.command == 'plot':
+            x, y, fmt = tup3
+            linestyle, marker, color = _process_plot_format(fmt)
+            ret = Line2D(self.dpi, self.bbox,
+                          x, y, color=color, linestyle=linestyle, marker=marker,
                           transx = self.transx,
                           transy = self.transy,	
                           )
             self.set_lineprops(ret, **kwargs)
-            self.count += 1
-            return ret
-
-
-    def _plot_3_args(self, tup3, **kwargs):
-        x, y, fmt = tup3
-        linestyle, marker, color = _process_plot_format(fmt)
-        ret = Line2D(self.dpi, self.bbox,
-                      x, y, color=color, linestyle=linestyle, marker=marker,
-                      transx = self.transx,
-                      transy = self.transy,	
-                      )
-        self.set_lineprops(ret, **kwargs)
+        if self.command == 'fill':
+            x, y, facecolor = tup3
+            ret = Polygon(
+                self.dpi, self.bbox,
+                zip(x,y),
+                facecolor = facecolor,
+                fill=True, 
+                transx = self.transx, 
+                transy = self.transy, 
+                )
+            self.set_patchprops(ret, **kwargs)
         return ret
 
     def _grab_next_args(self, *args, **kwargs):
@@ -228,7 +263,7 @@ class Axes(Artist):
         # these next two calls must be made immediately after both
         # axis are built since they are tightly coupled
         self._axisbg = axisbg
-
+        
 
         self.cla()
 
@@ -246,13 +281,19 @@ class Axes(Artist):
         self._get_lines = _process_plot_var_args(
             self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData)
 
+        self._get_patches_for_fill = _process_plot_var_args(
+            self.dpi, self.bbox, self.xaxis.transData, self.yaxis.transData,
+            command='fill')
+
         self._gridOn = False
         self._lines = []
         self._patches = []
         self._text = []     # text in axis coords
         self._tables = []
         self._legend = None
-
+        self._image = None
+        self._imExtent = None
+        
         self.grid(self._gridOn)
         self._title =  Text(
             self.dpi, 
@@ -486,6 +527,9 @@ class Axes(Artist):
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
+        if self._image is not None:
+            self._image.draw(renderer)
+
         for p in self._patches:
             p.draw(renderer)
 
@@ -622,11 +666,36 @@ class Axes(Artist):
         return (l0, l)
 
 
+    def fill(self, *args, **kwargs):
+        """
+        Emulate matlab's fill command.  *args is a variable length
+        argument, allowing for multiple x,y pairs with an optional
+        color format string.  For example, all of the following are
+        legal, assuming a is the Axis instance:
+        
+          a.fill(x,y)            # plot polygon with vertices at x,y
+          a.fill(x,y, 'b' )      # plot polygon with vertices at x,y in blue
+
+        An arbitrary number of x, y, color groups can be specified, as in 
+          a.fill(x1, y1, 'g', x2, y2, 'r')  
+
+        Returns a list of patches that were added.
+
+
+        """
+        patches = []
+        for poly in self._get_patches_for_fill(*args, **kwargs):
+            self.add_patch( poly )
+            self.xaxis.datalim.update(poly.get_xlim())
+            self.yaxis.datalim.update(poly.get_ylim())
+            patches.append( poly )
+        self.xaxis.autoscale_view()
+        self.yaxis.autoscale_view()
+        return patches
+    
     def get_axis_bgcolor(self):
         'Return the axis background color'
         return self._axisbg
-
-
 
     def get_child_artists(self):
         artists = [self._title, self._axesPatch, self.xaxis, self.yaxis]
@@ -723,6 +792,55 @@ class Axes(Artist):
         width = 0.9*(bins[1]-bins[0])
         patches = self.bar(bins, n, width=width)
         return n, bins, patches
+
+
+    def set_image_extent(self, xmin, xmax, ymin, ymax):
+        """
+        Set the dat units of the image.  This is useful if you want to
+        plot other things over the image, eg, lines or scatter
+        """
+        self._imExtent = xmin, xmax, ymin, ymax
+        if self._image is not None:
+            self._image.set_data_extent(*self._imExtent)
+
+
+        self.xaxis.datalim.set_bounds(xmin, xmax)
+        self.yaxis.datalim.set_bounds(ymin, ymax)
+        self.xaxis.viewlim.set_bounds(xmin, xmax)
+        self.yaxis.viewlim.set_bounds(ymin, ymax)
+        #self.set_axis_off()
+
+        
+    def imshow(self, X, cmap = Grayscale(256)):
+        """
+        Display the image in array X to current axes.  X must be a
+        float array
+
+        If X is MxN, assume luminance (grayscale)
+        If X is MxNx3, assume RGB
+        If X is MxNx4, assume RGBA
+
+        cmap is a ColorMap instance
+        
+        An Image instance is returned
+
+        the 0,0 index is the upper left of the image and the -1,-1
+        index is the lower right
+        """
+
+        if cmap is not None:
+            X = cmap.array_as_rgb(X)
+        im = Image(self.dpi, self.bbox, self.xaxis.viewlim, self.yaxis.viewlim)
+        im.fromarray(X)
+        self._image = im
+        if self._imExtent is not None:
+            # call this again so it can update image and viewlim accordingly
+            self.set_image_extent(*self._imExtent) 
+        else:
+            numrows, numcols = im.get_size()
+            # the number of rows is along the vertical axis
+            self.set_image_extent(0, numcols-1, 0, numrows-1) 
+        return im
         
     def in_axes(self, xwin, ywin):
         return self.bbox.x.in_interval(xwin) and \
@@ -816,6 +934,14 @@ class Axes(Artist):
           'upper center' : 9,
           'center'       : 10,
 
+        If none of these are suitable, loc can be a 2-tuple giving x,y
+        in axes coords, ie,
+
+          loc = 0, 1 is left top
+          loc = 0.5, 0.5 is center, center
+
+          and so on
+
         """
 
         loc = 1
@@ -841,7 +967,8 @@ class Axes(Artist):
             raise RuntimeError('Invalid arguments to legend')
 
         lines = flatten(lines)
-        self._legend = Legend(self, lines, labels, loc)
+        self._legend = Legend(self.dpi, self.bbox, lines, labels, loc)
+        return self._legend
 
     def loglog(self, *args, **kwargs):
         """
@@ -1224,7 +1351,36 @@ class Axes(Artist):
         "Set the y ticks with list of ticks"
         return self.yaxis.set_ticks(ticks)
 
-    def table(self,                   
+    def specgram(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
+                 window=mlab.window_hanning, noverlap=128,
+                 cmap = ColormapJet(256)):
+        """
+        Compute a spectrogram of data in x.  Data are split into NFFT
+        length segements and the PSD of each section is computed.  The
+        windowing function window is applied to each segment, and the
+        amount of overlap of each segment is specified with noverlap
+
+        See help(psd) for information on the other arguments
+
+        cmap is a colormap
+        return value is Pxx, freqs, bins, im
+
+        bins are the time points the spectrogram is calculated over
+        freqs is an array of frequencies
+        Pxx is a len(times) x len(freqs) array of power
+        im is a matplotlib image
+        """
+        Pxx, freqs, bins = mlab.specgram(x, NFFT, Fs, detrend,
+             window, noverlap)
+
+
+        Z = 10*log10(Pxx)
+        Z =  mlab.flipud(Z)
+        im = self.imshow(Z, cmap)
+        self.set_image_extent(0, max(bins), 0, max(freqs))
+        return Pxx, freqs, bins, im
+
+    def table(self,              
         cellText=None, cellColours=None,
         cellLoc='right', colWidths=None,
         rowLabels=None, rowColours=None, rowLoc='left',
@@ -1505,7 +1661,7 @@ class Subplot(Axes):
         rowNum, colNum =  divmod(num, cols)
         
         figBottom = top - (rowNum+1)*figH - rowNum*sepH
-        figLeft = left + colNum*(figW + sepH)
+        figLeft = left + colNum*(figW + sepW)
 
         Axes.__init__(self, fig, [figLeft, figBottom, figW, figH], **kwargs)
 

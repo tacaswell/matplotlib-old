@@ -60,4 +60,29 @@ class FigureCanvasGTKAgg(FigureCanvasGTK):
 
         self.figure.dpi.set(origDPI)
         for a in self.figure.axes: a.resize()
+
+
+    def configure_event(self, widget, event=None):
+        if widget.window is None: return 
+
+        w,h = widget.window.get_size()
+        if w==1 or h==1: return # empty fig
+
+        self.figure.bbox.set_bounds(0, 0, w, h)
+        for a in self.figure.axes: a.resize()
+        
+        return gtk.TRUE
     
+    def expose_event(self, widget, event):
+        if widget.window is None: return 
+
+        def callback(w):
+            self.draw()
+            self._idleID=0
+            return gtk.FALSE
+
+        if self._idleID==0:
+            self._idleID = gtk.idle_add(callback, self)
+
+
+        return gtk.TRUE

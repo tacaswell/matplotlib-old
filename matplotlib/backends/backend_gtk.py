@@ -17,7 +17,7 @@ import pango
 
 import matplotlib
 from matplotlib.numerix import Int16, asarray, fromstring, UInt8, zeros, \
-     where, transpose, nonzero, indices
+     where, transpose, nonzero, indices, max
 
 from matplotlib.cbook import is_string_like,  enumerate, True, False
 from matplotlib.transforms import Bound2D
@@ -177,6 +177,30 @@ class RendererGTK(RendererBase):
             self.gdkDrawable.draw_arc(gc.gdkGC, True, x, y, w, h, a1, a2)
             gc.gdkGC.foreground = edgecolor
         self.gdkDrawable.draw_arc(gc.gdkGC, False, x, y, w, h, a1, a2)
+
+    def draw_image(self, x, y, im):
+        """
+        Draw the Image instance into the current axes; x, y is the
+        upper left hand corner of the image
+        """
+        #print 'draw_image'
+
+        rows, cols, s = im.as_str()
+        X = fromstring(s, UInt8)
+        X.shape = cols, rows, 4
+        pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
+                          has_alpha=1, bits_per_sample=8,
+                          width=rows, height=cols)
+        try: pa = pb.get_pixels_array()
+        except AttributeError: pa = pb.pixel_array
+
+        pa[:,:,:] = X
+
+        gc = self.new_gc()
+        pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
+                              int(x), int(self.height-y), rows, cols,
+                              gdk.RGB_DITHER_NONE, 0, 0)
+
             
     def draw_line(self, gc, x1, y1, x2, y2):
         """
@@ -259,8 +283,8 @@ class RendererGTK(RendererBase):
         ox, oy = self.compute_text_offsets(t, props)
         y = self.height-y
 
-        xox = max(0,int(x+ox))
-        yoy = max(0,int(y+oy))
+        xox = max([0,int(x+ox)])
+        yoy = max([0,int(y+oy)])
 
         # todo: cache rotation for dynamic redraw until pygtk mem leak
         # fixed
@@ -314,87 +338,40 @@ class RendererGTK(RendererBase):
         rgb = gc.get_rgb()
         rgba = (rgb[0], rgb[1], rgb[2], t.get_alpha())        
 
-
-        """
-        # a rotation
         ox, oy = self.compute_text_offsets(t, props)
         imw, imh, s = fonts[0].image_as_str()
-        Xs = zeros((imh, imw), typecode=UInt8)
-        for font in fonts:
+        N = imw*imh
+
+        # a numpixels by num fonts array
+        Xall = zeros((N,len(fonts)), typecode=UInt8)
+
+        for i, font in enumerate(fonts):
             imw, imh, s = font.image_as_str()
-            a = fromstring(s, UInt8)
-            a.shape = imh, imw
-            Xs = where(a>Xs, a, Xs)
-        #print imw, imh
-        #file('gtk.raw', 'w').write(Xs.tostring())
+            Xall[:,i] = fromstring(s, UInt8)  
 
-        seqx = range(Xs.shape[0])
-        seqy = range(Xs.shape[1])
-        
-        for i in seqx:
-            for j in seqy:
-                if Xs[i,j]>0: self.gdkDrawable.draw_point(                    
-                    gc.gdkGC, int(x+ox+i), int(self.height-(y+oy+j)))
+        # get the max alpha at each pixel
+        Xs = max(Xall,1)
 
-        """
-        ox, oy = self.compute_text_offsets(t, props)
-        imw, imh, s = fonts[0].image_as_str()
-
-        Xs = zeros((imh, imw), typecode=UInt8)
-        for font in fonts:
-            imw, imh, s = font.image_as_str()
-            a = fromstring(s, UInt8)
-            a.shape = imh, imw
-            Xs = where(a>Xs, a, Xs)
-
+        # convert it to it's proper shape
+        Xs.shape = imh, imw
+                
         xox = int(x+ox)
         yoy = int(y+oy)
 
+        imw = min([imw, self.width-xox])
+        imh = min([imh, yoy])
 
+        pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
+                          has_alpha=1, bits_per_sample=8, width=imw, height=imh)
+        pbpix=pb.pixel_array
+        pbpix[:,:,3]=Xs
+        pbpix[:,:,0]=int(rgb[0]*255)
+        pbpix[:,:,1]=int(rgb[1]*255)
+        pbpix[:,:,2]=int(rgb[2]*255)
 
-        imw = min(imw, self.width-xox)
-        imh = min(imh, yoy)
-        #print imw, imh, xox, yoy, self.width, self.height
-        image = self.gdkDrawable.get_image(xox, self.height-yoy, imw, imh)
-        #return
-
-
-        tr = int(rgb[0]*255) # text red
-        tg = int(rgb[1]*255) # text green
-        tb = int(rgb[2]*255) # text blue
-
-        ind =  indices(Xs.shape)
-        numRows, numCols = Xs.shape
-        ind.shape = 2, numRows*numCols
-        Xs.shape = numRows*numCols,
-        visible = nonzero(Xs>0)
-        Xs.shape = numRows,numCols
-        for thisInd in visible:
-            j,i = ind[:,thisInd]
-            if i >= imw: continue
-            if j >= imh: continue
-            pixel = image.get_pixel(i, j)
-            br = (pixel >> 16)  & 0xff  # background red
-            bg = (pixel >> 8 ) & 0xff
-            bb = (pixel >> 0)  & 0xff
-            #print br, bg, bb, Xs[j,i]
-
-            alpha = int((255-Xs[j,i])*255)
-
-            nr = (((br - tr) * alpha) + (tr << 16)) >> 16
-            ng = (((bg - tg) * alpha) + (tg << 16)) >> 16
-            nb = (((bb - tb) * alpha) + (tb << 16)) >> 16
-            newpixel = (nr<<16) + (ng<<8) + (nb)
-            
-            image.put_pixel(i, j, newpixel)
-
-        self.gdkDrawable.draw_image(gc.gdkGC, image, 0, 0,
-                                    xox, self.height-yoy, imw, imh)
-
-        if 0:
-            self.gdkDrawable.draw_rectangle(
-                gc.gdkGC, 0, xox,
-                int(self.height-yoy), imw, imh)
+        pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
+                              xox, self.height-yoy, imw, imh,
+                              gdk.RGB_DITHER_NONE, 0, 0)
 
         
     def draw_text(self, gc, x, y, t):
@@ -501,7 +478,7 @@ class RendererGTK(RendererBase):
         convert point measures to pixes using dpi and the pixels per
         inch of the display
         """
-        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
 
 
 class GraphicsContextGTK(GraphicsContextBase):
@@ -684,7 +661,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self._gpixmap = None
         self._doplot = True
         self._printQued = []
-
+        self._idleID = 0 
 
         w = figure.bbox.x.interval()
         h = figure.bbox.y.interval()
@@ -753,6 +730,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self._ggc = ggc
 
     def expose_event(self, widget, event):
+
         if widget.window is None: return 
 
         if self._gpixmap is not None:

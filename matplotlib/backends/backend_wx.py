@@ -20,6 +20,24 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.48  2004/03/08 22:17:21  jdh2358
+#
+# * Fixed embedding_in_wx and dynamic_demo_wx examples
+#
+# * Ported build to darwin
+#
+# * Tk:
+#
+#   removed default figman=None from nav toolbar since it needs the
+#   figman
+#
+#   fixed close bug
+#
+#   small changes to aid darwin build
+#
+# Revision 1.47  2004/03/08 14:56:52  jdh2358
+# fixed subplot bug
+#
 # Revision 1.46  2004/03/03 19:27:43  jdh2358
 # fixed gtk vert text bug
 #
@@ -206,7 +224,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.46 2004/03/03 19:27:43 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.48 2004/03/08 22:17:21 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -264,6 +282,7 @@ from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureCanvasBase, FigureManagerBase, error_msg
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import Artist
+from matplotlib.cbook import exception_to_str
 from matplotlib.figure import Figure
 from matplotlib.text import _process_text_args, Text
 from matplotlib.transforms import Transform, Bound1D, Bound2D
@@ -304,6 +323,7 @@ class RendererWx(RendererBase):
     #describes the colour and weight of any lines drawn, and a wxBrush
     #which describes the fill colour of any closed polygon.
 
+
     fontweights = {'normal'     : wxNORMAL,
                    'bold'       : wxBOLD,
                    'heavy'      : wxBOLD,
@@ -314,7 +334,7 @@ class RendererWx(RendererBase):
     fontangles = { 'italic'  : wxITALIC,
                    'normal'  : wxNORMAL,
                    'oblique' : wxSLANT }
-                   
+
     # wxPython allows for portable font styles, choosing them appropriately
     # for the target platform. Map some standard font names to the portable
     # styles
@@ -346,7 +366,7 @@ class RendererWx(RendererBase):
         specifications.
         """
 
-        DEBUG_MSG("_compute_offsets()", 1, self)
+        DEBUG_MSG("_compute_text_offsets()", 1, self)
         # Identical to GTK version
 
         halign = t.get_horizontalalignment()
@@ -471,6 +491,7 @@ class RendererWx(RendererBase):
         Render the matplotlib.text.Text instance
         None)
         """
+
         DEBUG_MSG("draw_text()", 1, self)
         gc.select()
         if t.get_text()=='': return
@@ -489,7 +510,10 @@ class RendererWx(RendererBase):
             print >>sys.stderr, 'Warning: text label "%s" is outside window extent' % t.get_text()        
 
         if t.get_rotation() == 'vertical':
-            gc.DrawRotatedText(t.get_text(), xox, self.height-yoy, 90)
+            
+            try: gc.DrawRotatedText(t.get_text(), xox, self.height-yoy, 90.0)
+            except:
+                print exception_to_str('WX rotated text failed')
         else:
             gc.DrawText(t.get_text(), xox, self.height-yoy)
         gc.unselect()
@@ -548,9 +572,11 @@ class RendererWx(RendererBase):
         DEBUG_MSG("get_wx_font()", 1, self)
 
         props = t.get_prop_tup()
-        font = self.fontd.get(props)
-        if font is not None: return font
 
+        font = self.fontd.get(props)
+        if font is not None:
+            #print 'returning cached'
+            return font
 
         # Allow use of platform independent and dependent font names
         try:
@@ -563,10 +589,12 @@ class RendererWx(RendererBase):
         # Font colour is determined by the active wxPen
         # TODO: It may be wise to cache font information
         size = self.points_to_pixels(t.get_fontsize())
+
         DEBUG_MSG('get_wx_font(): font:%s size:%d text:%s' %
                   (t.get_fontname(), size, t.get_text()),
                   1, self) 
-        font = wxFont(size,             # Size
+        
+        font = wxFont(int(size+0.5),             # Size
                       wxFontname,                           # 'Generic' name
                       self.fontangles[t.get_fontangle()],   # Angle
                       self.fontweights[t.get_fontweight()], # Weight
@@ -592,7 +620,7 @@ class RendererWx(RendererBase):
         convert point measures to pixes using dpi and the pixels per
         inch of the display
         """
-        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
 
 class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
     """

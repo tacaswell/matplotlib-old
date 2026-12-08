@@ -52,7 +52,10 @@ def show():
     This should be the last line of your script
     """
     for manager in Gcf.get_all_fig_managers():
-        manager.show()        
+        manager.show()
+    import matplotlib
+    matplotlib.interactive(True)
+    os.environ['PYTHONINSPECT'] = '1'
     # Tk.mainloop()
 
 
@@ -86,23 +89,25 @@ class FigureManagerTkPaint(FigureManagerBase):
         w = int(w)
         h = int(h)
         self.window.aspect(w,h,w,h)
+        self.window.minsize(int(w*3/4),int(h*3/4))
+        self.toolbar = NavigationToolbar( canvas, self )
+        self.toolbar.update()
         self._tkcanvas = Tk.Canvas(
-            master=self.window, width=w, height=h, borderwidth=0)
+            master=self.window, width=w, height=h, borderwidth=4)
+        self._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
         self._tkphoto = Tk.PhotoImage(
             master=self._tkcanvas, width=w, height=h)
         self._tkcanvas.create_image(w/2,h/2,image=self._tkphoto)
-        self._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
-        self.toolbar = NavigationToolbar( canvas, self )
-        self.toolbar.update()
         self._tkcanvas.bind("<Configure>", self.resize)
 
+        def destroy(*args):
+            self.window = None
+            Gcf.destroy(num)
+        self.window.bind("<Destroy>", destroy)
+
     def resize(self, event):
-        wh = self.window.wm_geometry(None).split("+")[0]
-        ws, hs = tuple(wh.split("x"))
-        # not sure where the following fudge comes from...
-        width, height = int(ws)-2, int(hs)-30
-        if sys.platform != 'win32': #hack alert
-            self._tkcanvas.configure(width=width, height=height)
+        width = event.width
+        height = event.height
         self._tkphoto.configure(width=width, height=height)
         self.toolbar.configure(width=width) # , height=height)
         self.canvas.figure.bbox.set_bounds(0,0,width,height)
@@ -115,7 +120,7 @@ class FigureManagerTkPaint(FigureManagerBase):
         self.show()
 
     def show(self):
-        # print "showing:",self._num
+
         if self.window is None:
             self.__init__(self.canvas, self._num)
         self.window.deiconify()
@@ -139,10 +144,10 @@ class FigureManagerTkPaint(FigureManagerBase):
         FigureManagerBase.set_current_axes(self, a)
 
     def destroy(self, *args):
-        Gcf.destroy(self._num)
         if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
             if self.window is not None:
                 self.window.quit()
+
         if self.window is not None:
             self.window.destroy()
         self.window = None
@@ -226,12 +231,12 @@ class NavigationToolbar(Tk.Frame):
         b.pack(side=Tk.LEFT)
         return b
             
-    def __init__(self, canvas, figman=None):
+    def __init__(self, canvas, figman):
         xmin, xmax = canvas.figure.bbox.x.bounds()
         height, width = 50, xmax-xmin
         Tk.Frame.__init__(self, master=figman.window,
                           width=width, height=height,
-                          borderwidth=0)
+                          borderwidth=2)
         self.canvas = canvas
         self.figman = figman
 
@@ -280,7 +285,7 @@ class NavigationToolbar(Tk.Frame):
         self.pack(side=Tk.BOTTOM)
         
     def close(self):
-        self.figman.destroy()
+        Gcf.destroy(self.figman._num)
         
     def set_active(self, ind):
         self._ind = ind

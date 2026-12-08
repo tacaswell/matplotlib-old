@@ -333,7 +333,7 @@ class RendererGD(RendererBase):
         convert point measures to pixes using dpi and the pixels per
         inch of the display
         """
-        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
 
         
 class GraphicsContextGD(GraphicsContextBase):

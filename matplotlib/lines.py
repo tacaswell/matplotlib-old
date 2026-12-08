@@ -24,7 +24,8 @@ lineMarkers =    {'.':1, ',':1, 'o':1, '^':1,
 class Line2D(Artist):
 
     def __init__(self, dpi, bbox, xdata, ydata,
-                 linewidth=0.5, linestyle=rcParams['lines.linestyle'],
+                 linewidth=rcParams['lines.linewidth'],
+                 linestyle=rcParams['lines.linestyle'],
                  color=rcParams['lines.color'], 
                  marker=None, markersize=rcParams['lines.markersize'],
                  markeredgecolor=None, markerfacecolor=None,

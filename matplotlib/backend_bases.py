@@ -8,6 +8,7 @@ import sys
 from numerix import array
 
 from axes import Axes, Subplot
+from cbook import True, False
 from patches import Rectangle
 from cbook import is_string_like, enumerate, True, False
 from transforms import Bound2D
@@ -16,6 +17,10 @@ from colors import colorConverter
 
 class RendererBase:
 
+    def flipy(self):
+        'return true if y small numbers are top for renderer'
+        return True
+    
     def points_to_pixels(self, points):
         """
         convert points to display units; unless your backend doesn't
@@ -40,6 +45,12 @@ class RendererBase:
         is a GraphicsContext instance
         """
         pass  # derived must override
+
+    def draw_image(self, x, y, im):
+        """
+        Draw the Image instance into the current axes
+        """
+        print >>sys.stderr, 'This backend does not yet support images'
 
     def draw_line(self, gc, x1, y1, x2, y2):
         """

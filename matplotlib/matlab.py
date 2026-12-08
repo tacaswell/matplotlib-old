@@ -15,11 +15,13 @@ Plotting commands
   csd      - make a plot of cross spectral density
   errorbar - make an errorbar graph
   figure   - create or change active figure
+  fill     - make filled polygons
   gca      - return the current axes
   gcf      - return the current figure
   get      - get a handle graphics property
   hist     - make a histogram
   loglog   - a log log plot
+  imshow   - plot image data
   pcolor   - make a pseudocolor plot
   plot     - make a line plot
   psd      - make a plot of power spectral density
@@ -29,6 +31,7 @@ Plotting commands
   semilogx - log x axis
   semilogy - log y axis
   show     - show the figures
+  specgram - a spectrogram plot
   subplot  - make a subplot (numrows, numcols, axesnum)
   text     - add some text at location x,y to the current axes
   title    - add a title to the current axes
@@ -124,6 +127,7 @@ from axes import Axes
 from backends import new_figure_manager, error_msg, \
      draw_if_interactive, show
 from cbook import flatten, is_string_like, exception_to_str
+from colors import ColormapJet
 from figure import Figure
 from matplotlib import rcParams
 def colors():
@@ -209,11 +213,7 @@ def get_current_fig_manager():
         figManager = _matlab_helpers.Gcf.get_active()
     return figManager
 
-def get_plot_commands(): return ['axis', 'axes', 'subplot', 'plot',
-    'set', 'get', 'title', 'xlabel', 'ylabel', 'text', 'scatter',
-    'errorbar', 'bar', 'hist', 'figure', 'gca', 'gcf', 'close',
-    'pcolor', 'loglog', 'semilogx', 'semilogy', 'psd', 'csd', 'cohere', 'clf', 'cla']
-
+def get_plot_commands(): return ('axes', 'axis', 'bar', 'cla', 'clf', 'close', 'cohere', 'csd', 'errorbar', 'figure', 'fill', 'gca', 'gcf', 'get', 'hist', 'imshow', 'loglog', 'pcolor', 'plot', 'psd', 'savefig', 'scatter', 'set', 'semilogx', 'semilogy', 'show', 'specgram', 'subplot', 'text', 'title', 'xlabel', 'ylabel')
 
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
@@ -476,6 +476,25 @@ def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         draw_if_interactive()
         return ret
 
+def figlegend(handles, labels, loc):
+    """
+    Place a legend in the figure.  Labels are a sequence of
+    strings, handles is a sequence of line or patch instances, and
+    loc can be a string or an integer specifying the legend
+    location
+
+    USAGE: 
+      legend( (line1, line2, line3),
+              ('label1', 'label2', 'label3'),
+              'upper right')
+
+    See help(legend) for information about the location codes
+    """
+    l=  gcf().legend(handles, labels, loc)
+    draw_if_interactive()
+    return l
+    
+
 def figure(num=1,
            figsize   = rcParams['figure.figsize'],
            dpi       = rcParams['figure.dpi'],
@@ -483,7 +502,7 @@ def figure(num=1,
            edgecolor = rcParams['figure.edgecolor'],
            ):
     """
-    figure(num = 1figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
+    figure(num = 1, figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
 
 
     Create a new figure and return a handle to it
@@ -512,6 +531,54 @@ def figure(num=1,
     
     return figManager.canvas.figure
 
+def fill(*args, **kwargs):
+    """
+    plot filled polygons.  *args is a variable length argument,
+    allowing for multiple x,y pairs with an optional color format
+    string.  For example, all of the following are legal, assuming a
+    is the Axis instance:
+
+      fill(x,y)            # plot polygon with vertices at x,y
+      fill(x,y, 'b' )      # plot polygon with vertices at x,y in blue
+
+    An arbitrary number of x, y, color groups can be specified, as in 
+      fill(x1, y1, 'g', x2, y2, 'r')  
+
+    Return value is a list of patches that were added
+
+    The following color strings are supported
+
+      b  : blue
+      g  : green
+      r  : red
+      c  : cyan
+      m  : magenta
+      y  : yellow
+      k  : black 
+      w  : white
+
+    The kwargs that are can be used to set line properties (any
+    property that has a set_* method).  You can use this to set edge
+    color, face color, etc.
+
+    Example code:
+
+    from matplotlib.matlab import *
+    t = arange(0.0, 1.01, 0.01)
+    s = sin(2*2*pi*t)
+
+    fill(t, s, 'r')
+    grid(True)
+    show()
+
+    """
+    try: patch =  gca().fill(*args, **kwargs)
+    except Exception, msg:
+        s = exception_to_str(msg)
+        error_msg(s)
+        raise RuntimeError('Could not exectute fill')
+    draw_if_interactive()
+    return patch
 
 def gca():
     """
@@ -612,6 +679,37 @@ def hlines(*args, **kwargs):
     return lines
 
 
+def imshow(*args, **kwargs):
+    """
+    Display the image in array X to current axes.  X must be a
+    float array
+
+    Usage: 
+
+     IMSHOW(X)
+    
+     If X is MxN, assume luminance (grayscale)
+     If X is MxNx3, assume RGB
+     If X is MxNx4, assume RGBA
+
+     IMSHOW(X, cmap)
+     cmap is a ColorMap instance used to make a pseudo-color plot
+    
+    An Image instance is returned
+    """
+    try: im =  gca().imshow(*args, **kwargs)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError, msg
+    except RuntimeError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError, msg
+    draw_if_interactive()
+    return im
+
+
 def legend(*args, **kwargs):
     """
     Place a legend on the current axes at location loc.  Labels are a
@@ -638,7 +736,7 @@ def legend(*args, **kwargs):
 
     The LOC location codes are
 
-    The location codes are
+    The LOC location codes are
 
       'best' : 0,          (currently not supported, defaults to upper right)
       'upper right'  : 1,  (default)
@@ -652,11 +750,19 @@ def legend(*args, **kwargs):
       'upper center' : 9,
       'center'       : 10,
 
-    Return value is a sequence of text, line instances that make
-    up the legend
+    If none of these are suitable, loc can be a 2-tuple giving x,y
+    in axes coords, ie,
+
+      loc = 0, 1 is left top
+      loc = 0.5, 0.5 is center, center
+
+      and so on
+
+
+    The legend instance is returned
     """
 
-    gca().legend(*args, **kwargs)
+    return gca().legend(*args, **kwargs)
 
 
 def loglog(*args, **kwargs):
@@ -676,7 +782,54 @@ def loglog(*args, **kwargs):
 
 def pcolor(*args, **kwargs):
     """
-    pcolor(C) - make a pseudocolor plot of matrix C
+    
+    pcolor(C) - make a pseudocolor plot of matrix C using
+    rectangle patches
+
+    This function is currently very slow.  Consider using imshow with
+    a colormap in it's place
+    
+    pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+
+    Shading:
+
+      The optional keyword arg shading ('flat' or 'faceted') will
+      determine whether the black grid is drawn around each pcolor
+      square.  Defaul 'faceteted'
+         e.g.,   
+         pcolor(C, shading='flat')  
+         pcolor(X, Y, C, shading='faceted')
+
+    returns a list of patch objects.
+
+    Note, the behavior of meshgrid in matlab is a bit
+    counterintuitive for x and y arrays.  For example,
+
+      x = arange(7)
+      y = arange(5)
+      X, Y = meshgrid(x,y)
+
+      Z = rand( len(x), len(y))
+      pcolor(X, Y, Z)
+
+    will fail in matlab and matplotlib.  You will probably be
+    happy with
+
+      pcolor(X, Y, transpose(Z))
+
+    Likewise, for nonsquare Z,
+
+      pcolor(transpose(Z))
+
+    will make the x and y axes in the plot agree with the numrows
+    and numcols of Z
+
+    """
+    return gca().pcolor(*args, **kwargs)
+
+def pcolor(*args, **kwargs):
+    """
+    pcolor_patch(C) - make a pseudocolor plot of matrix C
 
     pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
 
@@ -715,6 +868,7 @@ def pcolor(*args, **kwargs):
 
     """
     return gca().pcolor(*args, **kwargs)
+
 
 def plot(*args, **kwargs):
     """
@@ -953,6 +1107,36 @@ def set(h, *args, **kwargs):
         
     draw_if_interactive()
     return [x for x in flatten(ret)]
+
+
+def specgram(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
+             window=mlab.window_hanning, noverlap=128,
+             cmap = ColormapJet(256)):
+    """
+    Compute a spectrogram of data in x.  Data are split into NFFT
+    length segements and the PSD of each section is computed.  The
+    windowing function window is applied to each segment, and the
+    amount of overlap of each segment is specified with noverlap
+
+    cmap is a a matplotlib.colors.ColorMap
+    
+    See help(psd) for information on the other arguments
+
+    return value is Pxx, freqs, bins, im
+
+    bins are the time points the spectrogram is calculated over
+    freqs is an array of frequencies
+    Pxx is a len(times) x len(freqs) array of power
+    im is a matplotlib image
+    """
+    try: ret =  gca().specgram(x, NFFT, Fs, detrend, window, noverlap, cmap)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+    else:
+        draw_if_interactive()
+        return ret
+
 
 def subplot(*args, **kwargs):
     """

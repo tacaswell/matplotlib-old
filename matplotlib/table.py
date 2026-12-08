@@ -76,6 +76,21 @@ class Cell(Rectangle):
 
         self._text.set_fontsize(size)
 
+    def get_fontsize(self):
+
+        return self._text.get_fontsize()
+
+    def auto_set_font_size(self, renderer):
+        """ Shrink font size until text fits. """
+        fontsize = self.get_fontsize()
+        required = self.get_required_width(renderer)
+        while fontsize > 1 and required > self.get_width():
+            fontsize -= 1
+            self.set_fontsize(fontsize)
+            required = self.get_required_width(renderer)
+
+        return fontsize
+
     def _draw(self, renderer, *args, **kwargs):
 
         # draw the rectangle
@@ -182,6 +197,7 @@ class Table(Artist):
         self._cells = {}
         self._autoRows = []
         self._autoColumns = []
+        self._autoFontsize = True
 
     def add_cell(self, row, col, *args, **kwargs):
         """ Add a cell to the table. """
@@ -268,7 +284,7 @@ class Table(Artist):
     def auto_set_column_width(self, col):
 
         self._autoColumns.append(col)
-        
+
     def _auto_set_column_width(self, col, renderer):
         """ Automagically set width for column.
         """
@@ -284,6 +300,27 @@ class Table(Artist):
         for cell in cells:
             self._cells[cell].set_width(width)
 
+    def auto_set_font_size(self, value=True):
+        """ Automatically set font size. """
+        self._autoFontsize = value
+
+    def _auto_set_font_size(self, renderer):
+
+        if len(self._cells) == 0:
+            return
+        fontsize = self._cells.values()[0].get_fontsize()
+        cells = []
+        for key, cell in self._cells.iteritems():
+            # ignore auto-sized columns
+            if key[1] in self._autoColumns: continue
+            size = cell.auto_set_font_size(renderer)
+            fontsize = min(fontsize, size)
+            cells.append(cell)
+        
+        # now set all fontsizes equal
+        for cell in self._cells.itervalues():
+            cell.set_fontsize(fontsize)        
+        
     def scale(self, xscale, yscale):
         """ Scale column widths by xscale and row heights by yscale. """
         for c in self._cells.itervalues():
@@ -310,6 +347,9 @@ class Table(Artist):
         # Do any auto width setting
         for col in self._autoColumns:
             self._auto_set_column_width(col, renderer)
+
+        if self._autoFontsize:
+            self._auto_set_font_size(renderer)
         
         # Align all the cells
         self._do_cell_alignment()

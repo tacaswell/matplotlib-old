@@ -150,7 +150,7 @@ class RendererPS(RendererBase):
             rotate = ''
 
         setcolor = '%1.3f %1.3f %1.3f setrgbcolor' % gc.get_rgb()
-            
+
         ps = """\
 gsave
 /%(fontname)s findfont

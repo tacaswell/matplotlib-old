@@ -28,6 +28,7 @@ class Artist:
         self.bbox = bbox
         self._clipOn = True
         self._alpha = 1.0
+        self._visible = True
         
     def get_alpha(self):
         """
@@ -35,6 +36,10 @@ class Artist:
         all backends
         """
         return self._alpha
+
+    def get_visible(self, b):
+        "return the artist's visiblity"
+        return self._visible 
 
     def get_clip_on(self):
         'Return whether artist uses clipping'
@@ -44,6 +49,9 @@ class Artist:
         'Set whether artist is clipped to bbox'        
         self._clipOn = b
 
+    def set_visible(self, b):
+        "set the artist's visiblity"
+        self._visible = b
     
     def set_child_attr(self, attr, val):
         """
@@ -72,6 +80,7 @@ class Artist:
 
     def draw(self, renderer=None, *args, **kwargs):
         'Derived classes drawing method'
+        if not self._visible: return 
         if renderer is None: renderer = self.renderer
         if renderer is None: return
         self.renderer = renderer

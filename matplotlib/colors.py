@@ -27,7 +27,8 @@ or you can pass an R,G,B tuple, where each of R,G,B are in the range
 [0,1].
 """
 from __future__ import division
-from numerix import arange, Float
+from numerix import MLab, array, arange, Float, take, Float, Int, where, zeros
+
 from cbook import True, False, enumerate, is_string_like, iterable
 
 def hex2color(s):
@@ -79,8 +80,8 @@ class ColorConverter:
             else:
                 msg = 'Floating point color arg must be between 0 and 1\n' +\
                       'Found %1.2f' % arg
-                error_msg(msg)
-                return
+                raise RuntimeError(msg)
+
         self.cache[arg] = color
         return color
 
@@ -95,7 +96,7 @@ class Colormap:
       self._make_red()
       self._make_blue()
       self._make_green()
-
+      self.clim = None
       self.rgbs =  zip(self.red, self.green, self.blue)
       
    def _make_red(self):
@@ -173,5 +174,42 @@ class Colormap:
       ind = (self.N-1.0)/(valmax-valmin)*(vals-valmin)
       return [self.rgbs[self._bound_ind(i)] for i in ind]
 
+   def array_as_rgb(self, X):
+       """
+       X is an MxN array of floats.  Set the clim if you want to
+       control the color range (default min t max)      
+       """
+       if self.clim is None:
+        vmin = MLab.min(MLab.min(X))
+        vmax = MLab.max(MLab.max(X))
+
+       else:
+           vmin, vmax = self.clim
+
+       M,N = X.shape      
+       ind = (float(self.N)/(vmax-vmin))*(X-vmin)
+       ind = ind.astype(Int)
+       ind = where(ind<0,0, ind)
+       ind = where(ind>=self.N,self.N-1, ind)
+
+       r = take(self.red, ind)
+       g = take(self.green, ind)
+       b = take(self.blue, ind)
+       A =  zeros((M,N,3), typecode=Float)
+       A[:,:,0] = r
+       A[:,:,1] = g
+       A[:,:,2] = b
+       return A
+   def set_clim(self, cmin, cmax):
+       'Set the color limits for mapping scalar data to colormap'
+       self.clim = cmin, cmax
+
 class ColormapJet(Colormap):
    pass
+
+
+class Grayscale(Colormap):
+    def __init__(self, N=256):
+        Colormap.__init__(self, N, 'gray')
+        
+   

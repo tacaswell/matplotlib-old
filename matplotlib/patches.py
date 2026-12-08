@@ -105,7 +105,7 @@ class Rectangle(Patch):
                  transh=None,
                  ):
         """
-        dpi  isa DPI instance
+        dpi is a DPI instance
         bbox is the display Bound2D bounding boc
         xy is an x,y tuple; width and height are width and height of rectangle
         fill is a boolean indicating whether to fill the rectangle
@@ -147,7 +147,7 @@ class Rectangle(Patch):
         renderer.draw_rectangle(gc, rgbFace, l, b, w, h)
 
         
-    def get_window_extent(self):
+    def get_window_extent(self, renderer=None):
         l  = self.transx.positions(self.xy[0])
         b  = self.transy.positions(self.xy[1])
         w  = self.transw.scale(self.width)
@@ -327,9 +327,16 @@ class Polygon(Patch):
         y = self.transy.positions([ty for tx, ty in self.xy])
         #print len(x), len(y)
         vertices = zip(x, y)
-        renderer.draw_polygon(gc, None, vertices)
+        renderer.draw_polygon(gc, rgbFace, vertices)
 
+    def get_xlim(self):
+        xdata = [x for x,y in self.xy]
+        return min(xdata), max(xdata)
 
+    def get_ylim(self):
+        ydata = [y for x,y in self.xy]
+        return min(ydata), max(ydata)
+    
 class Circle(Patch):
     """
     A circle patch

@@ -534,6 +534,33 @@ def cohere_pairs( X, ij, NFFT=256, Fs=2, detrend=detrend_none,
 
 
 
+def entropy(y, bins):
+   """
+   Return the entropy of the data in y
+
+   \sum p_i log2(p_i) where p_i is the probability of observing y in
+   the ith bin of bins.  bins can be a number of bins or a range of
+   bins; see hist
+
+   Compare S with analytic calculation for a Gaussian
+   x = mu + sigma*randn(200000)
+   Sanalytic = 0.5  * ( 1.0 + log(2*pi*sigma**2.0) ) 
+
+   """
+
+   
+   n,bins = hist(y, bins)
+   n = n.astype(Float)
+
+   n = take(n, nonzero(n))         # get the positive
+
+   p = divide(n, len(y))
+
+   delta = bins[1]-bins[0]
+   S = -1.0*sum(p*log(p)) + log(delta)
+   #S = -1.0*sum(p*log(p))
+   return S
+
 def hist(y, bins=10, normed=0):
     """
     Return the histogram of y with bins equally sized bins.  If bins

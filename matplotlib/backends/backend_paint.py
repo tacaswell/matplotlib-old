@@ -261,7 +261,7 @@ class RendererPaint(RendererBase):
             self.points_to_pixels(gc.get_linewidth()))
 
     def points_to_pixels(self, points):
-        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
         
 
               

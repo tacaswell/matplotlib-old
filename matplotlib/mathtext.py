@@ -21,6 +21,12 @@ OVERVIEW
   If you find TeX expressions that don't parse or render properly,
   please email me, but please check KNOWN ISSUES below first.
 
+REQUIREMENTS
+
+  mathtext requires matplotlib.ft2font.  Set BUILD_FT2FONT=True in
+  setup.py.  See BACKENDS below for a summary of availability by
+  backend.
+
 LICENSING:
 
   The computer modern fonts this package uses are part of the BaKoMa
@@ -31,6 +37,9 @@ LICENSING:
 
 USAGE:
 
+  See http://matplotlib.sourceforge.net/tutorial.html#mathtext for a
+  tutorial introduction.
+  
   Any text element (xlabel, ylabel, title, text, etc) can use TeX
   markup, as in
 
@@ -49,9 +58,9 @@ USAGE:
 
   to achieve the same effect.
 
-  A large set of the TeX symbols are provided (see below).
-  Subscripting and superscripting are supported, as well as the
-  over/under style of subscripting with \sum, \int, etc.
+  A large set of the TeX symbols are provided.  Subscripting and
+  superscripting are supported, as well as the over/under style of
+  subscripting with \sum, \int, etc.
 
 
   Allowed TeX symbols:
@@ -81,18 +90,15 @@ USAGE:
   \uparrow \updownarrow \uplus \upsilon \varepsilon \varphi \varphi
   \varrho \varsigma \vartheta \vdash \vee \wedge \wp \wr \xi \zeta
 
-REQUIREMENTS
-
-  mathtext requires matplotlib.ft2font.  Set BUILD_FT2FONT=True in
-  setup.py
   
 BACKENDS
 
   mathtext currently works with GTK, Agg, GTKAgg and TkAgg.  If David
-  incorporates ft2font into paint, it will be easy to add to Paint.  I
-  think I can also add it to GTK rather straightforwardly, since it's
-  just a matter of rendering from the ft2font pixel buffers; ditto for
-  wx.  PS will require more substantial work, doing the metrics and
+  incorporates ft2font into paint, it will be easy to add to Paint.
+  WX can follow the lead of GTK and use pixels API calls to use
+  mathtext.
+
+  PS will require more substantial work, doing the metrics and
   layouts with the AFM versions of the computer modern fonts.
   Backends which don't support mathtext will just render the TeX
   string as a literal.  Stay tuned.
@@ -101,10 +107,9 @@ BACKENDS
 KNOWN ISSUES:
 
  - some hackish ways I deal with a strange offset in cmex10
- - bbox is a bit large in vertical direction and small in horizontal direction
  - nested subscripts, eg, x_i_i not working
  - nesting fonts changes in sub/superscript groups not parsing
- - I would also like to add a fre more layout commands, like \frac.
+ - I would also like to add a few more layout commands, like \frac.
 
 Author    : John Hunter <jdhunter@ace.bsd.uchicago.edu>
 Copyright : John Hunter (2004)
@@ -114,10 +119,10 @@ License   : matplotlib license (PSF compatible)
 from __future__ import division
 import os, sys
 from matplotlib.pyparsing import Literal, Word, OneOrMore, ZeroOrMore, \
-     Combine, Group, Forward, NotAny, alphas, nums, alphanums
+     Combine, Group, Optional, Forward, NotAny, alphas, nums, alphanums
 
 from matplotlib.artist import DPI
-from matplotlib.cbook import True, False, enumerate
+from matplotlib.cbook import True, False, enumerate, iterable
 from matplotlib.ft2font import FT2Font
 from matplotlib.transforms import Bound2D, bound2d_all
 from matplotlib import get_data_path
@@ -600,11 +605,18 @@ class SubSup(MathText):
         self.type = type
         self.set_size(self.size)
         
+    #def __repr__(self):
+    #    return "SubSup %s "% ' '.join(['%s'%obj for obj in self.obj])
+
     def __repr__(self):
         return "SubSup %s %s" % (self.type, self.obj)
 
     def get_children(self):
-        return self.obj.get_children()
+        #return self.obj.get_children()
+        #print 'gc', self.obj, type(self.obj)
+        #return [o for o in self.obj]
+        return [self.obj]
+
 
     def set_size(self, size):
         self.size = size
@@ -688,9 +700,11 @@ class Handler:
 
     def subsupgrp(self, s, loc, toks):
         assert(len(toks)==1)
-        type, obj = toks[0]
-        subsup = SubSup(type, obj)
-        return loc, [SubSup(type, obj)]
+        #print 'subsup', toks
+        updown = toks[0][0]
+        objs = toks[0][1]
+        subsup = SubSup(updown, objs)
+        return loc, [SubSup(updown, objs)]
 
 
 handler = Handler()
@@ -746,16 +760,18 @@ texsym = Combine(bslash + Word(alphanums) + NotAny(lbrace))
 
 char = Word(alphanums + ' ', exact=1)
 
-singlesym = (texsym | char | binop | relation | punctuation | misc | grouping ).setParseAction(handler.singlesym).leaveWhitespace()
+singlesym = (texsym ^ char ^ binop ^ relation ^ punctuation ^ misc ^ grouping ).setParseAction(handler.singlesym).leaveWhitespace()
 
-subsupgrp = Forward()
-symbol    = singlesym | subsupgrp 
+subsupgrp = Forward().setParseAction(handler.subsupgrp)
+symbol    = singlesym ^ subsupgrp 
 grp       = Group( lbrace +  OneOrMore(symbol) + rbrace).setParseAction(handler.grp)
 fontgrp   = Group( Combine(bslash + fontname) + grp).setParseAction(handler.fontgrp)
-subsupgrp << Group( (underscore | superscript) + (symbol | grp | fontgrp ) ).setParseAction(handler.subsupgrp)
+#subsupgrp << Group( (underscore ^ superscript) + (symbol ^ grp ^ fontgrp ) )
+subsupgrp << Group( (underscore ^ superscript) + (symbol ^ grp ^ fontgrp ) + Optional(subsupgrp) )
 
-group  = grp | fontgrp.leaveWhitespace() | subsupgrp
-expr = OneOrMore(symbol | group).setParseAction(handler.expr)
+group  = grp ^ fontgrp.leaveWhitespace() ^ subsupgrp
+#group  = grp ^ fontgrp.leaveWhitespace() ^ OneOrMore(subsupgrp)
+expr = OneOrMore(symbol ^ group).setParseAction(handler.expr)
 
 def math_parse_s(s, dpi, fontsize):
     """
@@ -766,7 +782,8 @@ def math_parse_s(s, dpi, fontsize):
     fonts: a seq of FT2Fonts
     """
     s = s[1:-1]  # strip the $ from front and back
-    if math_parse_s.cache.has_key(s): return math_parse_s.cache[s]
+    if math_parse_s.cache.has_key(s):
+        return math_parse_s.cache[s]
     fnames = ('cmmi10.ttf', 'cmsy10.ttf', 'cmex10.ttf',
               'cmtt10.ttf', 'cmr10.ttf')
     # allocate a new set of fonts
@@ -778,6 +795,9 @@ def math_parse_s(s, dpi, fontsize):
     tokens = expr.parseString( s )
     handler.expr.set_size(fontsize)
     handler.expr.load_glyphs()
+    #for  o in handler.expr.objs:
+    #    print o
+    #print expr
     class Previous:
         nx = 0
         ny = 0
@@ -804,6 +824,8 @@ def math_parse_s(s, dpi, fontsize):
         handler.expr.draw(h-maxoy)
     else:
         handler.expr.draw(h)
-    
-    return bounds, MathText.fonts.values()
+
+    ret = bounds, MathText.fonts.values()
+    math_parse_s.cache[s] = ret
+    return ret
 math_parse_s.cache = {}

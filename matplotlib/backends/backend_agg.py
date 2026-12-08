@@ -132,6 +132,14 @@ class RendererAgg(RendererBase):
             gcEdge, rgbFace, x, y, width/2, height/2)  # ellipse takes radius
         
 
+    def draw_image(self, x, y, im):
+        """
+        Draw the Image instance into the current axes; x, y is the
+        upper left hand corner of the image
+        """
+        #print 'draw_image'
+        self._renderer.draw_image(int(x), int(self.height-y), im)
+
     def draw_line(self, gc, x1, y1, x2, y2):
         """
         x and y are equal length arrays, draw lines connecting each
@@ -147,9 +155,9 @@ class RendererAgg(RendererBase):
         """
         Draw a single point at x,y
         """
-        rgbFace = gcEdge.get_rgb()
+        rgbFace = gc.get_rgb()
         self._renderer.draw_ellipse(
-            gcEdge, rgbFace, x, y, 0.5, 0.5)
+            gc, rgbFace, x, y, 0.5, 0.5)
         
 
 
@@ -179,7 +187,7 @@ class RendererAgg(RendererBase):
         
     def draw_text(self, gc, x, y, t):
         """
-        Render the text using the RendererPaint instance
+        Render the text
         """
 
         if t.is_math_text():
@@ -239,7 +247,7 @@ class RendererAgg(RendererBase):
 
     def _get_agg_font(self, t, props):
         """
-        Get the paint font for text instance t, cacheing for efficiency
+        Get the font for text instance t, cacheing for efficiency
         """
 
         font = self.fontd.get(props)
@@ -301,7 +309,7 @@ class RendererAgg(RendererBase):
         inch of the display
         """
         #print 'points to pixels'
-        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
     
 def new_figure_manager(num, *args):
     """

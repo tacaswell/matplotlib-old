@@ -263,3 +263,15 @@
 -- DONE 2004-03-02 - fix ft2font clipping on agg
 
 -- DONE 2004-03-02 - why are aliased lines of varying widths on agg?
+
+-- DONE update dynamic_demo_wx
+
+-- DONE add figure legend
+
+-- fix newlines across backends
+
+-- DONE - support partial window expose redraws in agg
+
+-- Fix datalim problem with aspect preserved for image backend
+
+- add get_xlim and get_ylim for patches

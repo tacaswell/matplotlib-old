@@ -1,7 +1,13 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.23 2004/02/27 14:47:46 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.25 2004/03/15 14:49:46 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.25  2004/03/15 14:49:46  jdh2358
+# updated image to work with data coords; moved image extendsion to _image
+#
+# Revision 1.24  2004/03/08 14:56:44  jdh2358
+# fixed subplot bug
+#
 # Revision 1.23  2004/02/27 14:47:46  jdh2358
 # added matplotlibrc and tk win32 compile fixes
 #
@@ -76,7 +82,7 @@ PYTHON = /usr/local/bin/python2.3
 PYDOC = /usr/local/bin/pydoc
 VERSION = `${PYTHON} setup.py --version`
 
-DISTFILES = API_CHANGES KNOWN_BUGS INSTALL README TODO LICENSE	\
+DISTFILES = API_CHANGES KNOWN_BUGS INSTALL README TODO license	\
 	CHANGELOG Makefile GOALS INTERACTIVE			\
 	MANIFEST.in matplotlib examples setup.py
 
@@ -98,6 +104,7 @@ MODULES =					\
 	matplotlib.cbook			\
 	matplotlib.colors			\
 	matplotlib.figure			\
+	matplotlib.image			\
 	matplotlib.legend			\
 	matplotlib.lines			\
 	matplotlib.matlab			\
@@ -132,7 +139,7 @@ htmldocs:
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cfz site.tar.gz *.html screenshots tut examples gd API_CHANGES;\
+	tar cfz site.tar.gz *.html screenshots tut examples gd .matplotlibrc NUMARRAY_ISSUES  API_CHANGES;\
 	cd ..;\
 	rm matplotlib/backends/*.so;\
 

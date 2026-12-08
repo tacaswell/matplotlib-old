@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py 1709 2005-09-02 15:45:36 -0500 (Fri, 02 Sep 2005) jdh2358 $'
+cvs_id = '$Id: backend_wx.py 2139 2006-03-11 19:11:40 -0500 (Sat, 11 Mar 2006) dsdale $'
 
 import sys, os, os.path, math, StringIO
 
@@ -926,10 +926,8 @@ The current aspect ration will be kept."""
         drawDC.DrawBitmap(self.bitmap, 0, 0)
         drawDC.EndDrawing()
 
-    def print_figure(self, filename, dpi=150,
-                     facecolor='w', edgecolor='w',
-                     orientation='portrait'):
-
+    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
+                     orientation='portrait', **kwargs):
         """
         Render the figure to hardcopy
         """
@@ -949,7 +947,8 @@ The current aspect ration will be kept."""
             ps = self.switch_backends(FigureCanvasPS)
             ps.figure.dpi.set(72)
 
-            ps.print_figure(filename, 72, facecolor, edgecolor)
+            ps.print_figure(filename, 72, facecolor, edgecolor, orientation, 
+                            **kwargs)
             self.figure.dpi.set(origDPI)
             self.figure.set_canvas(self)
             return
@@ -962,7 +961,8 @@ The current aspect ration will be kept."""
             origDPI = self.figure.dpi.get()
             svg = self.switch_backends(FigureCanvasSVG)
             svg.figure.dpi.set(72)
-            svg.print_figure(filename, 72, facecolor, edgecolor)
+            svg.print_figure(filename, 72, facecolor, edgecolor, orientation,
+                             **kwargs)
             self.figure.dpi.set(origDPI)
             self.figure.set_canvas(self)
             return

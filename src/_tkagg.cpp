@@ -1,6 +1,6 @@
 /*
  * The Python Imaging Library.
- * $Id: _tkagg.cpp 1907 2005-12-06 13:33:17 -0500 (Tue, 06 Dec 2005) efiring $
+ * $Id: _tkagg.cpp 2145 2006-03-14 16:06:52 -0500 (Tue, 14 Mar 2006) jdh2358 $
  *
  */
 
@@ -68,8 +68,6 @@ PyAggImagePhoto(ClientData clientdata, Tcl_Interp* interp,
     /* get array (or object that can be converted to array) pointer */
     aggo = (PyObject*)atol(argv[2]);
     RendererAgg *aggRenderer = (RendererAgg *)aggo;
-    int srcstride = aggRenderer->get_width()*4;
-    int srcwidth = (int)aggRenderer->get_width();
     int srcheight = (int)aggRenderer->get_height();
 
     /* XXX insert aggRenderer type check */

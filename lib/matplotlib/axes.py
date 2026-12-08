@@ -46,7 +46,7 @@ from font_manager import FontProperties
 import matplotlib
 
 if matplotlib._havedate:
-    from dates import date_ticker_factory
+    from dates import AutoDateFormatter, AutoDateLocator
 
 def delete_masked_points(*args):
     """
@@ -3077,7 +3077,7 @@ class Axes(Artist):
         if colors is None:
             if norm is not None: assert(isinstance(norm, normalize))
             if cmap is not None: assert(isinstance(cmap, Colormap))
-            collection.set_array(c)
+            collection.set_array(asarray(c))
             collection.set_cmap(cmap)
             collection.set_norm(norm)
 
@@ -3807,8 +3807,8 @@ class Axes(Artist):
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
 
-        span  = self.dataLim.intervalx().span()
-        locator, formatter = date_ticker_factory(span, tz)
+        locator = AutoDateLocator(tz)
+        formatter = AutoDateFormatter(locator)
         self.xaxis.set_major_locator(locator)
         self.xaxis.set_major_formatter(formatter)
 
@@ -3818,8 +3818,8 @@ class Axes(Artist):
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
 
-        span  = self.dataLim.intervaly().span()
-        locator, formatter = date_ticker_factory(span, tz)
+        locator = AutoDateLocator(tz)
+        formatter = AutoDateFormatter(locator)
         self.yaxis.set_major_locator(locator)
         self.yaxis.set_major_formatter(formatter)
 

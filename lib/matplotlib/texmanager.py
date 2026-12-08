@@ -27,7 +27,7 @@ as follows
 
 To enable tex rendering of all text in your matplotlib figure, set
 text.usetex in your matplotlibrc file
-(http://matplotlib.sf.net/.matplotlibrc)
+(http://matplotlib.sf.net/matplotlibrc)
 
 """
 
@@ -88,7 +88,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 """ % (rcParams['font.latex.package'], tex)
             fh.write(s)
             fh.close()
-            command = "latex -interaction=nonstopmode '%s'"%fname
+            command = 'latex -interaction=nonstopmode "%s"'%fname
         else:
             s = r"""\def\frac#1#2{ {#1 \over #2} }
 \nopagenumbers
@@ -99,7 +99,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
 """ % tex
             fh.write(s)
             fh.close()
-            command = 'tex %s'%fname
+            command = 'tex "%s"'%fname
         return command
         
     def make_dvi(self, tex, force=0):
@@ -113,8 +113,8 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         if force or not os.path.exists(dvifile):
             command = self.get_tex_command(tex, fname)
             stdin, stdout, stderr = os.popen3(command)
-            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
-            err = ''.join(stderr.readlines())
+            verbose.report(stdout.read(), 'debug-annoying')
+            err = stderr.read()
             if err: verbose.report(err, 'helpful')
 
         # tex will put it's output in the current dir if possible, and
@@ -134,7 +134,7 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         pngfile = os.path.join(self.texcache, '%s_%d.png'% (prefix, dpi))
 
         #print 'makepng', prefix, dvifile, pngfile
-        command = "dvipng -bg Transparent -fg 'rgb 0.0 0.0 0.0' -D %d -T tight -o %s %s"% (dpi, pngfile, dvifile)
+        command = 'dvipng -bg Transparent -fg "rgb 0.0 0.0 0.0" -D %d -T tight -o "%s" "%s"'% (dpi, pngfile, dvifile)
 
         #assume white bg
         #command = "dvipng -bg 'rgb 1.0 1.0 1.0' -fg 'rgb 0.0 0.0 0.0' -D %d -T tight -o %s %s"% (dpi, pngfile, dvifile)
@@ -144,8 +144,8 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         # see get_rgba for a discussion of the background
         if force or not os.path.exists(pngfile):
             stdin, stdout, stderr = os.popen3(command)
-            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
-            err = ''.join(stderr.readlines())
+            verbose.report(stdout.read(), 'debug-annoying')
+            err = stderr.read()
             if err: verbose.report(err, 'helpful')
         return pngfile
 
@@ -157,10 +157,10 @@ WARNING: found a TeX cache dir in the deprecated location "%s".
         psfile = os.path.join(self.texcache, '%s_%d.epsf'% (prefix, dpi))
 
         if not os.path.exists(psfile):
-            command = "dvips -q -E -D %d -o %s %s"% (dpi, psfile, dvifile)
+            command = 'dvips -q -E -D %d -o "%s" "%s"'% (dpi, psfile, dvifile)
             stdin, stdout, stderr = os.popen3(command)
-            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
-            err = ''.join(stderr.readlines())
+            verbose.report(stdout.read(), 'debug-annoying')
+            err = stderr.read()
             if err: verbose.report(err, 'helpful')
 
         return psfile

@@ -2,17 +2,15 @@
 Render to gtk from agg
 """
 from __future__ import division
-
 import os
+
 import matplotlib
 from matplotlib.figure import Figure
-
 from backend_agg import FigureCanvasAgg
 from backend_gtk import gtk, FigureManagerGTK, FigureCanvasGTK,\
      show, draw_if_interactive,\
      error_msg_gtk, NavigationToolbar, PIXELS_PER_INCH, backend_version, \
      NavigationToolbar2GTK
-
 from _gtkagg import agg_to_gtk_drawable
 
 
@@ -63,39 +61,20 @@ class FigureCanvasGTKAgg(FigureCanvasGTK, FigureCanvasAgg):
         winch = w/dpival
         hinch = h/dpival
         self.figure.set_figsize_inches(winch, hinch)
-        self._draw_pixmap = True
+        self._need_redraw = True
         
         if DEBUG: print 'FigureCanvasGTKAgg.configure_event end'        
         return True
     
-
-    def _render_figure(self, width, height):
-        """Render the figure to a gdk.Pixmap, used by expose_event().
-        """
-        if DEBUG: print 'FigureCanvasGTKAgg._render_figure'
-        create_pixmap = False
-        if width > self._pixmap_width:
-            # increase the pixmap in 10%+ (rather than 1 pixel) steps
-            self._pixmap_width  = max (int (self._pixmap_width  * 1.1), width)
-            create_pixmap = True
-
-        if height > self._pixmap_height:
-            self._pixmap_height = max (int (self._pixmap_height * 1.1), height)
-            create_pixmap = True
-
-        if create_pixmap:
-            if DEBUG: print 'FigureCanvasGTK._render_figure new pixmap'
-            self._pixmap = gtk.gdk.Pixmap (self.window, self._pixmap_width,
-                                           self._pixmap_height)
-
+    def _render_figure(self, pixmap, width, height):
         FigureCanvasAgg.draw(self)
-        agg_to_gtk_drawable(self._pixmap, self.renderer._renderer, None)
+        agg_to_gtk_drawable(pixmap, self.renderer._renderer, None)
 
     def blit(self, bbox=None):
         agg_to_gtk_drawable(self._pixmap, self.renderer._renderer, bbox)
-        self.window.set_back_pixmap (self._pixmap, False)
-        self.window.clear()  # draw pixmap as the gdk.Window's bg
-        self._draw_pixmap = False
+        x, y, w, h = self.allocation
+        self.window.draw_drawable (self.style.fg_gc[self.state], self._pixmap,
+                                   x, y, x, y, w, h)
 
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',

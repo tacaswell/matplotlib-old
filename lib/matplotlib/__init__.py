@@ -142,9 +142,10 @@ the exception of those in mlab.py provided by matplotlib.
 """
 from __future__ import generators
 
-__version__  = '0.83.1'
-__revision__ = '$Revision: 1.69 $'
-__date__     = '$Date: 2005/07/08 16:33:37 $'
+
+__version__  = '0.83.2'
+__revision__ = '$Revision: 1.72 $'
+__date__     = '$Date: 2005/07/26 20:20:51 $'
 
 import sys, os, warnings
 import distutils.sysconfig
@@ -985,18 +986,3 @@ verbose.report('verbose.level %s'%verbose.level)
 verbose.report('interactive is %s'%rcParams['interactive'])
 verbose.report('platform is %s'%sys.platform)
 verbose.report('loaded modules: %s'%sys.modules.keys(), 'debug')
-
-# True if we are running under Py2EXE (or similar)
-FROZEN = hasattr(sys, 'frozen')
-
-
-class MPLError (Exception):
-    """Exception for Matplotlib errors
-    Attributes:
-        message -- explanation of the error
-    """
-    def __init__ (self, message):
-        self.message = message
-
-    def __str__ (self):
-        return self.message

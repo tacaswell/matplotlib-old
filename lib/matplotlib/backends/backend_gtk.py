@@ -4,47 +4,35 @@ import os
 import sys
 def fn_name(): return sys._getframe(1).f_code.co_name
 
-import matplotlib
-from matplotlib import verbose, MPLError
-
-from matplotlib._pylab_helpers import Gcf
-from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
-     FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors
-from matplotlib.cbook import is_string_like, enumerate
-from matplotlib.figure import Figure
-from matplotlib.font_manager import fontManager
-from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
-     where, transpose, nonzero, indices, ones, nx
-import matplotlib.numerix as numerix
-from matplotlib.widgets import SubplotTool
-
-from backend_gdk import RendererGDK
-
-
-pygtk_version_required = (2,0,0)
-try:
-    import pygtk
-    if not matplotlib.FROZEN:
-        pygtk.require('2.0')
-except:
-    print >> sys.stderr, sys.exc_info()[1]
-    raise SystemExit('PyGTK version %d.%d.%d or greater is required to run '
-                     'the GTK Matplotlib backends'
-                     % pygtk_version_required)
-
 import gobject
 import gtk; gdk = gtk.gdk
 import pango
-
+pygtk_version_required = (2,0,0)
 if gtk.pygtk_version < pygtk_version_required:
     raise SystemExit ("PyGTK %d.%d.%d is installed\n"
                       "PyGTK %d.%d.%d or later is required"
                       % (gtk.pygtk_version + pygtk_version_required))
-backend_version = "%d.%d.%d" % gtk.pygtk_version
 del pygtk_version_required
 
+import matplotlib
+from matplotlib import verbose
+from matplotlib._pylab_helpers import Gcf
+from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
+     FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors
+from matplotlib.backends.backend_gdk import RendererGDK, FigureCanvasGDK
+from matplotlib.cbook import is_string_like, enumerate
+from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
+import matplotlib.numerix as numerix
+from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
+     where, transpose, nonzero, indices, ones, nx
+from matplotlib.widgets import SubplotTool
 
-DEBUG = False
+
+backend_version = "%d.%d.%d" % gtk.pygtk_version
+
+_debug = False
+#_debug = True
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
@@ -59,10 +47,10 @@ IMAGE_FORMAT_DEFAULT  = 'png'
 
 
 cursord = {
-    cursors.MOVE          : gtk.gdk.Cursor(gtk.gdk.FLEUR),
-    cursors.HAND          : gtk.gdk.Cursor(gtk.gdk.HAND2),
-    cursors.POINTER       : gtk.gdk.Cursor(gtk.gdk.LEFT_PTR),
-    cursors.SELECT_REGION : gtk.gdk.Cursor(gtk.gdk.TCROSS),
+    cursors.MOVE          : gdk.Cursor(gdk.FLEUR),
+    cursors.HAND          : gdk.Cursor(gdk.HAND2),
+    cursors.POINTER       : gdk.Cursor(gdk.LEFT_PTR),
+    cursors.SELECT_REGION : gdk.Cursor(gdk.TCROSS),
     }
 
 # ref gtk+/gtk/gtkwidget.h
@@ -104,7 +92,7 @@ def new_figure_manager(num, *args, **kwargs):
     return manager
 
 
-class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
+class FigureCanvasGTK (gtk.DrawingArea, FigureCanvasBase):
     keyvald = {65507 : 'control',
                65505 : 'shift',
                65513 : 'alt',
@@ -117,72 +105,90 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
                65364 : 'down',
                }
 
-                          
     def __init__(self, figure):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
         FigureCanvasBase.__init__(self, figure)
         gtk.DrawingArea.__init__(self)
         
         self._idleID        = 0
-        self._draw_pixmap   = True
+        self._need_redraw   = True
         self._pixmap_width  = -1
         self._pixmap_height = -1
 
         self._lastCursor = None
 
-        self.set_flags(gtk.CAN_FOCUS)
-        self.grab_focus()
         self.set_double_buffered(False)
 
-        self.connect('key_press_event',      self.key_press_event)
-        self.connect('key_release_event',    self.key_release_event)
-        self.connect('expose_event',         self.expose_event)
-        self.connect('configure_event',      self.configure_event)
-        self.connect('motion_notify_event',  self.motion_notify_event)
         self.connect('button_press_event',   self.button_press_event)
         self.connect('button_release_event', self.button_release_event)
+        self.connect('configure_event',      self.configure_event)
+        self.connect('expose_event',         self.expose_event)
+        self.connect('key_press_event',      self.key_press_event)
+        self.connect('key_release_event',    self.key_release_event)
+        self.connect('motion_notify_event',  self.motion_notify_event)
 
         self.set_events(
-            #gdk.FOCUS_CHANGE_MASK  |
-            gdk.KEY_PRESS_MASK      |
-            gdk.KEY_RELEASE_MASK    |
-            gdk.EXPOSURE_MASK       |
-            gdk.LEAVE_NOTIFY_MASK   |
             gdk.BUTTON_PRESS_MASK   |
             gdk.BUTTON_RELEASE_MASK |
+            gdk.EXPOSURE_MASK       |
+            gdk.KEY_PRESS_MASK      |
+            gdk.KEY_RELEASE_MASK    |
+            gdk.LEAVE_NOTIFY_MASK   |
             gdk.POINTER_MOTION_MASK |
             gdk.POINTER_MOTION_HINT_MASK)
+
+        self.set_flags(gtk.CAN_FOCUS)
+        self.grab_focus()
 
         self._renderer_init()
 
     def button_press_event(self, widget, event):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
         x = event.x
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.y
         FigureCanvasBase.button_press_event(self, x, y, event.button)
-        return True
+
+        return False  # finish event propagation?    
         
     def button_release_event(self, widget, event):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
         x = event.x
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.y
         FigureCanvasBase.button_release_event(self, x, y, event.button)
-        return True
+
+        return False  # finish event propagation?    
+
+    def key_press_event(self, widget, event):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
+        key = self._get_key(event)
+        if _debug: print "hit", key
+        FigureCanvasBase.key_press_event(self, key)
+
+        return False  # finish event propagation?
+
+    def key_release_event(self, widget, event):        
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
+        key = self._get_key(event)
+        if _debug: print "release", key
+        FigureCanvasBase.key_release_event(self, key)
+
+        return False  # finish event propagation?
 
     def motion_notify_event(self, widget, event):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
         if event.is_hint:
             x, y, state = event.window.get_pointer()
         else:
-            x = event.x
-            y = event.y
-            state = event.state
+            x, y, state = event.x, event.y, event.state
 
         # flipy so y=0 is bottom of canvas
-        y = self.figure.bbox.height() - y
+        y = self.allocation.height - y
+        FigureCanvasBase.motion_notify_event(self, x, y)
 
-        if state:
-            FigureCanvasBase.motion_notify_event(self, x, y)
-        return True
-
+        return False  # finish event propagation?
+    
     def _get_key(self, event):
         if self.keyvald.has_key(event.keyval):
             key = self.keyvald[event.keyval]
@@ -191,22 +197,13 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         else:
             key = None
             
-        ctrl  = event.state & gtk.gdk.CONTROL_MASK
-        shift = event.state & gtk.gdk.SHIFT_MASK
+        ctrl  = event.state & gdk.CONTROL_MASK
+        shift = event.state & gdk.SHIFT_MASK
         return key
 
 
-    def key_press_event(self, widget, event):
-        key = self._get_key(event)
-        #print "hit", key
-        FigureCanvasBase.key_press_event(self, key)
-
-    def key_release_event(self, widget, event):        
-        key = self._get_key(event)
-        #print "release", key
-        FigureCanvasBase.key_release_event(self, key)
-
     def configure_event(self, widget, event):
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
         if widget.window == None:
             return
 
@@ -218,13 +215,28 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         dpi = self.figure.dpi.get()
         self.figure.set_figsize_inches (w/dpi, h/dpi)
         
-        self._draw_pixmap = True
-        return True
+        self._need_redraw = True
+        return False  # finish event propagation?
         
 
     def draw(self):
-        self._draw_pixmap = True
-        self.expose_event(self, None)
+        # synchronous window redraw (like GTK+ 1.2 used to do)
+        # Note: this does not follow the usual way that GTK redraws,
+        # which is asynchronous redraw using calls to gtk_widget_queue_draw(),
+        # which triggers an expose-event
+        
+        # GTK+ 2.x style draw()
+        #self._need_redraw = True
+        #self.queue_draw()
+
+        # synchronous draw (needed for animation)
+        x, y, w, h = self.allocation
+        self._pixmap_prepare (w, h)
+        self._render_figure(self._pixmap, w, h)
+        self._need_redraw = False
+        self.window.draw_drawable (self.style.fg_gc[self.state],
+                                   self._pixmap, x, y, x, y, w, h)
+
 
     def draw_idle(self):
         def idle_draw(*args):
@@ -246,14 +258,12 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self._renderer = RendererGDK (self, self.figure.dpi)
 
 
-    def _render_figure(self, width, height):
-        """Render the figure to a gdk.Pixmap, used by expose_event().
-        Is used for
-           - rendering the pixmap to display        (pylab.draw)
-           - rendering the pixmap to save to a file (pylab.savefig)
-        Should not be overridden by GTK backends
+    def _pixmap_prepare(self, width, height):
         """
-        if DEBUG: print 'FigureCanvasGTK.%s' % fn_name()
+        Make sure _._pixmap is at least width, height,
+        create new pixmap if necessary
+        """
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
 
         create_pixmap = False
         if width > self._pixmap_width:
@@ -268,40 +278,40 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             create_pixmap = True
 
         if create_pixmap:
-            if DEBUG: print 'FigureCanvasGTK.%s new pixmap' % fn_name()
-            self._pixmap = gtk.gdk.Pixmap (self.window, self._pixmap_width,
-                                           self._pixmap_height)
-            self._renderer.set_pixmap (self._pixmap)
+            if _debug: print 'FigureCanvasGTK.%s new pixmap' % fn_name()
+            self._pixmap = gdk.Pixmap (self.window, self._pixmap_width,
+                                       self._pixmap_height)
 
+
+    def _render_figure(self, pixmap, width, height):
+        """used by GTK and GTKcairo. GTKAgg overrides
+        """
+        self._renderer.set_pixmap (pixmap)
         self._renderer.set_width_height (width, height)
         self.figure.draw (self._renderer)
-
+        
 
     def expose_event(self, widget, event):
-        """Expose_event for all GTK backends
-        Should not be overridden.
+        """Expose_event for all GTK backends. Should not be overridden.
         """
-        if DEBUG: print 'FigureCanvasGTK.%s' % fn_name()
+        if _debug: print 'FigureCanvasGTK.%s' % fn_name()
 
-        if not GTK_WIDGET_DRAWABLE(self):
-            return False
+        if GTK_WIDGET_DRAWABLE(self):
+            if self._need_redraw:
+                x, y, w, h = self.allocation
+                self._pixmap_prepare (w, h)
+                self._render_figure(self._pixmap, w, h)
+                self._need_redraw = False
 
-        if self._draw_pixmap:
-            x, y, w, h = self.allocation
-            self._render_figure(w, h)
-            self.window.set_back_pixmap (self._pixmap, False)
-            self.window.clear()  # draw pixmap as the gdk.Window's bg
-            self._draw_pixmap = False
-        else: # workaround pygtk 2.6 problem - bg not being redrawn
             x, y, w, h = event.area
-            self.window.clear_area (x, y, w, h)
-            
-        return False # allow signal to propagate further
+            self.window.draw_drawable (self.style.fg_gc[self.state],
+                                       self._pixmap, x, y, x, y, w, h)
+        return False  # finish event propagation?
 
 
     def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
                      orientation='portrait'):
-        # TODO - use gdk print figure?
+        # TODO - use gdk/cairo/agg print_figure?
         root, ext = os.path.splitext(filename)       
         ext = ext[1:]
         if ext == '':
@@ -326,13 +336,14 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         ext = ext.lower()
         if ext in ('jpg', 'png'):          # native printing
             width, height = self.get_width_height()
-            self._render_figure(width, height)
+            pixmap = gdk.Pixmap (self.window, width, height)
+            self._render_figure(pixmap, width, height)
 
             # jpg colors don't match the display very well, png colors match
             # better
-            pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8,
+            pixbuf = gdk.Pixbuf(gdk.COLORSPACE_RGB, 0, 8,
                                     width, height)
-            pixbuf.get_from_drawable(self._pixmap, self._pixmap.get_colormap(),
+            pixbuf.get_from_drawable(pixmap, pixmap.get_colormap(),
                                      0, 0, 0, 0, width, height)
         
             # pixbuf.save() recognises 'jpeg' not 'jpg'
@@ -393,6 +404,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self.figure.set_edgecolor(origedgecolor)
         self.figure.set_figsize_inches(origWIn, origHIn)
         self.figure.set_canvas(self)
+        
 
 class FigureManagerGTK(FigureManagerBase):
     """
@@ -405,7 +417,7 @@ class FigureManagerGTK(FigureManagerBase):
     window      : The gtk.Window   (gtk only)
     """
     def __init__(self, canvas, num):
-        if DEBUG: print 'FigureManagerGTK.%s' % fn_name()
+        if _debug: print 'FigureManagerGTK.%s' % fn_name()
         FigureManagerBase.__init__(self, canvas, num)
         
         self.window = gtk.Window()
@@ -446,10 +458,21 @@ class FigureManagerGTK(FigureManagerBase):
 
     
     def destroy(self, *args):
-        if DEBUG: print 'FigureManagerGTK.%s' % fn_name()
+        if _debug: print 'FigureManagerGTK.%s' % fn_name()
         self.window.destroy()
         if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
             gtk.main_quit()
+
+
+    def full_screen_toggle (self):
+        if gtk.pygtk_version >= (2,2,0):
+            self._full_screen_flag = not self._full_screen_flag
+            if self._full_screen_flag:
+                self.window.fullscreen()
+            else:
+                self.window.unfullscreen()
+    _full_screen_flag = False
+
 
     def _get_toolbar(self, canvas):
         # must be inited after the window, drawingArea and figure
@@ -953,11 +976,10 @@ if gtk.pygtk_version >= (2,4,0):
                       action  = gtk.FILE_CHOOSER_ACTION_SAVE,
                       buttons = (gtk.STOCK_CANCEL, gtk.RESPONSE_CANCEL,
                                  gtk.STOCK_SAVE,   gtk.RESPONSE_OK),
-                      backend = '',
                       path    = None,
                       ):
             super (FileChooserDialog, self).__init__ (title, parent, action,
-                                                      buttons, backend)
+                                                      buttons)
             self.set_default_response (gtk.RESPONSE_OK)
 
             if path: self.path = path
@@ -1073,4 +1095,4 @@ def exception_handler(type, value, tb):
 FigureManager = FigureManagerGTK
 
 
-
+ 

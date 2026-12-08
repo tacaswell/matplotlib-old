@@ -16,7 +16,6 @@ class RendererBase:
     """An abstract base class to handle drawing/rendering operations
     """
 
-
     def open_group(self, s):
         """open a grouping element with label s
         Is only currently used by backend_svg
@@ -299,6 +298,9 @@ class RendererBase:
             self.draw_polygon(gc, rgbFace, zip(thisxverts, thisyverts))
 
 
+    def draw_tex(self, gc, x, y, s, prop, angle, ismath='TeX!'):
+        raise NotImplementedError
+
     def draw_text(self, gc, x, y, s, prop, angle, ismath=False):
         """
         Draw the text.Text instance s at x,y (display coords) with font
@@ -315,9 +317,6 @@ class RendererBase:
         to if 1, and then the actual bounding box will be blotted along with
         your text.
         """
-        raise NotImplementedError
-
-    def draw_tex(self, gc, x, y, s, prop, angle, ismath='TeX!'):
         raise NotImplementedError
 
     def flipy(self):
@@ -563,6 +562,19 @@ class Event:
         self.canvas = canvas
         self.guiEvent = guiEvent
 
+class DrawEvent(Event):
+    """
+    An event triggered by a draw operation on the canvas
+
+    Attributes are
+      name   
+      canvas
+      renderer - the Renderer instance
+    """
+    def __init__(self, name, canvas, renderer):
+        Event.__init__(self, name, canvas)
+        self.renderer = renderer
+        
 class LocationEvent(Event):
     """
     A event that has a screen location
@@ -671,6 +683,8 @@ class KeyEvent(LocationEvent):
         LocationEvent.__init__(self, name, canvas, x, y, guiEvent=guiEvent)
         self.key = key
 
+
+
 class FigureCanvasBase:
     """
     The canvas the figure renders into.
@@ -700,13 +714,16 @@ class FigureCanvasBase:
         self._lastx, self._lasty = None, None
 
 
-
-
     def blit(self, bbox=None):
         """
         blit the canvas in bbox (default entire canvas)
         """
         pass
+
+    def draw_event(self, renderer):
+        event = DrawEvent('draw_event', self, renderer)
+        for cid, func in self.callbacks.get('draw_event', {}).items():
+            func(event)
 
     def key_press_event(self, key, guiEvent=None):
         self._key = key
@@ -725,7 +742,7 @@ class FigureCanvasBase:
         Backend derived classes should call this function on any mouse
         button press.  x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
-        """
+        """         
         self._button = button
         event = MouseEvent('button_press_event', self, x, y, button, self._key, guiEvent=guiEvent)
         for cid, func in self.callbacks.get('button_press_event', {}).items():
@@ -745,8 +762,8 @@ class FigureCanvasBase:
 
     def motion_notify_event(self, x, y, guiEvent=None):
         """
-        Backend derived classes should call this function on any mouse
-        button release.  x,y are the canvas coords: 0,0 is lower, left.
+        Backend derived classes should call this function on any
+        motion-notify-event. x,y are the canvas coords: 0,0 is lower, left.
         button and key are as defined in MouseEvent
         """
         self._lastx, self._lasty = x, y
@@ -772,6 +789,11 @@ class FigureCanvasBase:
         native GUI drawing for efficiency if possible
         """
         pass
+
+    def get_width_height(self):
+        """return the figure width and height in points or pixels
+        (depending on the backend), truncated to integers"""
+        return int(self.figure.bbox.width()), int(self.figure.bbox.height())
 
     def print_figure(self, filename, dpi=300, facecolor='w', edgecolor='w',
                      orientation='portrait'):
@@ -805,7 +827,9 @@ class FigureCanvasBase:
 
         where event is a MplEvent.  The following events are recognized
 
+         'draw_event'
          'key_press_event'
+         'key_release_event'         
          'button_press_event'
          'button_release_event'
          'motion_notify_event'
@@ -818,6 +842,15 @@ class FigureCanvasBase:
 
         return value is a connection id that can be used with
         mpl_disconnect """
+
+        assert s in  ('draw_event',
+        'key_press_event',
+        'key_release_event',         
+        'button_press_event',
+        'button_release_event',
+        'motion_notify_event',
+        )
+
         self.cid += 1
         self.callbacks.setdefault(s, {})[self.cid] = func
         return self.cid
@@ -831,12 +864,6 @@ class FigureCanvasBase:
             if callbackd.has_key(cid):
                 del callbackd[cid]
                 return
-
-
-    def get_width_height(self):
-        """return the figure width and height in points or pixels
-        (depending on the backend), truncated to integers"""
-        return int(self.figure.bbox.width()), int(self.figure.bbox.height())
 
 
 class FigureManagerBase:
@@ -856,6 +883,9 @@ class FigureManagerBase:
     def destroy(self):
         pass
 
+    def full_screen_toggle (self):
+        pass
+
     def key_press(self, event):
 
         # these bindings happen whether you are over an axes or not
@@ -863,7 +893,11 @@ class FigureManagerBase:
         #    self.destroy() # how cruel to have to destroy oneself!
         #    return
 
-        if event.inaxes is None: return
+        if event.key == 'f':
+            self.full_screen_toggle()
+
+        if event.inaxes is None:
+            return
 
         # the mouse has to be over an axes to trigger these
         if event.key == 'g':

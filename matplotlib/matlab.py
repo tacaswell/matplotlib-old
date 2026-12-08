@@ -577,6 +577,7 @@ def set(h, s, val):
 
     for every instance in o in h
     """
+    s = s.lower()
     if not iterable(h): h = [h]
     else: h = flatten(h)
     for o in h:

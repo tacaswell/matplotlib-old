@@ -67,7 +67,6 @@ class GcfBase(object):
         
     def _get_active(self):
         if len(GcfBase._activeQue)==0:
-            print 'None active'
             return None
         else: return self._activeQue[-1]
 

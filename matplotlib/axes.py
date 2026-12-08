@@ -50,10 +50,6 @@ class Axis(Artist):
         # strip trailing zeros from ticks
         self._zerorgx = re.compile('^(.*?)\.?0+(e[+-]\d+)?$')        
         
-        self._ticklines1 = []
-        self._ticklines2 = []
-        self._gridlines = []
-        self._ticklabels = []
 
         def identity(x): return x
         def logwarn(x):
@@ -82,17 +78,33 @@ class Axis(Artist):
         # of the (100) and just returning the first numTicks number of
         # them when they are requested todo: with log scale the num
         # ticks can grow large; how to handle this dynamically?
-        maxTicks = 1000  
+        maxTicks = 20
         self._ticklines1 = []
+        self._ticklines2 = []
+        self._gridlines = []
+        self._ticklabels = []
         # 1 and 2 are the left/right axes (or top/bottom)
         for i in range(maxTicks):            
-            self._ticklines1.append(Line2D( [0,0], [0,0], color='k'))
-            self._ticklines2.append(Line2D( [0,0], [0,0], color='k'))
-            self._gridlines.append(Line2D([0,0], [0,0], color='k',
-                                          linestyle=':'))
-            self._ticklabels.append(self.default_ticklabel())
+            self._ticklines1.append(self._get_default_tick_line())
+            self._ticklines2.append(self._get_default_tick_line())
+            self._gridlines.append(self._get_default_grid_line())
+            self._ticklabels.append(self._get_default_ticklabel())
+
+    def _get_default_tick_line(self):
+        return Line2D( [0,0], [0,0], color='k')
+
+    def _get_default_grid_line(self):
+        return Line2D([0,0], [0,0], color='k', linestyle=':')
+
+    def _get_default_ticklabel(self):
+        """
+        Create an axis text instance with the proper attributes (but
+        no x,y,label) info
+        """
+        raise NotImplementedError, 'Derived must override'
 
 
+    
     def autoscale_view(self):
         """
         Choose the view limits and number of ticks to make nice tick labels
@@ -129,15 +141,6 @@ class Axis(Artist):
         else: # no other know scale
             pass
             
-            
-        
-    def default_ticklabel(self):
-        """
-        Create an axis text instance with the proper attributes (but
-        no x,y,label) info
-        """
-        raise NotImplementedError, 'Derived must override'
-
     def _draw(self, drawable, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
 
@@ -158,10 +161,22 @@ class Axis(Artist):
         self.update_label_position()
         self._label.draw(drawable)
 
+    def _grow_tick_lines_locs_labels(self, numticks):
+        """
+        Dynamically grow the number of ticklines as necessary
+        """
+        if len(self._ticklines1)<numticks:
+            for i in range(numticks-len(self._ticklines1)):
+                self._ticklines1.append(self._get_default_tick_line())
+                self._ticklines2.append(self._get_default_tick_line())
+                self._gridlines.append(self._get_default_grid_line())
+                self._ticklabels.append(self._get_default_ticklabel())
+
     def get_ticklines(self):
         'Return a list of tick Line2D tick instances'
         numticks = self.get_numticks()
         # don't plot the first or last ticklines
+        self._grow_tick_lines_locs_labels(numticks)
         lines = self._ticklines1[1:numticks-1]
         lines.extend(self._ticklines2[1:numticks-1])
         return lines
@@ -170,6 +185,7 @@ class Axis(Artist):
         'Return a list of grid Line2D instances'
         if not self._gridOn: return []
         numticks = self.get_numticks()
+        self._grow_tick_lines_locs_labels(numticks)
         lines = self._gridlines[1:numticks-1]
         return lines
 
@@ -204,6 +220,8 @@ class Axis(Artist):
         """Return the distance max(viewlim) - min(viewlim)"""
         vmax, vmin = self.get_view_lim()
         scaleFunc = self._scalemap[self._scale]
+        vmax = scaleFunc(vmax)
+        vmin = scaleFunc(vmin)
         d =  vmax-vmin
         return d
 
@@ -234,8 +252,9 @@ class Axis(Artist):
 
         assert(lim is not None)
         assert(len(lim)==2)
-        assert(lim[0]!=lim[1])
-        return lim
+
+        if lim[0]==lim[1]: return defaultScale
+        else: return lim
     
 
     def get_window_distance(self):
@@ -298,8 +317,9 @@ class Axis(Artist):
 
     def get_ticklabels(self):
         'Return a list of tick labels as AxisText instances'
-
-        return self._ticklabels[:self.get_numticks()]
+        numticks = self.get_numticks()
+        self._grow_tick_lines_locs_labels(numticks)
+        return self._ticklabels[:numticks]
         
 
     def get_ticklabel_extent(self):
@@ -348,6 +368,9 @@ class Axis(Artist):
     def get_child_artists(self):
         'Return a list of all Artist instances contained by Axis'
         artists = []
+        numticks = self.get_numticks()
+        self._grow_tick_lines_locs_labels(numticks)
+
         artists.extend(self._ticklabels)
         artists.extend(self._ticklines1)
         artists.extend(self._ticklines2)
@@ -470,6 +493,7 @@ class Axis(Artist):
         if iterable(w) and len(w)==0: return w
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
+        
         #print wd, vd
         w = asarray(w)
         return abs(vd/wd)*w
@@ -538,7 +562,7 @@ class XAxis(Axis):
             verticalalignment='top',
             horizontalalignment='center')
 
-    def default_ticklabel(self):
+    def _get_default_ticklabel(self):
         "Create a default ticklabel"
         return  backends.AxisText(
             fontsize=10,
@@ -575,6 +599,9 @@ class XAxis(Axis):
         # todo: ticksize in points?
         ticksize = self._ticksize*self._height
         tickLabels = map(self.format_tickval, ticklocsData)
+
+        self._grow_tick_lines_locs_labels(numticks)
+        
         for i in range(numticks):
             self._ticklines1[i].set_data(
                 [ticklocsWin[i], ticklocsWin[i]],
@@ -590,7 +617,7 @@ class XAxis(Axis):
                 [ticklocsWin[i], ticklocsWin[i]],
                 [self._bottom, self._top])
             self._gridlines[i].clip_gc = self.clip_gc
-
+            #print i, len(self._ticklabels), len(ticklocsWin)
             self._ticklabels[i].set_position(
                 (ticklocsWin[i], self._bottom-0.02*self._height))
             if self._ticklabelStrings is None:
@@ -629,7 +656,7 @@ class YAxis(Axis):
             horizontalalignment='right',
             rotation='vertical')        
 
-    def default_ticklabel(self):
+    def _get_default_ticklabel(self):
         "Create a default ticklabel"
         return  backends.AxisText(
             fontsize=10,
@@ -665,6 +692,7 @@ class YAxis(Axis):
         ticksize = self._ticksize*self._width
         tickLabels = map(self.format_tickval, ticklocsData)
 
+        self._grow_tick_lines_locs_labels(numticks)
         for i in range(numticks):
             self._ticklines1[i].set_data(
                 [self._left, self._left+ticksize],

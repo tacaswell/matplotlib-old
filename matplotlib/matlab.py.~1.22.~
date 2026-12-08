@@ -234,7 +234,8 @@ y    Close a figure window
     """
 
     if len(args)==0:
-        fig = Gcf().get_current_figwin()
+        figwin = Gcf().get_current_figwin()
+        Gcf.destroy(figwin.num)
     elif len(args)==1:
         arg = args[0]
         if arg=='all':

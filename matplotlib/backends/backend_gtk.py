@@ -770,7 +770,8 @@ class GcfGTK(GcfBase):
         figwin = GcfGTK.figs[num]
         figwin.figure.drawable= None
         GcfBase.destroy(num)
-
+        if GcfGTK.get_num_figwins()==0 and ShowOn().is_mainloop_on():
+            gtk.mainquit()
     destroy = staticmethod(destroy)
     
 

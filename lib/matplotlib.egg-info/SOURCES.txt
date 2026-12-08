@@ -356,6 +356,7 @@ examples/legend_demo2.py
 examples/legend_scatter.py
 examples/line_collection.py
 examples/line_styles.py
+examples/load_converter.py
 examples/log_bar.py
 examples/log_demo.py
 examples/log_test.py
@@ -391,6 +392,7 @@ examples/psd_demo.py
 examples/pstest.py
 examples/pylab_with_gtk.py
 examples/pythonic_matplotlib.py
+examples/quadmesh_demo.py
 examples/quiver_demo.py
 examples/scatter_demo.py
 examples/scatter_demo2.py
@@ -599,6 +601,7 @@ lib/matplotlib/transforms.py
 lib/matplotlib/widgets.py
 lib/matplotlib/windowing.py
 lib/matplotlib.egg-info/PKG-INFO
+lib/matplotlib.egg-info/namespace_packages.txt
 lib/matplotlib.egg-info/top_level.txt
 lib/matplotlib/backends/.cvsignore
 lib/matplotlib/backends/__init__.py
@@ -685,6 +688,7 @@ lib/matplotlib/numerix/ma/__init__.py
 lib/matplotlib/numerix/mlab/.cvsignore
 lib/matplotlib/numerix/mlab/__init__.py
 lib/matplotlib/numerix/random_array/__init__.py
+lib/matplotlib/toolkits/__init__.py
 lib/pytz/__init__.py
 lib/pytz/reference.py
 lib/pytz/test_tzinfo.py

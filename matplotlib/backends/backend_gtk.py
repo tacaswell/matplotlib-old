@@ -632,7 +632,7 @@ def draw_if_interactive():
             #fig.queue_draw()
 
 
-def show():
+def show(mainloop=True):
     """
     Show all the figures and enter the gtk mainloop
 
@@ -642,7 +642,7 @@ def show():
     for manager in Gcf.get_all_fig_managers():
         manager.window.show()
         
-    gtk.mainloop()
+    if mainloop: gtk.mainloop()
 
 
 def _quit_after_print_xvfb(*args):

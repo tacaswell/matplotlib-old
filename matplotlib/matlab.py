@@ -291,12 +291,11 @@ def axes(*args, **kwargs):
 
     if isinstance(arg, Axes):
         get_current_fig_manager().set_current_axes(arg)
-        return arg
+        ret = arg
     else:
-        rect = arg
-        ret = get_current_fig_manager().add_axes(rect, **kwargs)
-        return ret
-
+        ret = get_current_fig_manager().add_axes(arg, **kwargs)
+    draw_if_interactive()
+    return ret
 
 def bar(*args, **kwargs):
     """
@@ -763,7 +762,9 @@ def legend(*args, **kwargs):
     The legend instance is returned
     """
 
-    return gca().legend(*args, **kwargs)
+    ret = gca().legend(*args, **kwargs)
+    draw_if_interactive()
+    return ret
 
 def load(fname):
     """
@@ -831,57 +832,6 @@ def loglog(*args, **kwargs):
 
 def pcolor(*args, **kwargs):
     """
-    
-    pcolor(C) - make a pseudocolor plot of matrix C using
-    rectangle patches
-
-    pcolor(C, cmap=colormapInstance) - make a pseudocolor plot of
-    matrix C using rectangle patches using a custom colormap derived
-    from matplotlib.colors.Colormap.  You must pass this as a kwarg.
-
-    This function is currently very slow.  Consider using imshow with
-    a colormap in it's place
-    
-    pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
-
-    Shading:
-
-      The optional keyword arg shading ('flat' or 'faceted') will
-      determine whether the black grid is drawn around each pcolor
-      square.  Defaul 'faceteted'
-         e.g.,   
-         pcolor(C, shading='flat')  
-         pcolor(X, Y, C, shading='faceted')
-
-    returns a list of patch objects.
-
-    Note, the behavior of meshgrid in matlab is a bit
-    counterintuitive for x and y arrays.  For example,
-
-      x = arange(7)
-      y = arange(5)
-      X, Y = meshgrid(x,y)
-
-      Z = rand( len(x), len(y))
-      pcolor(X, Y, Z)
-
-    will fail in matlab and matplotlib.  You will probably be
-    happy with
-
-      pcolor(X, Y, transpose(Z))
-
-    Likewise, for nonsquare Z,
-
-      pcolor(transpose(Z))
-
-    will make the x and y axes in the plot agree with the numrows
-    and numcols of Z
-
-    """
-    return gca().pcolor(*args, **kwargs)
-
-def pcolor(*args, **kwargs):
-    """
     pcolor_patch(C) - make a pseudocolor plot of matrix C
 
     pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
@@ -920,8 +870,9 @@ def pcolor(*args, **kwargs):
     and numcols of Z
 
     """
-    return gca().pcolor(*args, **kwargs)
-
+    ret = gca().pcolor(*args, **kwargs)
+    draw_if_interactive()
+    return ret
 
 def plot(*args, **kwargs):
     """
@@ -1092,6 +1043,7 @@ def save(fname, X, fmt='%1.4f'):
 
     if origShape is not None:
         X.shape = origShape
+
 def savefig(*args, **kwargs):
     """
     def savefig(fname, dpi=150, facecolor='w', edgecolor='w',

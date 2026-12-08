@@ -25,7 +25,8 @@ def quotes_historical_yahoo(ticker, date1, date2,
 
     results are a list of
 
-    d, open, high, low, close, volume
+    d, open, close, high, low, volume
+    
 
     where d is an instnace of your datetime supplied by the converter
     """
@@ -132,7 +133,8 @@ def plot_day_summary(ax, quotes, ticksize=0.2,
 
 
 def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
-                converter = EpochConverter(), ):
+                converter = EpochConverter(),
+                alpha=1.0):
 
     """
 
@@ -151,7 +153,8 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
     colordown   : the color of the rectangle where close <  open    
     converter   : dates.DateConverter instance used to convert your times.
                   If your data is already epoch, you can use converter=None
-
+    alpha       : the rectangle alpha level
+    
     return value is lines, patches where lines is a list of lines
     added and patches is a list of the rectangle patches added
     """
@@ -183,10 +186,10 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
             xdata=(t, t), ydata=(low, high),
             color='k',
             linewidth=0.5,
-            antialiased=True,   # no need to antialias vert lines
+            antialiased=True,   
             transx = ax.xaxis.transData,
             transy = ax.yaxis.transData)
-
+        
 
         rect = Rectangle(
             dpi, bbox,
@@ -194,9 +197,10 @@ def candlestick(ax, quotes, width=0.2, colorup='k', colordown='r',
             width = WIDTH,
             height = height, 
             facecolor = color,
+            edgecolor = color,            
             transx = ax.xaxis.transData,
             transy = ax.yaxis.transData)
-
+        rect.set_alpha(alpha)
 
         lines.append(vline)
         patches.append(rect)

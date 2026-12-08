@@ -416,7 +416,7 @@ class Line2D(Artist):
             renderer.draw_line(gc, x-offset, y+offset, x+offset, y-offset)
 
     def copy_properties(self, line):
-
+        'copy properties from line to self'
         self._linestyle = line._linestyle
         self._linewidth = line._linewidth
         self._color = line._color

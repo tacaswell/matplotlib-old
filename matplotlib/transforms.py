@@ -73,7 +73,7 @@ architecture
     ty = Transform( Bound1D(0,1), axes.yaxis.displaylim )
     text = AxisText(dpi, bbox, 0.5, 0.5, transx=tx, transy=ty)
     
- * Map x view limits to display limits via a log tranformation and y
+ * Map x view limits to display limits via a log transformation and y
    view limits via linear transform.  The funcs pair is the
    transform/inverse pair
 
@@ -104,7 +104,7 @@ architecture
  * Combining the above, we can specify that a text instance is at an x
    location in data coords and a y location in points relative to an
    axis.  Eg. the transformation below indicates that the x value of
-   an xticklabel position is in data corrdinates and the y value is 3
+   an xticklabel position is in data coordinates and the y value is 3
    points below the x axis, top justified
 
         # the top of the x ticklabel text is the bottom of the y axis

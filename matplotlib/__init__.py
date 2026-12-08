@@ -113,7 +113,7 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-version = '0.53'
+version = '0.53.1'
 import sys, os
 import distutils.sysconfig
 

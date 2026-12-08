@@ -268,8 +268,6 @@
 
 -- DONE add figure legend
 
--- fix newlines across backends
-
 -- DONE - support partial window expose redraws in agg
 
 -- fix datalim problem with aspect preserved for image backend
@@ -298,7 +296,9 @@
 
 -- fix the sqrt mathtext bug revealed by Flavio's example
 
--- fix the parser for sqrt, etc..
+-- fix the parser for sqrt,
+
+-- fix the parser for over/under subscripts
 
 -- add \/ for TeX
 
@@ -315,8 +315,6 @@
 
 -- decreasing log axes needs fix
 
--- overflow error in math.floor(ld) on stock_demo in OSX
-
 -- DONE modify pcolor to allow custom cmap
 
 -- Check for empty quote data returns
@@ -324,3 +322,19 @@
 -- toolbar not showing up in wx os x
 
 -- fromstring examples need byte order in darwin
+
+-- PS not centering properly
+
+-- DONE gary's win crash
+
+-- get a standard way to show windows w/o entering mainloop
+
+-- wx tooltips
+
+-- close wx return to interpreter
+
+-- allow sharing of locators
+
+-- check out epydoc
+
+-- fix color on errorbar lines

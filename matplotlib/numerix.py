@@ -34,11 +34,12 @@ which = None, None
 
 # First, see if --numarray or --Numeric was specified on the command
 # line:
-for a in sys.argv:
-    if a in ["--Numeric", "--numeric", "--NUMERIC",
-             "--Numarray", "--numarray", "--NUMARRAY"]:
-        which = a[2:], "command line"
-        break
+if hasattr(sys, 'argv'):        #Once again, Apache mod_python has no argv
+    for a in sys.argv:
+        if a in ["--Numeric", "--numeric", "--NUMERIC",
+                 "--Numarray", "--numarray", "--NUMARRAY"]:
+            which = a[2:], "command line"
+            break
 
 which = rcParams['numerix'], "rc"
 

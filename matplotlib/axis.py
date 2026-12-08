@@ -402,7 +402,11 @@ class Axis(Artist):
         
     def autoscale_view(self):
         'try and set the view lim intelligently based on datalim'
-        self._majorTicker.locator.autoscale()
+        tup = self._majorTicker.locator.autoscale()
+        if tup is None:
+            return
+        vmin, vmax = tup
+        self.viewlim.set_bounds(vmin, vmax)
         
     def build_artists(self):
         """
@@ -411,9 +415,12 @@ class Axis(Artist):
         """
         self._label = self._get_label()
         self._label.set_clip_on( False )
-        # build a few default ticks; grow as necessary later
-        self._majorTicks = [self._get_tick(major=True)  for i in range(20)]
-        self._minorTicks = [self._get_tick(major=False) for i in range(20)]       
+        # build a few default ticks; grow as necessary later; only
+        # define 1 so properties set on ticks will be copied as they
+        # grow
+        self._majorTicks = [self._get_tick(major=True)  for i in range(1)]
+        self._minorTicks = [self._get_tick(major=False) for i in range(1)]       
+
 
     def _draw(self, renderer, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
@@ -575,19 +582,37 @@ class Axis(Artist):
 
     def get_ticklocs(self):
         "Get the tick locations in data coordinates as a Numeric array"
-        return self.majorTicks.locator()
+        return self._majorTicker.locator()
 
     def _get_tick(self, major):
         'return the default tick intsance'
         raise NotImplementedError('derived must override')
 
+    def _copy_tick_props(self, src, dest):
+        'Copy the props from src tick to dest tick'
+        dest.label1.copy_properties(src.label1)
+        dest.label2.copy_properties(src.label2)
+
+        dest.tick1line.copy_properties(src.tick1line)
+        dest.tick1line.copy_properties(src.tick2line)        
+        dest.gridline.copy_properties(src.gridline)
+
+        dest.tick1On = src.tick1On
+        dest.tick2On = src.tick2On
+        dest.label1On = src.label1On
+        dest.label2On = src.label2On
+
+        
     def get_major_ticks(self):
         'get the tick instances; grow as necessary'
         numticks = len(self._majorTicker.locator())
         if len(self._majorTicks)<numticks:
+            # update the new tick label properties from the old
+            protoTick = self._majorTicks[0]
             for i in range(numticks-len(self._majorTicks)):
                 tick = self._get_tick(major=True)
                 if self._gridOnMajor: tick.gridOn = True
+                self._copy_tick_props(protoTick, tick)
                 self._majorTicks.append(tick)
         ticks = self._majorTicks[:numticks]
 
@@ -598,9 +623,11 @@ class Axis(Artist):
         'get the minor tick instances; grow as necessary'
         numticks = len(self._minorTicker.locator())
         if len(self._minorTicks)<numticks:
+            protoTick = self._minorTicks[0]
             for i in range(numticks-len(self._minorTicks)):
                 tick = self._get_tick(major=False)
                 if self._gridOnMinor: tick.gridOn = True
+                self._copy_tick_props(protoTick, tick)
                 self._minorTicks.append(tick)
         ticks = self._minorTicks[:numticks]
 

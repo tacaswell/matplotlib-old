@@ -106,12 +106,20 @@ See examples/major_minor_demo1.py for an example of setting major an
 minor ticks.  See the matplotlib.dates module for more information and
 examples of using date locators and formatters.
 
+DEVELOPERS NOTE
+
+If you are implementing your own class or modifying one of these, it
+is critical that you use viewlim, datalim and displaylim in READ ONLY
+MODE so multiple axes can share the same locator w/o side effects!
+
+
 """
 
 
 from __future__ import division
 import sys, os, re, time, math
-from dates import EpochConverter, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK
+from dates import EpochConverter, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK, \
+     SEC_PER_MIN
 from mlab import linspace
 from numerix import arange, array, asarray, ones, zeros, \
      nonzero, take, Float, log10, logical_and
@@ -270,7 +278,7 @@ class Locator:
 
     def autoscale(self):
         'Try to choose the view limits intelligently'
-        pass
+        return None
 
     def set_lim(self, viewlim, datalim, displaylim):
         'set the view, data and display limits of the axis'
@@ -297,6 +305,7 @@ class Locator:
         step = 0.1*interval*direction
         self.viewlim.set_min(vmin + step)
         self.viewlim.set_max(vmax - step)
+
 
 
 class FixedLocator(Locator):
@@ -392,8 +401,8 @@ class LinearLocator(Locator):
         scale = 10**(-exponent)
         vmin = math.floor(scale*vmin)/scale
         vmax = math.ceil(scale*vmax)/scale
-        self.viewlim.set_bounds(vmin, vmax)
 
+        return vmin, vmax
 
 
 def closeto(x,y):
@@ -477,8 +486,11 @@ class MultipleLocator(Locator):
         dmin, dmax = self.datalim.bounds()
         vmin = self.base.le(dmin)
         vmax = self.base.ge(dmax)        
-        self.viewlim.set_bounds(vmin, vmax)
+        if vmin==vmax:
+            vmin -=1
+            vmax +=1
 
+        return vmin, vmax
 
 
 
@@ -538,7 +550,8 @@ class LogLocator(Locator):
         if vmin==vmax:
             vmin = decade_down(vmin)
             vmax = decade_up(vmax)
-        self.viewlim.set_bounds(vmin, vmax)
+
+        return vmin, vmax
 
 class AutoLocator(Locator):
     """
@@ -563,24 +576,29 @@ class AutoLocator(Locator):
 
         d = abs(self.datalim.interval())
         self._locator = self.get_locator(d)
-        self._locator.autoscale()
+        return self._locator.autoscale()
 
     def get_locator(self, d):
         'pick the best locator based on a distance'
         d = abs(d)
-        ld = log10(d)
-        fld = math.floor(ld)
-        base = 10**fld
+        if d<=0:
+            locator = MultipleLocator(0.2)
+        else:
 
-        #if ld==fld:  base = 10**(fld-1)
-        #else:        base = 10**fld
+            ld = log10(d)
+            fld = math.floor(ld)
+            base = 10**fld
 
-        if   d >= 5*base : ticksize = base
-        elif d >= 2*base : ticksize = base/2.0
-        else             : ticksize = base/5.0
-        #print 'base, ticksize, d', base, ticksize, d, self.viewlim
+            #if ld==fld:  base = 10**(fld-1)
+            #else:        base = 10**fld
 
-        locator = MultipleLocator(ticksize)
+            if   d >= 5*base : ticksize = base
+            elif d >= 2*base : ticksize = base/2.0
+            else             : ticksize = base/5.0
+            #print 'base, ticksize, d', base, ticksize, d, self.viewlim
+
+            #print self.datalim, d, ticksize
+            locator = MultipleLocator(ticksize)
 
         locator.set_lim(self.viewlim, self.datalim, self.displaylim)
         return locator
@@ -616,12 +634,13 @@ class MonthLocator(Locator):
         if vmax<vmin:
             vmin, vmax = vmax, vmin
 
+        y,m,d = self.epochConverter.ymd(vmin)
 
         t = self.epochConverter.floor_month(vmin)
         ticks = []
         while t<vmax:
             y,m,d = self.epochConverter.ymd(t)
-            
+
             if t>=vmin and m%self.base.get_base()==0:
                 ticks.append(t)
             t = self.epochConverter.add_month(t, direction=1)
@@ -635,23 +654,28 @@ class MonthLocator(Locator):
         contain the data
         """
         
-        if self.viewlim is None or self.datalim is None: return
+        if self.viewlim is None or self.datalim is None:
+            return
         
         dmin, dmax = self.datalim.bounds()
+        if dmin is None or dmax is None:
+            return
         dmin = self.epochConverter.floor_month(dmin)
         while 1:
             y,m,d = self.epochConverter.ymd(dmin)
             if m%self.base.get_base()==0: break
-            dmin = self.epochCOnverter.add_month(dmin, -1)
+            dmin = self.epochConverter.add_month(dmin, -1)
 
 
         dmax = self.epochConverter.ceil_month(dmax)
         while 1:
             y,m,d = self.epochConverter.ymd(dmax)
             if m%self.base.get_base()==0: break
-            dmax = self.epochCOnverter.add_month(dmax, 1)
+            dmax = self.epochConverter.add_month(dmax, 1)
         
-        self.viewlim.set_bounds(dmin, dmax)
+
+
+        return dmin, dmax
 
 
 
@@ -707,7 +731,8 @@ class YearLocator(Locator):
             int(ymax), 1, 1, 0, 0, 0)
 
 
-        self.viewlim.set_bounds(vmin, vmax)
+
+        return vmin, vmax
 
 
 class MinuteLocator(MultipleLocator):
@@ -798,7 +823,8 @@ class WeekdayLocator(Locator):
         offset = ((day-dmax)%7)*SEC_PER_DAY
         dmax += offset
 
-        self.viewlim.set_bounds(dmin, dmax)
+
+        return dmin, dmax        
 
     def get_ticklocs(self):
         'return the tick locations in seconds since epoch'

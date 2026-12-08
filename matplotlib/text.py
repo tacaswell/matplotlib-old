@@ -52,17 +52,16 @@ class Text(Artist):
         self._rotation = rotation
 
         self._fontproperties = fontproperties
-    def copy_properties(self, text):
-        text._x = self._x
-        text._y = self._y
-        text._text = self._text
-        text._color = self._color,
-        text._verticalalignment = self._verticalalignment
-        text._horizontalalignment = self._horizontalalignment
-        text._fontproperties = self._fontproperties.copy()
-        text._rotation = self._rotation
-        text.transx = self.transx 
-        text.transy = self.transy
+
+    def copy_properties(self, t):
+        'Copy properties from t to self'
+        self._color = t._color,
+        self._verticalalignment = t._verticalalignment
+        self._horizontalalignment = t._horizontalalignment
+        self._fontproperties = t._fontproperties.copy()
+        self._rotation = t._rotation
+        self.transx = t.transx 
+        self.transy = t.transy
 
     def _draw(self, renderer):
         x, y  = self.get_xy_display()

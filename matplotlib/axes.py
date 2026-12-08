@@ -338,8 +338,24 @@ class Axes(Artist):
 
     def add_line(self, line):
         "Add a line to the list of plot lines"
-        self.xaxis.datalim.update(line.get_xdata())
-        self.yaxis.datalim.update(line.get_ydata())
+
+        xdata = line.get_xdata()
+        if line.transx != self.xaxis.transData:
+            # data is not in axis data units.  We must transform it to
+            # display and then back to data to get it in data units
+            displayx = line.transx.positions(xdata)
+            xdata = self.xaxis.transData.inverse_positions(displayx)
+
+        ydata = line.get_ydata()
+        if line.transy != self.yaxis.transData:
+            # data is not in axis data units.  We must transform it to
+            # display and then back to data to get it in data units
+            displayy = line.transy.positions(ydata)
+            ydata = self.yaxis.transData.inverse_positions(displayy)
+
+            
+        self.xaxis.datalim.update(xdata)
+        self.yaxis.datalim.update(ydata)
         self._lines.append(line)
 
     def add_patch(self, patch):
@@ -540,8 +556,11 @@ class Axes(Artist):
 
         if self.axison:
             if self._frameon: self._axesPatch.draw(renderer)
+
+        if self.axison:
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
+
 
         if self._image is not None:
             self._image.draw(renderer)
@@ -567,6 +586,7 @@ class Axes(Artist):
 
         for table in self._tables:
             table.draw(renderer)
+
 
     def errorbar(self, x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         """
@@ -608,7 +628,8 @@ class Axes(Artist):
             else: yerr = asarray(yerr)
 
 
-        if fmt is not None: l0 = self.plot(x,y,fmt)
+        if fmt is not None:
+            l0 = self.plot(x,y,fmt)
         else: l0 = None
         l = []
 
@@ -682,7 +703,10 @@ class Axes(Artist):
                 self.add_line(l1)
                 self.add_line(l2)
                 l.extend( (l1,l2) )
-
+        #print 'before xaxis', self.xaxis.datalim
+        self.xaxis.autoscale_view()
+        self.yaxis.autoscale_view()        
+        #print 'after xaxis', self.xaxis.datalim
         return (l0, l)
 
 

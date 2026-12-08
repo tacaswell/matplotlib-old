@@ -349,8 +349,10 @@ class DateConverter:
 
     def floor_month(self, x):
         'return the floored month'
-        e = self.epoch(x)        
+        e = self.epoch(x)
         y,month,d,h,m,s,wd,jd,ds = time.localtime(e)        
+        if y<1970: raise RuntimeError('You are before the epoch!')
+            
         return time.mktime((y,month,1,0,0,0,0,0,-1))
 
     def ceil_month(self, x):

@@ -801,7 +801,7 @@ def math_parse_s(s, dpi, fontsize):
     bbox: left, bottom, width, heigt
     fonts: a seq of FT2Fonts
     """
-    cacheKey = (s, dpi)
+    cacheKey = (s, dpi, fontsize)
     s = s[1:-1]  # strip the $ from front and back
     if math_parse_s.cache.has_key(cacheKey):
         return math_parse_s.cache[cacheKey]

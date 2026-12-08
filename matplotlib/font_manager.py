@@ -102,7 +102,7 @@ returned by default with AFM fonts as an option.
         try:
             local = _winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE, fontdir)
         except OSError:
-            pass
+            continue
 
         if not local:
             return glob.glob(os.path.join(directory, '*.'+fontext))

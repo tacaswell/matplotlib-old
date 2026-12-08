@@ -164,17 +164,17 @@ class RendererAgg(RendererBase):
         width, height, fonts = math_parse_s_ft2font(
             s, self.dpi.get(), size)
         
-        rgb = gc.get_rgb()
-        rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha())        
+        #rgb = gc.get_rgb()
+        #rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha())        
 
-
+        
         for font in fonts:
-            self._renderer.draw_text( font, int(x), int(y)-height, rgba)
+            self._renderer.draw_text( font, int(x), (int(y)-height), gc)
 
         if 0:
             self._renderer.draw_rectangle(gc, None,
-                                          int(x+ox),
-                                          int(y+oy),
+                                          int(x),
+                                          self.height-int(y),
                                           width, height)
 
         
@@ -189,8 +189,8 @@ class RendererAgg(RendererBase):
 
         font = self._get_agg_font(prop)
         if font is None: return None
-        rgb = gc.get_rgb()
-        rgba = [rgb[0], rgb[1], rgb[2], gc.get_alpha()]
+        #rgb = gc.get_rgb()
+        #rgba = [rgb[0], rgb[1], rgb[2], gc.get_alpha()]
 
         font.set_text(s, angle)
         font.draw_glyphs_to_bitmap()
@@ -198,7 +198,7 @@ class RendererAgg(RendererBase):
         
         
         self._renderer.draw_text(
-            font, int(x), int(y), rgba)
+            font, int(x), int(y), gc)
 
         
     def get_text_width_height(self, s, prop, ismath):
@@ -234,13 +234,12 @@ class RendererAgg(RendererBase):
         
         if font is None:
             fname = fontManager.findfont(prop)
-            try: font = FT2Font(fname)
+            try: font = FT2Font(str(fname))
             except RuntimeError, msg:
                 print >> sys.stderr, 'Could not load filename for text', \
                       fname
                 return None
             else:
-
                 _fontd[key] = font
 
         font.clear()
@@ -349,6 +348,7 @@ class FigureCanvasAgg(FigureCanvasBase):
         elif ext.find('png')>=0:
             # agg doesn't handle unicode yet
             self.renderer._renderer.write_png(str(filename))
+            #pass
         elif ext.find('ps')>=0 or ext.find('ep')>=0:
             from backend_ps import FigureCanvasPS # lazy import
             ps = self.switch_backends(FigureCanvasPS)

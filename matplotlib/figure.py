@@ -8,6 +8,8 @@ from text import Text, _process_text_args
 from legend import Legend
 from transforms import Bbox, Value, Point, get_bbox_transform, unit_bbox
 
+
+
 class Figure(Artist):
     
     def __init__(self,
@@ -22,7 +24,7 @@ class Figure(Artist):
         DPI is dots per inch 
         """
         Artist.__init__(self)
-        self.set_figure(self)
+        #self.set_figure(self)
         
         self.dpi = Value(dpi)
         self.figwidth = Value(figsize[0])
@@ -45,6 +47,9 @@ class Figure(Artist):
             facecolor=facecolor, edgecolor=edgecolor,
             )
         self._set_artist_props(self._figurePatch)
+
+    #def __del__(self):
+    #    print 'bye bye'
 
     def set_figsize_inches(self, w, h):
         'set the figure size in inches'
@@ -122,7 +127,7 @@ instructions on how to port your code.
         """
         # draw the figure bounding box, perhaps none for white figure
 
-
+        renderer.open_group('figure')
         self.transFigure.freeze()  # eval the lazy objects
         if self.frameon: self._figurePatch.draw(renderer)
 
@@ -136,7 +141,7 @@ instructions on how to port your code.
             legend.draw(renderer)
 
         self.transFigure.thaw()  # release the lazy objects
-
+        renderer.close_group('figure')
     def get_axes(self):
         return self.axes
 
@@ -193,6 +198,7 @@ instructions on how to port your code.
         return t
 
     def _set_artist_props(self, a):
-        a.set_figure(self)
+        if a!= self:
+            a.set_figure(self)
         a.set_transform(self.transFigure)
 

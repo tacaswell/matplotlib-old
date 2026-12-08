@@ -9,7 +9,7 @@ from __future__ import division
 import sys
 
 from numerix import Float, alltrue, arange, array, logical_and,\
-     nonzero, searchsorted, take, asarray, ones, where, less
+     nonzero, searchsorted, take, asarray, ones, where, less, ravel
 
 from artist import Artist
 from cbook import True, False
@@ -31,6 +31,41 @@ lineMarkers =    {'.':1, ',':1, 'o':1, '^':1, 'v':1, '<':1, '>':1, 's':1,
                   }
 
 class Line2D(Artist):
+    _lineStyles =  {
+        '-'  : '_draw_solid',
+        '--' : '_draw_dashed', 
+        '-.' : '_draw_dash_dot', 
+        ':'  : '_draw_dotted',
+        None : '_draw_nothing'}
+    
+    _markers =  {
+        '.'  : '_draw_point',
+        ','  : '_draw_pixel', 
+        'o'  : '_draw_circle', 
+        'v'  : '_draw_triangle_down', 
+        '^'  : '_draw_triangle_up', 
+        '<'  : '_draw_triangle_left', 
+        '>'  : '_draw_triangle_right', 
+        '1'  : '_draw_tri_down', 
+        '2'  : '_draw_tri_up', 
+        '3'  : '_draw_tri_left', 
+        '4'  : '_draw_tri_right', 
+        's'  : '_draw_square',
+        'p'  : '_draw_pentagon',
+        'h'  : '_draw_hexagon1',
+        'H'  : '_draw_hexagon2',
+        '+'  : '_draw_plus',
+        'x'  : '_draw_x',
+        'D'  : '_draw_diamond',
+        'd'  : '_draw_thin_diamond',
+        '|'  : '_draw_vline',
+        '_'  : '_draw_hline',
+        TICKLEFT    : '_draw_tickleft', 
+        TICKRIGHT   : '_draw_tickright',
+        TICKUP      : '_draw_tickup',
+        TICKDOWN    : '_draw_tickdown',
+        None : '_draw_nothing'
+        }
 
     def __init__(self, xdata, ydata,
                  linewidth=rcParams['lines.linewidth'],
@@ -38,6 +73,7 @@ class Line2D(Artist):
                  color=rcParams['lines.color'], 
                  marker=None,
                  markersize=rcParams['lines.markersize'],
+                 markeredgewidth=None,
                  markeredgecolor=None, markerfacecolor=None,
                  antialiased=rcParams['lines.antialiased'],
                  ):
@@ -49,6 +85,7 @@ class Line2D(Artist):
         marker is one of lineMarkers or None
         markersize is the size of the marker in points
         markeredgecolor  and markerfacecolor can be any color arg 
+        markeredgewidth is the size of the markter edge in points
 
         """
         Artist.__init__(self)
@@ -61,56 +98,23 @@ class Line2D(Artist):
         self._markersize = markersize
         self._label = ''
         self._dashSeq = None
-        
+
         if markeredgecolor is None: markeredgecolor=color
-        
+        if markeredgewidth is None: markeredgewidth=linewidth
+
         self._markerfacecolor = markerfacecolor
         self._markeredgecolor = markeredgecolor
+        self._markeredgewidth = markeredgewidth
 
         self.verticalOffset = None        
         self._useDataClipping = rcParams['lines.data_clipping']
         self.set_data(xdata, ydata)
-        self._lineStyles =  {
-            '-'  : self._draw_solid,
-            '--' : self._draw_dashed, 
-            '-.' : self._draw_dash_dot, 
-            ':'  : self._draw_dotted,
-            None : self._draw_nothing}
-
-        self._markers =  {
-            '.'  : self._draw_point,
-            ','  : self._draw_pixel, 
-            'o'  : self._draw_circle, 
-            'v'  : self._draw_triangle_down, 
-            '^'  : self._draw_triangle_up, 
-            '<'  : self._draw_triangle_left, 
-            '>'  : self._draw_triangle_right, 
-            '1'  : self._draw_tri_down, 
-            '2'  : self._draw_tri_up, 
-            '3'  : self._draw_tri_left, 
-            '4'  : self._draw_tri_right, 
-            's'  : self._draw_square,
-            'p'  : self._draw_pentagon,
-            'h'  : self._draw_hexagon1,
-            'H'  : self._draw_hexagon2,
-            '+'  : self._draw_plus,
-            'x'  : self._draw_x,
-            'D'  : self._draw_diamond,
-            'd'  : self._draw_thin_diamond,
-            '|'  : self._draw_vline,
-            '_'  : self._draw_hline,
-            TICKLEFT    : self._draw_tickleft, 
-            TICKRIGHT   : self._draw_tickright,
-            TICKUP      : self._draw_tickup,
-            TICKDOWN    : self._draw_tickdown,
-            None : self._draw_nothing
-            }
 
         if not self._lineStyles.has_key(linestyle):
             print >>sys.stderr, 'Unrecognized line style', linestyle
         if not self._markers.has_key(marker):
             print >>sys.stderr, 'Unrecognized marker style', marker
- 
+
         self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
@@ -143,6 +147,9 @@ class Line2D(Artist):
 
         self._x = asarray(x, Float)
         self._y = asarray(y, Float)
+
+        if len(self._x.shape)>1: self._x = ravel(self._x)
+        if len(self._y.shape)>1: self._y = ravel(self._y)
 
         if len(self._y)==1 and len(self._x)>1:
             self._y = self._y*ones(self._x.shape, Float)
@@ -177,7 +184,7 @@ class Line2D(Artist):
         return x, y
 
     def draw(self, renderer):
-
+        #renderer.open_group('line2d')
         x, y = self._get_numeric_clipped_data_in_range()
         if len(x)==0: return 
 
@@ -194,18 +201,21 @@ class Line2D(Artist):
             gc.set_clip_rectangle(self.clipbox.get_bounds())
 
 
-        self._lineFunc(renderer, gc, xt, yt)
+        lineFunc = getattr(self, self._lineFunc)
+        lineFunc(renderer, gc, xt, yt)
 
 
         if self._marker is not None:
             gc = renderer.new_gc()
             gc.set_foreground(self._markeredgecolor)
-            gc.set_linewidth(self._linewidth)
+            gc.set_linewidth(self._markeredgewidth)
             if self.get_clip_on():
                 gc.set_clip_rectangle(self.clipbox.get_bounds())
-            self._markerFunc(renderer, gc, xt, yt)
+            markerFunc = getattr(self, self._markerFunc)
+            markerFunc(renderer, gc, xt, yt)
 
         #if 1: bbox_artist(self, renderer)
+        #renderer.close_group('line2d')
         
     def get_antialiased(self): return self._antialiased
     def get_color(self): return self._color
@@ -214,6 +224,7 @@ class Line2D(Artist):
     def get_linewidth(self): return self._linewidth
     def get_marker(self): return self._marker
     def get_markeredgecolor(self): return self._markeredgecolor
+    def get_markeredgewidth(self): return self._markeredgewidth
     def get_markerfacecolor(self): return self._markerfacecolor
     def get_markersize(self): return self._markersize
     def get_xdata(self): return self._x
@@ -290,6 +301,9 @@ class Line2D(Artist):
 
     def set_markeredgecolor(self, ec):
         self._markeredgecolor = ec
+
+    def set_markeredgewidth(self, ew):
+        self._markeredgewidth = ew
 
     def set_markerfacecolor(self, fc):
         self._markerfacecolor = fc
@@ -589,6 +603,7 @@ class Line2D(Artist):
         self._markersize = line._markersize        
         self._markerfacecolor = line._markerfacecolor
         self._markeredgecolor = line._markeredgecolor
+        self._markeredgewidth = line._markeredgewidth
         self._dashSeq = line._dashSeq
 
         self._linestyle = line._linestyle

@@ -35,8 +35,10 @@ class Text(Artist):
                  horizontalalignment='left',
                  multialignment=None,
                  fontproperties=FontProperties(),
+
                  rotation=None,
                  ):
+        # small leak here due to self._transform
         Artist.__init__(self)
         self._x, self._y = x, y
         
@@ -50,6 +52,7 @@ class Text(Artist):
         
         self._rotation = rotation
 
+        #small leak here
         self._fontproperties = fontproperties
 
     def _get_multialignment(self):
@@ -101,6 +104,11 @@ class Text(Artist):
         for line in lines:
             w,h = renderer.get_text_width_height(
                 line, self._fontproperties, ismath=self.is_math_text())
+            if not len(line) and not self.is_math_text():
+                # approx the height of empty line with tall char
+                tmp, h = renderer.get_text_width_height(
+                'T', self._fontproperties, ismath=False)
+
             whs.append( (w,h) )
             offsety = h+pad
             horizLayout.append((line, thisx, thisy, w, h))
@@ -190,7 +198,7 @@ class Text(Artist):
         gc.set_foreground(self._color)
         gc.set_alpha(self._alpha)
         if self.get_clip_on():
-            gc.set_clip_rectangle(self.bbox)
+            gc.set_clip_rectangle(self.clipbox.get_bounds())
 
 
         if 0: bbox_artist(self, renderer)
@@ -272,7 +280,6 @@ class Text(Artist):
         return self._verticalalignment
 
     def get_window_extent(self, renderer):
-
         bbox, info = self._get_layout(renderer)
         return bbox
 

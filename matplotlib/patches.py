@@ -50,7 +50,7 @@ class Patch(Artist):
         self.fill = b
 
     def draw(self, renderer):
-
+        #renderer.open_group('patch')
         gc = renderer.new_gc()
         gc.set_foreground(self._edgecolor)
         gc.set_linewidth(self._linewidth)
@@ -67,7 +67,8 @@ class Patch(Artist):
 
         renderer.draw_polygon(gc, rgbFace, tverts)
         if 0: bbox_artist(self, renderer)
-
+        #renderer.close_group('patch')
+        
     def get_verts(self):
         """
         Return the vertices of the patch

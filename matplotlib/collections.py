@@ -17,43 +17,42 @@ from numerix import arange, sin, cos, pi, asarray, sqrt
 from transforms import identity_transform
 
 class Collection(Artist):
-        """
+    """
+    All properties in a collection must be sequences.  The
+    property of the ith element of the collection is the
 
-        All properties in a collection must be sequences.  The
-        property of the ith element of the collection is the
+      prop[i % len(props)].
 
-          prop[i % len(props)].
+    This implies that the properties cycle if the len of props is less
+    than the number of elements of the collection.  A length 1
+    property is shared by all the elements of the collection
 
-        This implies that the properties cycle if the len of props is
-        less than the number of elements of the collection.  A length
-        1 property is shared by all the elements of the collection
-        
-        All color args to a collection are sequences of rgba tuples
-        """
+    All color args to a collection are sequences of rgba tuples
+    """
 
-        def __init__(self):
-            Artist.__init__(self)
+    def __init__(self):
+        Artist.__init__(self)
 
-        def _get_color(self, c, N=1):
-            if looks_like_color(c):
-                return  [colorConverter.to_rgba(c)]*N
-            elif iterable(c) and len(c) and iterable(c[0]) and len(c[0])==4:
-                # looks like a tuple of rgba
-                return c
-            else:
-                raise TypeError('c must be a matplotlib color arg or nonzero length sequence of rgba tuples')
-        def _get_value(self, val):
-            try: return (float(val), )
-            except TypeError:
-                if iterable(val) and len(val):
-                    try: float(val[0])
-                    except TypeError: pass # raise below
-                    else: return val
+    def _get_color(self, c, N=1):
+        if looks_like_color(c):
+	    return  [colorConverter.to_rgba(c)]*N
+        elif iterable(c) and len(c) and iterable(c[0]) and len(c[0])==4:
+	    # looks like a tuple of rgba
+	    return c
+        else:
+	    raise TypeError('c must be a matplotlib color arg or nonzero length sequence of rgba tuples')
 
-            raise TypeError('val must be a float or nonzero sequence of floats')
+    def _get_value(self, val):
+        try: return (float(val), )
+        except TypeError:
+	    if iterable(val) and len(val):
+	        try: float(val[0])
+	        except TypeError: pass # raise below
+	        else: return val
 
-            
-        
+        raise TypeError('val must be a float or nonzero sequence of floats')
+    
+    
 
 class PatchCollection(Collection):
     """
@@ -127,6 +126,7 @@ class PolyCollection(PatchCollection):
 	self._verts = verts
 
     def draw(self, renderer):
+        renderer.open_group('polycollection')
         self._transform.freeze()
 	self._transOffset.freeze()
 
@@ -137,7 +137,7 @@ class PolyCollection(PatchCollection):
 	    self._offsets,  self._transOffset)
         self._transform.thaw()
 	self._transOffset.thaw()
-
+	renderer.close_group('polycollection')
 	
 class RegularPolyCollection(PatchCollection):
     def __init__(self,
@@ -173,6 +173,7 @@ class RegularPolyCollection(PatchCollection):
         
             
     def draw(self, renderer):
+        renderer.open_group('regpolycollection')
         self._transform.freeze()
 	self._transOffset.freeze()
 
@@ -187,7 +188,7 @@ class RegularPolyCollection(PatchCollection):
 
         self._transform.thaw()
 	self._transOffset.thaw()
-
+	renderer.close_group('regpolycollection')
 
 class LineCollection(Collection):
     """
@@ -223,6 +224,7 @@ class LineCollection(Collection):
 	self._transOffset = transOffset
 
     def draw(self, renderer):
+        renderer.open_group('linecollection')
         self._transform.freeze()
 	self._transOffset.freeze()
 
@@ -232,7 +234,7 @@ class LineCollection(Collection):
 	    self._transOffset)
         self._transform.thaw()
 	self._transOffset.thaw()
-
+	renderer.close_group('linecollection')
 
     def set_linewidth(self, lw):
         """

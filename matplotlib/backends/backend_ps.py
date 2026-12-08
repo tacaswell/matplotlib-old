@@ -151,10 +151,10 @@ class RendererPS(RendererBase):
 
     def draw_image(self, x, y, im):
         if im.is_grayscale:
-            w, h, bits = self._gray(im)
+            h, w, bits = self._gray(im)
             imagecmd = "image"
         else:
-            w, h, bits = self._rgb(im)
+            h, w, bits = self._rgb(im)
             imagecmd = "false 3 colorimage"
         hexlines = '\n'.join(self._hex_lines(bits))
         y -= h

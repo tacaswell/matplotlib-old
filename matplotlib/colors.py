@@ -28,7 +28,7 @@ or you can pass an R,G,B tuple, where each of R,G,B are in the range
 """
 from __future__ import division
 from numerix import MLab, array, arange, Float, take, Float, Int, where, \
-     zeros, asarray
+     zeros, asarray, ravel
 
 from cbook import True, False, enumerate, is_string_like, iterable
 
@@ -174,22 +174,28 @@ class Colormap:
       if self.color=='gray':
          self.green = 1.0/self.N*arange(0,self.N,1,Float)
 
-   def get_color(self, val, valmin, valmax):
+   def get_color(self, val):
        # map val to a range from 0 to 1
+       if self.clim is None:
+           raise RuntimeError('You must first set the clim')
+       vmin, vmax = self.clim
+
        if iterable(val):
           s = "val must be a scalar.  Perhaps you meant to call get_colors?"
           raise ValueError, s
-       #print valmin, valmax
-       ind = self.indmax*(val-valmin)/(valmax-valmin)
+       ind = self.indmax*(val-vmin)/(vmax-vmin)
        return self.rgbs[self._bound_ind(ind)]
 
-   def get_color_alpha(self, val, valmin, valmax, alpha=1.0):
+   def get_color_alpha(self, val, alpha=1.0):
        # map val to a range from 0 to 1
+       if self.clim is None:
+           raise RuntimeError('You must first set the clim')
+       vmin, vmax = self.clim
+       
        if iterable(val):
           s = "val must be a scalar.  Perhaps you meant to call get_colors?"
           raise ValueError, s
-       #print valmin, valmax
-       ind = self.indmax*(val-valmin)/(valmax-valmin)
+       ind = self.indmax*(val-vmin)/(vmax-vmin)
        r,g,b = self.rgbs[self._bound_ind(ind)]
        return r,g,b,alpha
 
@@ -201,23 +207,32 @@ class Colormap:
       return int(ind)
       
 
-   def get_colors(self, vals, valmin=None, valmax=None):
+   def get_colors(self, vals, alpha=1.0):
       # map Numeric array vals to colors
       vals = asarray(vals)
-      if valmin is None: valmin = min(vals)
-      if valmax is None: valmax = max(vals)
-      if valmin==valmax: return self.rgbs[0]
-      ind = (self.N-1.0)/(valmax-valmin)*(vals-valmin)
+      if self.clim is None:
+          self.auto_clim(vals)
+      vmin, vmax = self.clim
+
+      if vmin==vmax: return self.rgbs[0]
+      ind = (self.N-1.0)/(vmax-vmin)*(vals-vmin)
       return [self.rgbs[self._bound_ind(i)] for i in ind]
 
-   def get_colors_alpha(self, vals, valmin=None, valmax=None, alpha=1.0):
+   def get_colors_alpha(self, vals, alpha=1.0):
       # map Numeric array vals to colors
       vals = asarray(vals)
-      if valmin is None: valmin = min(vals)
-      if valmax is None: valmax = max(vals)
-      if valmin==valmax: return self.rgbs[0]
-      ind = (self.N-1.0)/(valmax-valmin)*(vals-valmin)
-      return [self.rgbs[self._bound_ind(i)] for i in ind]
+      if self.clim is None:
+          self.auto_clim(vals)
+          
+      vmin, vmax = self.clim
+
+      if vmin==vmax: return self.rgbs[0]
+      ind = (self.N-1.0)/(vmax-vmin)*(vals-vmin)
+      colors = []
+      for i in ind:
+          r,g,b = self.rgbs[self._bound_ind(i)]
+          colors.append((r,g,b,alpha))
+      return colors
 
    def array_as_rgb(self, X):
        """
@@ -225,11 +240,9 @@ class Colormap:
        control the color range (default min t max)      
        """
        if self.clim is None:
-        vmin = MLab.min(MLab.min(X))
-        vmax = MLab.max(MLab.max(X))
+           self.auto_clim(X)
 
-       else:
-           vmin, vmax = self.clim
+       vmin, vmax = self.clim
 
        M,N = X.shape      
        ind = (float(self.N)/(vmax-vmin))*(X-vmin)
@@ -245,10 +258,17 @@ class Colormap:
        A[:,:,1] = g
        A[:,:,2] = b
        return A
+
    def set_clim(self, cmin, cmax):
        'Set the color limits for mapping scalar data to colormap'
        self.clim = cmin, cmax
 
+   def auto_clim(self, X):
+       'auto set the clim with the min and max of X'
+       if self.clim is not None: return
+       X = ravel(X)
+       self.clim = min(X), max(X)
+       
 class ColormapJet(Colormap):
    pass
 

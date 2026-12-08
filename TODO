@@ -337,7 +337,7 @@
 
 -- check out epydoc
 
--- fix color on errorbar lines
+-- DONE fix color on errorbar lines
 
 -- savefig to file handle.
 
@@ -405,3 +405,11 @@
 -- DONE fix try in errorbar
 
 -- add collections to lines
+
+-- some strangeness in table when multiple saves are called
+
+-- use RGBA throughout lib
+
+-- fix wrt log and recommit cvs
+
+-- check Fernando's bounds problem with pcolor.

@@ -257,7 +257,7 @@ def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
     assert(len(offsetsClose)==len(colors))
 
     useAA = 0,   # use tuple here
-    lw = 2,   # and here
+    lw = 1,      # and here
     rangeCollection = LineCollection(rangeSegments,
                                      colors       = colors,
                                      linewidths   = lw,
@@ -285,10 +285,12 @@ def plot_day_summary2(ax, opens, closes, highs, lows, ticksize=4,
     ax.add_collection(openCollection)
     ax.add_collection(closeCollection)
 
-    ax.set_xlim( (0, len(rangeSegments)) )
-    ax.set_ylim( (min([low for low in lows if low !=-1]),
-                  max([high for high in highs if high != -1]) ) )
-
+    minx, maxx = (0, len(rangeSegments))
+    miny = min([low for low in lows if low !=-1])
+    maxy = max([high for high in highs if high != -1])
+    corners = (minx, miny), (maxx, maxy)
+    ax.update_datalim(corners)
+    ax.autoscale_view()
     return rangeCollection, openCollection, closeCollection
 
 
@@ -308,7 +310,7 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
     colordown   : the color of the lines where close <  open    
     alpha       : bar transparency
     
-    return value is a list of lines added
+    return value is lineCollection, barCollection
     """
 
     # note this code assumes if any value open, close, low, high is
@@ -324,8 +326,8 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
 
     offsetsBars = [ (i, open) for i,open in zip(xrange(len(opens)), opens) if open != -1 ]
 
-    sx = ax.figure.dpi * Value(1/72.0)
-    sy = (ax.figure.bbox.ur().y() - ax.figure.bbox.ll().y()) / (ax.viewLim.ur().y() - ax.viewLim.ll().y()) 
+    sx = ax.figure.dpi * Value(1/72.0)  # scale for points
+    sy = (ax.bbox.ur().y() - ax.bbox.ll().y()) / (ax.viewLim.ur().y() - ax.viewLim.ll().y()) 
 
     barTransform = scale_sep_transform(sx,sy)
                                            
@@ -368,22 +370,131 @@ def candlestick2(ax, opens, closes, highs, lows, width=4,
 
     ax.add_collection(barCollection)
     ax.add_collection(rangeCollection)
-    
-    ax.set_xlim( (0, len(rangeSegments)) )
-    ax.set_ylim( (min([low for low in lows if low !=-1]),
-                  max([high for high in highs if high != -1]) ) )
 
+    minx, maxx = (0, len(rangeSegments))
+    miny = min([low for low in lows if low !=-1])
+    maxy = max([high for high in highs if high != -1])
+
+    corners = (minx, miny), (maxx, maxy)
+    ax.update_datalim(corners)
+    ax.autoscale_view()
     return rangeCollection, barCollection
 
-if __name__=='__main__':
+def volume_overlay(ax, opens, closes, volumes,
+                   colorup='k', colordown='r',
+                   width=4, alpha=1.0):
+    """
+    Add a volume overlay to the current axes.  The opens and closes
+    are used to determine the color of the bar.  -1 is missing.  If a
+    value is missing on one it must be missing on all
 
-    if 1: # test yahoo historical
-        date1 = datetime.date( 2002, 1, 1 )
-        date2 = datetime.date( 2002, 3, 1 )
-        quotes = quotes_historical_yahoo('INTC', date1, date2)
-        
-        for t, open, close, high, low, volume in quotes:
-            print t, open, close, high, low, volume
+    ax          : an Axes instance to plot to
+    width       : the bar width in points
+    colorup     : the color of the lines where close >= open
+    colordown   : the color of the lines where close <  open    
+    alpha       : bar transparency
+
+
+    """
+
+    r,g,b = colorConverter.to_rgb(colorup)
+    colorup = r,g,b,alpha
+    r,g,b = colorConverter.to_rgb(colordown)
+    colordown = r,g,b,alpha
+    colord = { True : colorup,
+               False : colordown,
+               }
+    colors = [colord[open>=close] for open, close in zip(opens, closes) if open!=-1 and close !=-1]
+
+    right = width/2.0
+    left = -width/2.0
+
+    
+    bars = [ ( (left, 0), (left, v), (right, v), (right, 0)) for v in volumes if v != -1 ]
+
+    sx = ax.figure.dpi * Value(1/72.0)  # scale for points
+    sy = (ax.bbox.ur().y() - ax.bbox.ll().y()) / (ax.viewLim.ur().y() - ax.viewLim.ll().y()) 
+
+    barTransform = scale_sep_transform(sx,sy)
+
+    offsetsBars = [ (i, 0) for i,v in enumerate(volumes) if v != -1 ]
+
+    barCollection = PolyCollection(bars,
+                                   facecolors   = colors,
+                                   edgecolors   = ( (0,0,0,1), ),
+                                   antialiaseds = (0,),
+                                   linewidths   = (0.5,),
+                                   offsets      = offsetsBars,
+                                   transOffset  = ax.transData,
+                                   )
+    barCollection.set_transform(barTransform)
 
 
 
+    ax.add_collection(barCollection)
+
+
+    minx, maxx = (0, len(offsetsBars))
+    miny = 0
+    maxy = max([v for v in volumes if v!=-1])
+    corners = (minx, miny), (maxx, maxy)
+    ax.update_datalim(corners)
+    ax.autoscale_view()
+    return barCollection
+
+    
+
+
+def index_bar(ax, vals,
+              facecolor='b', edgecolor='l',
+              width=4, alpha=1.0, ):
+    """
+    Add a bar collection graph with height vals (-1 is missing).
+
+    ax          : an Axes instance to plot to
+    width       : the bar width in points
+    alpha       : bar transparency
+
+
+    """
+
+    facecolors = (colorConverter.to_rgba(facecolor, alpha),)
+    edgecolors = (colorConverter.to_rgba(edgecolor, alpha),)
+
+    right = width/2.0
+    left = -width/2.0
+
+    
+    bars = [ ( (left, 0), (left, v), (right, v), (right, 0)) for v in vals if v != -1 ]
+
+    sx = ax.figure.dpi * Value(1/72.0)  # scale for points
+    sy = (ax.bbox.ur().y() - ax.bbox.ll().y()) / (ax.viewLim.ur().y() - ax.viewLim.ll().y()) 
+
+    barTransform = scale_sep_transform(sx,sy)
+
+    offsetsBars = [ (i, 0) for i,v in enumerate(vals) if v != -1 ]
+
+    barCollection = PolyCollection(bars,
+                                   facecolors   = facecolors,
+                                   edgecolors   = edgecolors,
+                                   antialiaseds = (0,),
+                                   linewidths   = (0.5,),
+                                   offsets      = offsetsBars,
+                                   transOffset  = ax.transData,
+                                   )
+    barCollection.set_transform(barTransform)
+
+
+
+    ax.add_collection(barCollection)
+
+
+    minx, maxx = (0, len(offsetsBars))
+    miny = 0
+    maxy = max([v for v in vals if v!=-1])
+    corners = (minx, miny), (maxx, maxy)
+    ax.update_datalim(corners)
+    ax.autoscale_view()
+    return barCollection
+
+    

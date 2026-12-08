@@ -975,7 +975,7 @@ if __name__=='__main__':
 
     w, h, fonts = math_parse_s_ps(s, 20, 72)
 
-    print 
+
     if 0:  # ft2font
         from matplotlib.backend_bases import GraphicsContextBase
         from matplotlib.backends._backend_agg import RendererAgg

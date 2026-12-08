@@ -127,7 +127,7 @@ class Legend(Artist):
 
             
     def draw(self, renderer):
-
+        renderer.open_group('legend')
         self._update_positions(renderer)
         if self._drawFrame:  self._patch.draw(renderer)
         for h in self._handles:            
@@ -137,7 +137,7 @@ class Legend(Artist):
         for t in self._texts:
             if 0: bbox_artist(t, renderer)
             t.draw(renderer)
-
+        renderer.close_group('legend')
         #draw_bbox(self.save, renderer, 'g')
         #draw_bbox(self.ibox, renderer, 'r', self._transform)
 

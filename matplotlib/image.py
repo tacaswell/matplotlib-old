@@ -99,7 +99,7 @@ class Image(Artist):
         else:
             self._im.apply_scaling(rx, ry)
             
-        self._im.resize(int(heightDisplay), int(widthDisplay))
+        self._im.resize(int(widthDisplay), int(heightDisplay))
 
         renderer.draw_image(l, b+heightDisplay, self._im)
 

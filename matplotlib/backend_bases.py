@@ -18,6 +18,14 @@ from transforms import lbwh_to_bbox
 
 class RendererBase:
 
+    def open_group(self, s):
+        'open a grouping element with label s'
+        pass
+
+    def close_group(self, s):
+        'close a grouping element with label s'
+        pass
+    
     def get_canvas_width_height(self):
         'return the canvas width and height in display coords'
         return 1, 1

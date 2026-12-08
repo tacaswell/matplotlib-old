@@ -3,7 +3,7 @@ from __future__ import division, generators
 import math, sys
 
 from numerix import MLab, absolute, arange, array, asarray, ones, transpose, \
-     log10, Float
+     log10, Float, ravel
 
 import mlab
 from artist import Artist
@@ -27,7 +27,7 @@ from patches import Rectangle, Circle, Polygon, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bbox, Point, Value, Affine
-from transforms import  Log, Identity
+from transforms import  Func, LOG10, IDENTITY
 from transforms import get_bbox_transform, unit_bbox
 from font_manager import FontProperties
 
@@ -149,7 +149,9 @@ class _process_plot_var_args:
         else:
             color = self.colors[int(self.count % self.Ncolors)]
 
-        ret =  Line2D(arange(len(y)), y,
+        try: N=max(y.shape)
+        except AttributeError: N = len(y)
+        ret =  Line2D(arange(N), y,
                       color = color,
                       )
         self.set_lineprops(ret, **kwargs)
@@ -158,15 +160,20 @@ class _process_plot_var_args:
 
     def _plot_2_args(self, tup2, **kwargs):
         if is_string_like(tup2[1]):
+
             assert self.command == 'plot', 'fill needs at least 2 non-string arguments'
             y, fmt = tup2
             linestyle, marker, color = _process_plot_format(fmt)
-            ret =  Line2D(xdata=arange(len(y)), ydata=y,
+            try: N=max(y.shape)
+            except AttributeError: N = len(y)
+
+            ret =  Line2D(xdata=arange(N), ydata=y,
                           color=color, linestyle=linestyle, marker=marker,
                           )
             self.set_lineprops(ret, **kwargs)
             return ret
         else:
+
             x,y = tup2
             #print self.count, self.Ncolors, self.count % self.Ncolors
             if self.command == 'plot':
@@ -337,7 +344,7 @@ class Axes(Artist):
         self._axesPatch.set_transform(self.transAxes)
         self._axesPatch.set_linewidth(rcParams['axes.linewidth'])
         self.axison = True
-
+        self.cmap = None
 
     def add_artist(self, a):
         "Add any artist to the axes"
@@ -372,16 +379,25 @@ class Axes(Artist):
             self.update_datalim(xys)
         else:
             # the data are already using the data coord system - no
-            # transforms necessary
+            # transforms necessary            
+        
             minx, maxx = min(xdata), max(xdata)
             miny, maxy = min(ydata), max(ydata)
             if minx==maxx:
-                minx -= 0.001*minx
-                maxx += 0.001*maxx
+                if minx==0:
+                    minx -= 1
+                    maxx += 1
+                else:
+                    minx -= 0.001*abs(minx)
+                    maxx += 0.001*abs(maxx)
 
             if miny==maxy:
-                miny -= 0.001*miny
-                maxy += 0.001*maxy
+                if miny==0:
+                    miny -= 1
+                    maxy += 1
+                else:
+                    miny -= 0.001*abs(miny)
+                    maxy += 0.001*abs(maxy)
                 
             corners = ( (minx, miny), (maxx, maxy) )
             self.update_datalim(corners)
@@ -413,11 +429,12 @@ class Axes(Artist):
 
 
     def autoscale_view(self):
-
-        tup = self.xaxis.get_major_locator().autoscale()
+        locator = self.xaxis.get_major_locator()
+        tup = locator.autoscale()
         vmin, vmax = tup
         self.viewLim.intervalx().set_bounds(vmin, vmax)
-        tup = self.yaxis.get_major_locator().autoscale()
+        locator = self.yaxis.get_major_locator()
+        tup = locator.autoscale()
         vmin, vmax = tup
 
         self.viewLim.intervaly().set_bounds(vmin, vmax)
@@ -594,6 +611,7 @@ class Axes(Artist):
     def draw(self, renderer, *args, **kwargs):
         "Draw everything (plot lines, axes, labels)"
 
+        renderer.open_group('axes')
         self.transData.freeze()  # eval the lazy objects
         self.transAxes.freeze()  # eval the lazy objects
 
@@ -607,14 +625,15 @@ class Axes(Artist):
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
+        for c in self._collections:
+            c.draw(renderer)
+
         for p in self._patches:
             p.draw(renderer)
 
         for line in self._lines:
             line.draw(renderer)
 
-        for c in self._collections:
-            c.draw(renderer)
 
         for t in self._text:
             t.draw(renderer)
@@ -634,7 +653,7 @@ class Axes(Artist):
 
         self.transData.thaw()  # release the lazy objects
         self.transAxes.thaw()  # release the lazy objects
-
+        renderer.close_group('axes')
 
 
     def errorbar(self, x, y, yerr=None, xerr=None,
@@ -950,6 +969,7 @@ class Axes(Artist):
             
         if cmap is not None:
             X = cmap.array_as_rgb(X)
+            self.cmap = cmap
 
         im = Image(self.viewLim, self.dataLim, self.bbox)
         im.fromarray(X)
@@ -1117,6 +1137,8 @@ class Axes(Artist):
         self.yaxis.pan(numsteps)
 
 
+
+
     def pcolor(self, *args, **kwargs):
         """
         pcolor(C) - make a pseudocolor plot of matrix C
@@ -1178,18 +1200,19 @@ class Axes(Artist):
         
         Nx, Ny = X.shape
         
-
-        cmap = kwargs.get('cmap', ColormapJet(256))
-        cmin = MLab.min(MLab.min(C))
-        cmax = MLab.max(MLab.max(C))
-
+        cmap = kwargs.get('cmap')
+        if cmap is None:
+            cmap = ColormapJet(256)
+            cmap.auto_clim(C)
+        self.cmap = cmap
+        
         patches = []
 
         verts =  [ ( (X[i,j], Y[i,j]),     (X[i,j], Y[i+1,j]),
                      (X[i,j+1], Y[i+1,j]), (X[i,j+1], Y[i,j]))
                    for i in range(Nx-1)   for j in range(Ny-1)]
         
-        facecolors = [cmap.get_color_alpha(C[i,j], cmin, cmax, alpha=1) for i in range(Nx-1)  for j in range(Ny-1)]
+        facecolors = [cmap.get_color_alpha(C[i,j], alpha=1) for i in range(Nx-1)  for j in range(Ny-1)]
 
         if shading == 'faceted':
             edgecolors =  (0,0,0,1), 
@@ -1277,18 +1300,19 @@ class Axes(Artist):
         
 
         Nx, Ny = X.shape
-        
 
-        cmap = kwargs.get('cmap', ColormapJet(256))
-        cmin = MLab.min(MLab.min(C))
-        cmax = MLab.max(MLab.max(C))
+        cmap = kwargs.get('cmap')
+        if cmap is None:
+            cmap = ColormapJet(256)
+            cmap.auto_clim(C)
+        self.cmap = cmap
 
         patches = []
         
         for i in range(Nx-1):
             for j in range(Ny-1):
                 c = C[i,j]
-                color = cmap.get_color(c, cmin, cmax)
+                color = cmap.get_color(c)
                 left = X[i,j]
                 bottom = Y[i,j]
                 width = X[i,j+1]-left
@@ -1328,7 +1352,7 @@ class Axes(Artist):
         
           a.plot(x,y)            # plot Numeric arrays y vs x
           a.plot(x,y, 'bo')      # plot Numeric arrays y vs x with blue circles
-          a.plot(y)              # plot y using x = arange(len(y))
+          a.plot(y)              # plot y using x as index array 0..N-1
           a.plot(y, 'r+')        # ditto with red plusses
 
         An arbitrary number of x, y, fmt groups can be specified, as in 
@@ -1366,7 +1390,7 @@ class Axes(Artist):
             e = d
             
         assert(len(e))
-        self.plot(e, y, fmt, **kwargs)
+        ret = self.plot(e, y, fmt, **kwargs)
 
         span  = max(e)-min(e)
         hours  = span/SEC_PER_HOUR
@@ -1398,7 +1422,7 @@ class Axes(Artist):
         formatter = DateFormatter(fmt)
         self.xaxis.set_major_locator(locator)
         self.xaxis.set_minor_locator(formatter)        
-            
+        return ret
         
     def psd(self, x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
             window=mlab.window_hanning, noverlap=0):
@@ -1495,7 +1519,7 @@ class Axes(Artist):
 
     def scatter(self, x, y, s=3, c='b',
                 marker = 'o',
-                cmap=ColormapJet(),
+                cmap=None,
                 alpha=1.0):
         """
         Make a scatter plot of x versus y.  s is a size in points^2 a
@@ -1521,6 +1545,10 @@ class Axes(Artist):
         """
         if not self._hold: self.cla()
 
+        if cmap is None:
+            cmap = ColormapJet()
+
+        self.cmap = cmap
         syms =  { # a dict from symbol to (numsides, angle)           
             's' : (4, math.pi/4.0),  # square
             'o' : (20, 0),           # circle
@@ -1691,11 +1719,11 @@ class Axes(Artist):
         if value == 'log':
             self.xaxis.set_major_locator(LogLocator())
             self.xaxis.set_major_formatter(LogFormatter())
-            self.transData.set_funcx( Log() )
+            self.transData.get_funcx().set_type(LOG10)
         elif value == 'linear':
             self.xaxis.set_major_locator(AutoLocator())
             self.xaxis.set_major_formatter(ScalarFormatter())
-            self.transData.set_funcx( Identity() )
+            self.transData.get_funcx().set_type( IDENTITY )
         
 
     def set_xticklabels(self, labels, fontdict=None, **kwargs):
@@ -1741,11 +1769,11 @@ class Axes(Artist):
         if value == 'log':
             self.yaxis.set_major_locator(LogLocator())
             self.yaxis.set_major_formatter(LogFormatter())
-            self.transData.set_funcy(Log())
+            self.transData.get_funcy().set_type(LOG10)
         elif value == 'linear':
             self.yaxis.set_major_locator(AutoLocator())
             self.yaxis.set_major_formatter(ScalarFormatter())
-            self.transData.set_funcy(Identity())
+            self.transData.get_funcy().set_type(IDENTITY)
 
             
 
@@ -1949,6 +1977,7 @@ class Axes(Artist):
         self._set_artist_props(t)
         t.update_properties(override)
         self._text.append(t)
+        t.set_clip_box(self.bbox)
         return t
     
 

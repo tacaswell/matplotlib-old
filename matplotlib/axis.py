@@ -72,14 +72,15 @@ class Tick(Artist):
         self._pad = Value(pad)
         self._padPixels = self.figure.dpi*self._pad*Value(1/72.0)
 
+
         self.tick1line = self._get_tick1line(loc)
         self.tick2line = self._get_tick2line(loc)
         self.gridline = self._get_gridline(loc)        
+
         self.label1 = self._get_text1(loc)
         self.label = self.label1  # legacy name
-
         self.label2 = self._get_text2(loc)
-        
+
         self.gridOn = gridOn
         self.tick1On = tick1On
         self.tick2On = tick2On
@@ -120,6 +121,8 @@ class Tick(Artist):
         return self._loc
     
     def draw(self, renderer):
+
+        renderer.open_group(self.__name__)
         midPoint = self.get_view_interval().contains_open( self.get_loc() )
 
         if midPoint and self.tick1On: self.tick1line.draw(renderer)
@@ -129,8 +132,9 @@ class Tick(Artist):
 
         if self.label1On: self.label1.draw(renderer)
         if self.label2On: self.label2.draw(renderer)
-        #print 'axis draw', self.label1._x, self.label1._text, self.label1._transform.get_funcx()
-    
+
+        renderer.close_group(self.__name__)
+
     def set_xy(self, loc):
         'Set the location of tick in data coords with scalar loc'
         raise NotImplementedError('Derived must override')
@@ -163,7 +167,7 @@ class XTick(Tick):
     Contains all the Artists needed to make an x tick - the tick line,
     the label text and the grid line
     """
-    
+    __name__ = 'xtick'
     def _get_text1(self, loc):
         'Get the default Text instance'
         # the y loc is 3 points below the min of y axis
@@ -175,14 +179,16 @@ class XTick(Tick):
             verticalalignment='top',
             horizontalalignment='center',
             )
+
+
         trans = blend_xy_sep_transform( self.axes.transData,
-                                        self.axes.transAxes)
+                                            self.axes.transAxes)
         #offset the text downward with a post transformation
         transOffset = translation_transform(
             Value(0), Value(-1)*self._padPixels)
         trans.set_offset( (0,0), transOffset)
         t.set_transform( trans)
-        
+
         self._set_artist_props(t)
         return t
 
@@ -196,6 +202,7 @@ class XTick(Tick):
             verticalalignment='bottom',
             horizontalalignment='center',
             )
+
         trans = blend_xy_sep_transform( self.axes.transData,
                                         self.axes.transAxes)
         # offset the text upward with a post transformation
@@ -216,12 +223,8 @@ class XTick(Tick):
                     markersize=self._size,
                     )
 
-        #l.set_data_clipping(False)
         l.set_transform( blend_xy_sep_transform( self.axes.transData,
                                                  self.axes.transAxes) )
-
-
-        #l.set_clip_box(self.axes.bbox)
         self._set_artist_props(l)
         return l
 
@@ -235,10 +238,8 @@ class XTick(Tick):
                        markersize=self._size,
                        )
 
-        l.set_data_clipping(False)
         l.set_transform( blend_xy_sep_transform( self.axes.transData,
                                                  self.axes.transAxes) )
-
         self._set_artist_props(l)
         return l
 
@@ -252,7 +253,6 @@ class XTick(Tick):
                     )
         l.set_transform( blend_xy_sep_transform( self.axes.transData,
                                                  self.axes.transAxes) )
-        #l.set_data_clipping(False)
         self._set_artist_props(l)
 
         return l
@@ -283,7 +283,8 @@ class YTick(Tick):
     Contains all the Artists needed to make a Y tick - the tick line,
     the label text and the grid line
     """
-
+    __name__ = 'ytick'
+    
     # how far from the y axis line the right of the ticklabel are
     def _get_text1(self, loc):
         'Get the default Text instance'
@@ -298,10 +299,12 @@ class YTick(Tick):
         trans = blend_xy_sep_transform( self.axes.transAxes,
                                         self.axes.transData)
         # offset the text leftward with a post transformation
+
         transOffset = translation_transform(
             Value(-1)*self._padPixels, Value(0))
         trans.set_offset( (0,0), transOffset)
         t.set_transform( trans )
+        #t.set_transform( self.axes.transData )
         self._set_artist_props(t)
         return t
     
@@ -317,6 +320,7 @@ class YTick(Tick):
         trans = blend_xy_sep_transform( self.axes.transAxes,
                                         self.axes.transData)
         # offset the text rightward with a post transformation
+
         transOffset = translation_transform(
             self._padPixels, Value(0))
         trans.set_offset( (0,0), transOffset)
@@ -335,8 +339,6 @@ class YTick(Tick):
                        )
         l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
                                                  self.axes.transData) )
-        
-        l.set_data_clipping(False)
         self._set_artist_props(l)
         return l
     
@@ -351,8 +353,6 @@ class YTick(Tick):
 
         l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
                                                  self.axes.transData) )
-
-        l.set_data_clipping(False)
         self._set_artist_props(l)
         return l
     
@@ -367,8 +367,6 @@ class YTick(Tick):
 
         l.set_transform( blend_xy_sep_transform( self.axes.transAxes,
                                                  self.axes.transData) )
-
-        l.set_data_clipping(False)
         self._set_artist_props(l)
         return l
 
@@ -447,15 +445,19 @@ class Axis(Artist):
     def draw(self, renderer, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
 
+        renderer.open_group(__name__)
         ticklabelBoxes = []
-
+        
         majorTicks = self.get_major_ticks()
         majorLocs = self._majorLocator()
         majorLabels = [self._majorFormatter(val, i) for i, val in enumerate(majorLocs)]
 
         seen = {}
 
+        interval = self.get_view_interval()
         for tick, loc, label in zip(majorTicks, majorLocs, majorLabels):
+            if not interval.contains(loc): continue
+            #print loc, label, interval.get_bounds()
             seen[loc] = 1
             tick.update_position(loc)
             tick.set_label1(label)
@@ -470,6 +472,7 @@ class Axis(Artist):
         minorLabels = [self._minorFormatter(val, i) for i, val in enumerate(minorLocs)]
 
         for tick, loc, label in zip(minorTicks, minorLocs, minorLabels):
+            if not interval.contains(loc): continue
             if seen.has_key(loc): continue
             tick.update_position(loc)
             tick.set_label(label)
@@ -495,6 +498,8 @@ class Axis(Artist):
                 label = tick.label1
                 bbox_artist(label, renderer)
             bbox_artist(self._label, renderer)
+
+        renderer.close_group(__name__)
 
     def _get_label(self):
         raise NotImplementedError('Derived must override')
@@ -530,6 +535,7 @@ class Axis(Artist):
 
     def _copy_tick_props(self, src, dest):
         'Copy the props from src tick to dest tick'
+
         dest.label1.copy_properties(src.label1)
         dest.label2.copy_properties(src.label2)
 
@@ -548,12 +554,15 @@ class Axis(Artist):
         
     def get_major_ticks(self):
         'get the tick instances; grow as necessary'
+
         numticks = len(self._majorLocator())
+
         if len(self._majorTicks)<numticks:
             # update the new tick label properties from the old
             protoTick = self._majorTicks[0]
             for i in range(numticks-len(self._majorTicks)):
-                tick = self._get_tick(major=True)
+                #tick = self._get_tick(major=True)
+                tick = protoTick
                 if self._gridOnMajor: tick.gridOn = True
                 self._copy_tick_props(protoTick, tick)
                 self._majorTicks.append(tick)
@@ -590,7 +599,6 @@ class Axis(Artist):
             for tick in self._majorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMajor
                 
-
     
     def set_major_formatter(self, formatter):
         'Set the formatter of the major ticker'
@@ -663,7 +671,6 @@ class XAxis(Axis):
     __name__ = 'xaxis'
 
     def _get_tick(self, major):
-
         return XTick(self.axes, 0, '', major=major)
 
     def _get_label(self):

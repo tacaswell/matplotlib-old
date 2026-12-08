@@ -88,12 +88,12 @@ where funcx and funcy operatate on x and y.  The typical linear
 coordinate transformation maps one bounding box to another, with funcx
 and funcy both identity.  Eg,
 
-  transData = Transformation(viewLim, displayLim, Identity(), Identity()
+  transData = Transformation(viewLim, displayLim, Func(IDENTITY), Func(IDENTITY))
 
 maps the axes view limits to display limits.  If the xaxis scaling is
 changed to log, one simply calls
 
-  transData.set_funcx(Log())
+  transData.get_funcx.set_type(LOG10)
 
 For more general transformations including rotation, the Affine class
 is provided, which is constructed with 6 LazyValue instances:
@@ -178,7 +178,7 @@ but should use the helper functions defined in this module.
 The units/transform_unit.py code has many examples.
 """
 from _transforms import Value, Point, Bbox, Affine
-from _transforms import Identity, Log, FuncXY, PolarXY
+from _transforms import IDENTITY, LOG10, Func, FuncXY, PolarXY
 from _transforms import SeparableTransformation
 
 def zero(): return Value(0)
@@ -198,7 +198,7 @@ def identity_funcxy():
     """
     Get  funcxy instance that maps x,y -> x,y
     """
-    return FuncXY(Identity(), Identity())
+    return FuncXY(Func(IDENTITY), Func(IDENTITY))
 
 def identity_affine():
     """
@@ -211,7 +211,9 @@ def identity_transform():
     """
     Get an affine transformation that maps x,y -> x,y
     """
-    return SeparableTransformation(unit_bbox(), unit_bbox(), Identity(), Identity())
+    return SeparableTransformation(unit_bbox(), unit_bbox(),
+                                   Func(IDENTITY),
+                                   Func(IDENTITY))
 
 def translation_transform(tx, ty):
     """
@@ -238,10 +240,10 @@ def scale_sep_transform(sx, sy):
     bboxin = unit_bbox()
     bboxout = Bbox( Point( zero(), zero() ),
                     Point( sx, sy ) )
-    return SeparableTransformation( bboxin, bboxout,
-                                    Identity(),
-                                    Identity())
-
+    return SeparableTransformation(
+        bboxin, bboxout,
+        Func(IDENTITY), Func(IDENTITY))
+                                    
 def scale_translation_transform(tx, ty, sx, sy):
     """
     Return a pure scale and translation transformation; tx, ty, sx and
@@ -324,7 +326,8 @@ def get_bbox_transform(boxin, boxout):
     return the transform that maps transform one bounding box to
     another
     """
-    return SeparableTransformation(boxin, boxout, Identity(), Identity())
+    return SeparableTransformation(
+        boxin, boxout, Func(IDENTITY), Func( IDENTITY))
 
 
 def blend_xy_sep_transform(trans1, trans2):
@@ -344,7 +347,6 @@ def blend_xy_sep_transform(trans1, trans2):
 
     outboxx = trans1.get_bbox2()
     outboxy = trans2.get_bbox2()
-
 
     xminIn  =  inboxx.ll().x()
     xmaxIn  =  inboxx.ur().x()    

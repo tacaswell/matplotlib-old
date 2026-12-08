@@ -205,19 +205,23 @@ class IndexDateFormatter(Formatter):
     """
     Use with IndexLocator to cycle format strings by index.  
     """
-    def __init__(self, t, fmt, converter):
+    def __init__(self, t, fmt, converter=None):
         """
         t is a sequence of epoch dates.  fmt is a strftime format string
+
+        converter is a matplotlib.dates.DateConverter.  If your
+        datetimes are aready epoch, use None
         """
         self.t = t
         self.fmt = fmt
         self.converter = converter
 
     def __call__(self, x, pos):
-        'Return the label for time x'
+        'Return the label for time x at position pos'
         ind = int(x)
-        if ind>=len(t) or ind<=0: return ''
-        e = converter.epoch(t[ind])
+        if ind>=len(self.t) or ind<=0: return ''
+        if self.converter is not None: e = self.converter.epoch(self.t[ind])
+        else: e = self.t[ind]
         return time.strftime(self.fmt, time.localtime(e))
 
 
@@ -282,6 +286,7 @@ class LogFormatter(ScalarFormatter):
         fx = math.log10(x)
         isdecade = abs(fx-long(fx))<1e-10
         if not isdecade: s = ''
+        #if 0: pass
         elif x>10000: s= '%1.0e'%x
         #elif x<1: s = '$10^{%d}$'%fx
         #elif x<1: s =  '10^%d'%fx
@@ -317,10 +322,9 @@ class Locator(TickHelper):
         raise NotImplementedError('Derived must override')
 
     def autoscale(self):
-        'Try to choose the view limits intelligently'
-        raise NotImplementedError('Derived must override')
-
-
+        'autoscale the view limits'
+        self.verify_intervals()
+        return  self.dataInterval.get_bounds()
 
     def pan(self, numsteps):
         'Pan numticks (can be positive or negative)'
@@ -357,13 +361,8 @@ class IndexLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
         dmin, dmax = self.dataInterval.get_bounds()
-        return arange(offset, dmax+1, base)
+        return arange(dmin + self.offset, dmax+1, self.base)
 
-    def autoscale(self):
-        'autoscale the view limits'
-        self.verify_intervals()
-
-        return  self.dataInterval.get_bounds()
 
 class FixedLocator(Locator):
     """
@@ -376,6 +375,7 @@ class FixedLocator(Locator):
     def __call__(self):
         'Return the locations of the ticks'
         return self.locs
+
 
 class NullLocator(Locator):
     """
@@ -548,6 +548,7 @@ class MultipleLocator(Locator):
 
 def decade_down(x):
     'floor x to the nearest lower decade'
+
     lx = math.floor(math.log10(x))
     return 10**lx
 
@@ -556,11 +557,16 @@ def decade_up(x):
     lx = math.ceil(math.log10(x))
     return 10**lx
 
+def is_decade(x):
+    lx = math.log10(x)
+    return lx==int(lx)
+
 class LogLocator(Locator):
     """
     Determine the tick locations for log axes
     """
 
+    
     def __call__(self):
         'Return the locations of the ticks'
         self.verify_intervals()
@@ -590,10 +596,13 @@ class LogLocator(Locator):
         if vmax<vmin:
             vmin, vmax = vmax, vmin
         
+        
+        if not is_decade(vmin): vmin = decade_down(vmin)
+        if not is_decade(vmax): vmax = decade_up(vmax)
         if vmin==vmax:
             vmin = decade_down(vmin)
             vmax = decade_up(vmax)
-
+            
         return vmin, vmax
 
 class AutoLocator(Locator):

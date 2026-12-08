@@ -176,10 +176,10 @@ class RendererGTK(RendererBase):
 
         rows, cols, s = im.as_str()
         X = fromstring(s, UInt8)
-        X.shape = cols, rows, 4
+        X.shape = rows, cols, 4
         pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
                           has_alpha=1, bits_per_sample=8,
-                          width=rows, height=cols)
+                          width=cols, height=rows)
         try: pa = pb.get_pixels_array()
         except AttributeError: pa = pb.pixel_array
 
@@ -187,7 +187,7 @@ class RendererGTK(RendererBase):
 
         gc = self.new_gc()
         pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
-                              int(x), int(self.height-y), rows, cols,
+                              int(x), int(self.height-y), cols, rows,
                               gdk.RGB_DITHER_NONE, 0, 0)
 
             
@@ -486,13 +486,13 @@ class GraphicsContextGTK(GraphicsContextBase):
         else:
             self.gdkGC.line_style = gdk.LINE_SOLID
 
-    def set_foreground(self, fg):
+    def set_foreground(self, fg, isRGB=None):
         """
         Set the foreground color.  fg can be a matlab format string, a
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
         """
-        GraphicsContextBase.set_foreground(self, fg)
+        GraphicsContextBase.set_foreground(self, fg, isRGB)
         self.gdkGC.foreground = self._get_gdk_color()
 
     def set_graylevel(self, frac):
@@ -612,6 +612,7 @@ def new_figure_manager(num, *args, **kwargs):
 
 class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
     def __init__(self, figure):
+        self.pixmap_width, self.pixmap_height = -1, -1 
         FigureCanvasBase.__init__(self, figure)
         gtk.DrawingArea.__init__(self)
 
@@ -672,8 +673,23 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self._isConfigured = True
         return gtk.TRUE
         
-
     def draw(self):
+        if not self._doplot: return
+        drawable = self.window        
+        if drawable is None: return
+        
+        width = int(self.figure.bbox.width())
+        height = int(self.figure.bbox.height())
+
+        if width > self.pixmap_width or height > self.pixmap_height:
+            self._gpixmap = gtk.gdk.Pixmap(drawable, width, height)
+            self.pixmap_width  = width
+            self.pixmap_height = height
+
+        self.figure.draw( RendererGTK(self, self._gpixmap, self.figure.dpi) )
+        drawable.draw_drawable(self._ggc, self._gpixmap, 0, 0, 0, 0, width, height)
+
+    def _olddraw(self):
         if not self._doplot: return
         drawable = self.window        
         if drawable is None: return
@@ -792,6 +808,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
                 
     def realize(self, widget):
         if widget is None: return 
+        self._ggc = self.window.new_gc()
         colorManager.set_drawing_area(widget)
 
         self._isRealized = True

@@ -1,4 +1,4 @@
-import sys
+import sys, gc
 
 def error_msg(msg):
     print >>sys.stderr, msgs
@@ -24,7 +24,10 @@ class Gcf(object):
             if f != figManager: Gcf._activeQue.append(f)
 
         del Gcf.figs[num]
+        #print len(Gcf.figs.keys()), len(Gcf._activeQue)
         figManager.destroy()
+        gc.collect()
+        
     destroy = staticmethod(destroy)
     
     def has_fignum(num):

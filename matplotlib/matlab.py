@@ -11,6 +11,7 @@ Plotting commands
   cla      - clear current axes
   clf      - clear a figure window
   close    - close a figure window
+  colorbar - add a colorbar to the current figure
   cohere   - make a plot of coherence
   csd      - make a plot of cross spectral density
   errorbar - make an errorbar graph
@@ -184,6 +185,7 @@ def plotting():
     cla      - clear current axes
     clf      - clear a figure window
     close    - close a figure window
+    colorbar - add a colorbar to the current figure
     cohere   - make a plot of coherence
     csd      - make a plot of cross spectral density
     errorbar - make an errorbar graph
@@ -229,11 +231,11 @@ def get_current_fig_manager():
     return figManager
 
 def get_plot_commands(): return ('axes', 'axis', 'bar', 'cla', 'clf',
-'close', 'cohere', 'csd', 'errorbar', 'figlegend', 'figure', 'fill',
-'gca', 'gcf', 'get', 'hist', 'hold', 'imshow', 'legend', 'loglog', 'pcolor',
-'plot', 'psd', 'savefig', 'scatter', 'set', 'semilogx', 'semilogy',
-'show', 'specgram', 'stem', 'subplot', 'table', 'text', 'title',
-'xlabel', 'ylabel')
+'close', 'colorbar', 'cohere', 'csd', 'errorbar', 'figlegend',
+'figure', 'fill', 'gca', 'gcf', 'get', 'hist', 'hold', 'imshow',
+'legend', 'loglog', 'pcolor', 'plot', 'psd', 'savefig', 'scatter',
+'set', 'semilogx', 'semilogy', 'show', 'specgram', 'stem', 'subplot',
+'table', 'text', 'title', 'xlabel', 'ylabel')
 
 def raise_msg_to_str(msg):
     """msg is a return arg from a raise.  Join with new lines"""
@@ -404,6 +406,44 @@ def clf():
     manager.clf()
     draw_if_interactive()
 
+def colorbar(ax = None, tickfmt='%1.1f'):
+    """
+    Create a colorbar for axes ax (default gca())
+
+    tickfmt is a format string to format the colorbar ticks
+
+    return value is the colorbar axes instance
+    """
+    if ax is None:
+        ax = gca()
+
+    l,b,w,h = ax.get_position()
+
+    neww = 0.8*w
+    ax.set_position((l,b,neww,h))
+    cax = axes([l + 0.9*w, b, 0.1*w, h])
+
+    cmap = ax.cmap
+    N = 100
+    if cmap is None: cmap = ColormapJet(N)
+
+    if cmap.clim is None:
+        cmin, cmax = 0,100
+    else: cmin, cmax = cmap.clim
+    c = linspace(cmin,cmax,N)
+    C = array([c,c])
+    cax.pcolor(transpose(C), shading='flat', cmap=cmap)
+    cax.set_xticks([])
+    cax.yaxis.tick_right()
+    ticks = arange(0,N+1,20)
+    cax.set_yticks(ticks)
+
+    cticks = linspace(cmin, cmax, len(ticks))
+    cax.set_yticklabels(['%1.1f'%tick for tick in cticks])
+
+    # restore the current axes
+    axes(ax)
+    return cax
 
 def cohere(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
            window=mlab.window_hanning, noverlap=0):
@@ -668,6 +708,15 @@ def hist(x, bins=10, noplot=0, normed=0, bottom=0):
     counts normalized to form a probability distribtion, ie,
     n/(len(x)*dbin)
     
+
+    To control the properties of the returned patches, you can can
+    call any of the patch methods on those patches; see
+    matplotlib.patches and matplotlib.artist (the base class for
+    patches).  Eg
+
+    n, bins, patches = hist(x, 50, normed=1)
+    set(patches, 'facecolor', 'g', 'alpha', 0.75)
+
     """
     if noplot: return mlab.hist(x, bins, normed)
     else:
@@ -1214,16 +1263,13 @@ def semilogx(*args, **kwargs):
     semilog x are the same as the args to plot.  See help plot for
     more info    
     """
-    ret =  gca().semilogx(*args, **kwargs)
-    return ret
-    """
+    try: ret =  gca().semilogx(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
     else:
         draw_if_interactive()
         return ret
-    """
 
 def semilogy(*args, **kwargs):
     """

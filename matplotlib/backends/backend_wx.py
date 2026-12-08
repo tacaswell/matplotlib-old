@@ -20,6 +20,12 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.64  2004/06/07 12:34:41  jdh2358
+# fixed imaging size problems
+#
+# Revision 1.63  2004/06/01 14:26:57  jdh2358
+# fixed ticker bug
+#
 # Revision 1.62  2004/05/21 14:41:32  jdh2358
 # added frameon for figure
 #
@@ -263,7 +269,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.62 2004/05/21 14:41:32 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.64 2004/06/07 12:34:41 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -715,7 +721,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
                  int(w), int(h))
         self.unselect()
 
-    def set_foreground(self, fg):
+    def set_foreground(self, fg, isRGB=None):
         """
         Set the foreground color.  fg can be a matlab format string, a
         html hex color string, an rgb unit tuple, or a float between 0
@@ -728,7 +734,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         # Same goes for text foreground...
         DEBUG_MSG("set_foreground()", 1, self)
         self.select()
-        GraphicsContextBase.set_foreground(self, fg)
+        GraphicsContextBase.set_foreground(self, fg, isRGB)
 
         pen = self.GetPen()
         pen.SetColour(self.get_wxcolour())
@@ -882,6 +888,28 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         FigureBase.add_axis(self, a)
         DEBUG_MSG("add_axis()", 1, self)
         #a.set_fig_bgcolor(self._gray)
+
+    def connect(self, eventname, handler):
+        class Event: pass
+        
+        def press_left(event):
+            e = Event()
+            e.button=1
+            e.x = event.GetX()
+            e.y = event.GetY()
+            handler(None, e)
+
+        def motion(event):
+            e = Event()
+            e.x = event.GetX()
+            e.y = event.GetY()
+            handler(None, e)
+            
+        if eventname=='button_press_event':
+            EVT_LEFT_DOWN(self, press_left)
+        elif eventname=='motion_notify_event':
+            EVT_MOTION(self, motion)
+            
                
     def draw(self):
         """
@@ -891,7 +919,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         DEBUG_MSG("draw()", 1, self)
         self.renderer = RendererWx(self.bitmap, self.figure.dpi)
         self.figure.draw(self.renderer)
-        
+        self.gui_repaint()
         
     def gui_repaint(self):
         """
@@ -1073,6 +1101,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
         
     def _onLeftButtonDown(self, evt):
         """Start measuring on an axis."""
+        #print 'left down', evt, dir(evt)
         evt.Skip()
         
     def _onLeftButtonUp(self, evt):
@@ -1105,7 +1134,7 @@ def draw_if_interactive():
         figManager = Gcf.get_active()
         if figManager is not None:
             figManager.canvas.draw()
-            figManager.canvas.gui_repaint()            
+            #figManager.canvas.gui_repaint()            
 def show():
     """
     Current implementation assumes that matplotlib is executed in a PyCrust

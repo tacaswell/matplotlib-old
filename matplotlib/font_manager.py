@@ -403,7 +403,7 @@ dictionary can optionally be created.
         else: seen[fname] = 1
         if fontext == 'ttf':
             try:
-                font = ft2font.FT2Font(fname)
+                font = ft2font.FT2Font(str(fname))
             except RuntimeError:
                 print >> sys.stderr, "Could not open font file", fname
                 continue
@@ -611,7 +611,7 @@ Examples:
         """Return the name of the font that best matches the font
 properties.
 """
-        return ft2font.FT2Font(fontManager.findfont(self)).family_name
+        return ft2font.FT2Font(str(fontManager.findfont(self))).family_name
 
     def get_style(self):
         """Return the font style.  Values are: normal, italic or oblique.

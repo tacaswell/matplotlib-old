@@ -2,6 +2,7 @@ from __future__ import division
 import sys
 from cbook import True, False
 from transforms import identity_transform
+
 class Artist:
     """
     Abstract base class for someone who renders into a Figure
@@ -9,6 +10,7 @@ class Artist:
 
     aname = 'Artist'
     def __init__(self):
+
         self.figure = None
         self._transform = identity_transform()
         self._transformSet = False
@@ -17,6 +19,7 @@ class Artist:
         self.clipbox = None
         self._clipon = False
         self._lod = False
+
     def is_transform_set(self):
         'Artist has transform explicity let'                
         return self._transformSet

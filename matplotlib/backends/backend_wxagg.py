@@ -54,7 +54,7 @@ class FigureCanvasWxAgg(FigureCanvasWx):
         image.SetData(s)
         self.bitmap = image.ConvertToBitmap()
 
-        #self.gui_repaint()
+        self.gui_repaint()
 
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',

@@ -11,12 +11,10 @@ from backend_agg import FigureCanvasAgg
 import os.path
 
 import matplotlib
-
-from matplotlib import rcParams
-
 from matplotlib.cbook import is_string_like,  enumerate, True, False
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
-     FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors, MplEvent
+     FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors, \
+     MplEvent
 
 from matplotlib.figure import Figure
 from matplotlib._matlab_helpers import Gcf
@@ -24,7 +22,11 @@ from matplotlib.numerix import asarray
 
 import matplotlib.windowing as windowing
 
-import warnings
+rcParams = matplotlib.rcParams
+verbose = matplotlib.verbose
+
+
+backend_version = Tk.TkVersion
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi

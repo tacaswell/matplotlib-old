@@ -44,7 +44,6 @@ VERBOSE = False  # insert lots of diagnostic prints in extension code
 
 ## You shouldn't need to customize below this point
 
-
 from distutils.core import setup
 import sys,os
 import glob
@@ -135,6 +134,7 @@ if BUILD_TKAGG:
     else:
         BUILD_AGG = 1
         build_tkagg(ext_modules, packages)
+
 
 if BUILD_AGG:
     build_agg(ext_modules, packages)

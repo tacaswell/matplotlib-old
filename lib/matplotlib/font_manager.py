@@ -64,7 +64,7 @@ X11FontDirectories  = [
     # common application, not really useful
     "/usr/lib/openoffice/share/fonts/truetype/",
     # documented as a good place to install new fonts...
-    "/usr/share/fonts",
+    "/usr/share/fonts/",
     # okay, now the OS X variants...
     "~/Library/Fonts/",
     "/Library/Fonts/",
@@ -132,12 +132,12 @@ def x11FontDirectory():
     else:
         fontpaths = []
         #def add(arg, directory, files):
-        def add(directory):
+        def add(arg,directory,files):
             fontpaths.append(directory)
         for fontdir in X11FontDirectories:
             try:
                 if os.path.isdir(fontdir):
-                    os.path.walk(fontdir, add, ())
+                    os.path.walk(fontdir, add, None)
             except (IOError, OSError, TypeError, ValueError):
                 pass
         return fontpaths
@@ -408,15 +408,14 @@ dictionary can optionally be created.
             try:
                 font = ft2font.FT2Font(str(fpath))
             except RuntimeError:
-                print >> sys.stderr, "Could not open font file", fpath
+                verbose.report_error("Could not open font file", fpath)
                 continue
             prop = ttfFontProperty(font)
         elif fontext == 'afm':
             try:
-                #print 'parsing', fpath
                 font = afm.AFM(file(fpath))
             except RuntimeError:
-                print >> sys.stderr, "Could not open font file", fpath
+                verbose.report_error("Could not open font file", fpath)
                 continue
             prop = afmFontProperty(font)
         add_filename(fontdict, prop, fpath)
@@ -549,6 +548,7 @@ Examples:
                  weight = None,
                  stretch= None,
                  size   = None,
+                 fname = None, # if this is set, it's a hardcoded filename to use
                  ):
 
 
@@ -568,12 +568,13 @@ Examples:
         self.__stretch = stretch
         self.__size    = size
         self.__parent_size = fontManager.get_default_size()
-
+        self.fname = fname
+        
     def __hash__(self):
         return hash( (
             tuple(self.__family), self.__style, self.__variant,
             self.__weight, self.__stretch, self.__size,
-            self.__parent_size))
+            self.__parent_size, self.fname))
 
     def __str__(self):
         return str((self.__family, self.__style, self.__variant,
@@ -646,7 +647,7 @@ set_family() method.
         #  Remove family names from list of font names.
         for name in names[:]:
             if name.lower() in font_family:
-                print >> sys.stderr, msg % name
+                verbose.report_error( msg % name)
                 while name in names:
                     names.remove(name.lower())
 
@@ -749,6 +750,7 @@ font dictionary can act like a font cache.
                 else:
                     paths.append(ttfpath)
 
+        verbose.report('font search path %s'%(str(paths)))
         #  Load TrueType fonts and create font dictionary.
         
         self.ttffiles = findSystemFonts(paths) + findSystemFonts()
@@ -776,10 +778,10 @@ Delete this file to have matplotlib rebuild the cache."""
         def rebuild():
             self.ttfdict = createFontDict(self.ttffiles)
             pickle.dump(self.ttfdict, file(ttfcache, 'w'))
-            print cache_message % ttfcache
+            verbose.report(cache_message % ttfcache)
             
         try:
-            self.ttfdict = pickle.load(file(ttfcache))            
+            self.ttfdict = pickle.load(file(ttfcache))
         except:
             rebuild()
         else:
@@ -788,7 +790,7 @@ Delete this file to have matplotlib rebuild the cache."""
                 if not os.path.exists(fname):
                     rebuild()
                     break
-
+            verbose.report('loaded ttfcache file %s'%ttfcache)
             
 
 
@@ -824,6 +826,7 @@ Currently not implemented."""
         #  !!!!  Needs implementing
         raise NotImplementedError
 
+    
     def findfont(self, prop, fontext='ttf'):
 
         """Search the font dictionary for a font that exactly or closely
@@ -843,7 +846,11 @@ documentation for a description of the font finding algorithm.
 Delete this file to have matplotlib rebuild the cache."""
 
         debug = False
-
+        if prop.fname is not None:
+            fname = prop.fname
+            verbose.report('findfont returning %s'%fname, 'debug')
+            return fname
+        
         if   fontext == 'ttf':
             fontdict = self.ttfdict
         elif fontext == 'afm':
@@ -859,7 +866,7 @@ Delete this file to have matplotlib rebuild the cache."""
                 except:
                     self.afmdict = createFontDict(self.afmfiles, fontext='afm')
                     pickle.dump(self.afmdict, file(afmcache, 'w'))
-                    print cache_message % afmcache
+                    verbose.report(cache_message % afmcache)
             fontdict = self.afmdict
 
         name    = prop.get_family()[0]
@@ -869,10 +876,11 @@ Delete this file to have matplotlib rebuild the cache."""
         stretch = prop.get_stretch()
         size    = str(prop.get_size_in_points())
 
+
         try:
             fname = fontdict[name][style][variant][weight][stretch][size]
-            if debug:
-                print 'Cache:', name, style, variant, weight, stretch, size
+            verbose.report('\tfindfont cached %(name)s, %(style)s, %(variant)s, %(weight)s, %(stretch)s, %(size)s'%locals(), 'debug')
+            verbose.report('findfont returning %s'%fname, 'debug')
             return fname
         except KeyError:
             pass
@@ -882,24 +890,21 @@ Delete this file to have matplotlib rebuild the cache."""
             if font.has_key(name):
                 font = font[name]
             else:
-                if debug:
-                    print name
+                verbose.report('\tfindfont failed %(name)s'%locals(), 'debug')
                 continue
-
+                
             if font.has_key(style):
                 font = font[style]
             elif style == 'italics' and font.has_key('oblique'):
                 font = font['oblique']
             else:
-                if debug:
-                    print name, style
+                verbose.report('\tfindfont failed %(name)s, %(style)s'%locals(), 'debug')
                 continue
 
             if font.has_key(variant):
                 font = font[variant]
             else:
-                if debug:
-                    print name, style, variant
+                verbose.report('\tfindfont failed %(name)s, %(style)s, %(variant)s'%locals(), 'debug')
                 continue
 
             if not font.has_key(weight):
@@ -910,8 +915,7 @@ Delete this file to have matplotlib rebuild the cache."""
             if font.has_key(stretch):
                 font = font[stretch]
             else:
-                if debug:
-                    print name, style, variant, weight, stretch
+                verbose.report('\tfindfont failed %(name)s, %(style)s, %(variant)s %(weight)s, %(stretch)s'%locals(), 'debug')
                 continue
 
             if font.has_key('scalable'):
@@ -919,27 +923,20 @@ Delete this file to have matplotlib rebuild the cache."""
             elif font.has_key(size):
                 fname = font[size]
             else:
-                if debug:
-                    print name, style, variant, weight, stretch, size
+                verbose.report('\tfindfont failed %(name)s, %(style)s, %(variant)s %(weight)s, %(stretch)s, %(size)s'%locals(), 'debug')                
                 continue
 
             fontkey = FontKey(name, style, variant, weight, stretch, size)
             add_filename(fontdict, fontkey, fname)
-            if debug:
-                print 'Found:', name, style, variant, weight, stretch, size
-            
+            verbose.report('\tfindfont found %(name)s, %(style)s, %(variant)s %(weight)s, %(stretch)s, %(size)s'%locals(), 'debug')
+            verbose.report('findfont returning %s'%fname, 'debug')
+                
             return fname
 
-        if debug:
-            print name, style, variant, weight, stretch, size
         fontkey = FontKey(name, style, variant, weight, stretch, size)
         add_filename(fontdict, fontkey, self.defaultFont)
-        print >> sys.stderr, 'Could not match %s, %s, %s.  Returning %s' % (name, style, variant, self.defaultFont)
+        verbose.report_error('Could not match %s, %s, %s.  Returning %s' % (name, style, variant, self.defaultFont))
 
         return self.defaultFont
-        #raise KeyError, """Cannot match font family with known fonts.
-        #Please set the environment variable TTFPATH or AFMPATH to your fonts.
-        #"""+str(prop.get_family())
-
 
 fontManager = FontManager()

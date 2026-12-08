@@ -9,32 +9,58 @@ The following matlab compatible commands are provided by
 Plotting commands
 
   axes     - Create a new axes
+  axhline  - draw a horizontal line across axes
+  axvline  - draw a vertical line across axes
+  axhspan  - draw a horizontal bar across axes
+  axvspan  - draw a vertical bar across axes 
   axis     - Set or return the current axis limits
   bar      - make a bar chart
+  barh     - a horizontal bar chart  
   cla      - clear current axes
   clf      - clear a figure window
   close    - close a figure window
+  colorbar - add a colorbar to the current figure
   cohere   - make a plot of coherence
-  csd      - make a plot of cross spectral density
+  csd      - make a plot of cross spectral density  
+  draw     - Force a redraw of the current figure
   errorbar - make an errorbar graph
+  figlegend - make legend on the figure rather than the axes
+  figimage  - make a figure image
+  figtext   - add text in figure coords
   figure   - create or change active figure
+  fill     - make filled polygons
   gca      - return the current axes
   gcf      - return the current figure
+  gci      - get the current image, or None
   get      - get a handle graphics property
+  gray     - set the current colormap to gray
+  jet      - set the current colormap to jet
   hist     - make a histogram
+  hold     - set the axes hold state
+  legend   - make an axes legend
   loglog   - a log log plot
+  imread   - load image file into array
+  imshow   - plot image data
   pcolor   - make a pseudocolor plot
   plot     - make a line plot
   psd      - make a plot of power spectral density
+  rc       - control the default params
   savefig  - save the current figure
   scatter  - make a scatter plot
   set      - set a handle graphics property
   semilogx - log x axis
   semilogy - log y axis
   show     - show the figures
+  specgram - a spectrogram plot
+  stem     - make a stem plot
   subplot  - make a subplot (numrows, numcols, axesnum)
+  table    - add a table to the plot
   text     - add some text at location x,y to the current axes
   title    - add a title to the current axes
+  xlim     - set/get the xlimits
+  ylim     - set/get the ylimits
+  xticks   - set/get the xticks
+  yticks   - set/get the yticks
   xlabel   - add an xlabel to the current axes
   ylabel   - add a ylabel to the current axes
 
@@ -114,16 +140,12 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.63.4'
-__revision__ = '$Revision: 1.2 $'
-__date__     = '$Date: 2004/09/28 16:36:54 $'
+__version__  = '0.64'
+__revision__ = '$Revision: 1.13 $'
+__date__     = '$Date: 2004/11/04 15:09:07 $'
 
 import sys, os
 import distutils.sysconfig
-
-def warn(s):
-    'issue a warning'
-    print >> sys.stderr, s
 
 
 """
@@ -165,26 +187,30 @@ class Verbose:
     A class to handle reporting.  Set the fileo attribute to any file
     instance to handle the output.  Default is sys.stdout
     """
-    levels = ('silent', 'helpful', 'annoying')
+    levels = ('silent', 'error', 'helpful', 'debug', 'debug-annoying')
     vald = dict( [(level, i) for i,level in enumerate(levels)])
-    
+
+    # parse the verbosity from the command line; flags look like
+    # --verbose-error or --verbose-helpful
+    _commandLineVerbose = None
+    for arg in sys.argv[1:]:
+        if not arg.startswith('--verbose-'): continue
+        _commandLineVerbose = arg[10:]
+        
+        
     def __init__(self, level):
         self.set_level(level)
         self.fileo = sys.stdout
+        self.erro = sys.stderr
         
     def set_level(self, level):
         'set the verbosity to one of the Verbose.levels strings'
-        assert level in self.levels
+
+        if self._commandLineVerbose is not None:
+            level = self._commandLineVerbose
+        if level not in self.levels:
+            raise ValueError('Illegal verbose string "%s".  Legal values are %s'%(level, self.levels))
         self.level = level
-
-    def silent(self):
-        return self.level=='silent'
-
-    def helpful(self):
-        return self.vald[self.level]>=self.vald['helpful']
-
-    def annoying(self):
-        return self.vald[self.level]>=self.vald['annoying']
 
     def report(self, s, level='helpful'):
         """
@@ -194,6 +220,17 @@ class Verbose:
         """
         if self.ge(level):
             print >>self.fileo, s
+            return True
+        return False
+
+    def report_error(self, s):
+        """
+        print message s to self.fileo if self.level>=level.  Return
+        value indicates whether a message was issued
+        
+        """
+        if self.ge('error'):
+            print >>self.erro, s
             return True
         return False
 
@@ -222,8 +259,11 @@ class Verbose:
     def ge(self, level):
         'return true if self.level is >= level'
         return self.vald[self.level]>=self.vald[level]
+
         
-verbose=Verbose('silent')  # silent until rc is parsed
+verbose=Verbose('error')  
+
+
 
 def get_home():
     """
@@ -400,6 +440,21 @@ def validate_verbose_fileo(s):
             verbose.fileo = fileo
     return verbose.fileo
 
+def validate_verbose_erro(s):
+    d = {'sys.stdout':sys.stdout,
+         'sys.stderr':sys.stderr,
+         }
+    if d.has_key(s): verbose.erro = d[s]
+    else:
+        try: erro = file(s, 'w')
+        except IOError:
+            raise ValueError('Verbose object could not open log file "%s" for writing.\nCheck your matplotlibrc verbose.erro setting'%s)
+        
+
+        else:
+            verbose.erro = erro
+    return verbose.erro
+
 # a map from key -> value, converter
 defaultParams = {
     'backend'           : ['GTK', str],
@@ -411,7 +466,8 @@ defaultParams = {
 
     # the verbosity setting
     'verbose.level'           : ['silent', validate_verbose],
-    'verbose.fileo'           : ['sys.stdout', validate_verbose_fileo],        
+    'verbose.fileo'           : ['sys.stdout', validate_verbose_fileo],
+    'verbose.erro'            : ['sys.stderr', validate_verbose_erro],            
 
     # line props    
     'lines.linewidth'   : [0.5, validate_float],     # line width in points
@@ -469,6 +525,8 @@ defaultParams = {
     'axes.grid'         : [False, validate_bool],   # display grid or not
     'axes.labelsize'    : ['medium', validate_fontsize], # fontsize of the x any y labels
     'axes.labelcolor'   : ['k', validate_color],    # color of axis label
+
+    'polaraxes.grid'         : [True, validate_bool],   # display grid or not    
 
     # tick properties
     'tick.major.size'   : [5, validate_float],      # major tick size in points
@@ -533,7 +591,7 @@ def matplotlib_fname():
     path =  get_data_path() # guaranteed to exist or raise
     fname = os.path.join(path, '.matplotlibrc')
     if not os.path.exists(fname):
-        print >> sys.stderr, 'Could not find .matplotlibrc; using defaults'
+        verbose.report_error('Could not find .matplotlibrc; using defaults')
     return fname
 
 
@@ -554,7 +612,7 @@ def rc_params():
     if not os.path.exists(fname):
         message = 'could not find rc file; returning defaults'
         ret =  dict([ (key, tup[0]) for key, tup in defaultParams.items()])
-        verbose.report(message)
+        verbose.report_error(message)
         return ret
         
     cnt = 0
@@ -565,18 +623,18 @@ def rc_params():
         if line.startswith('#'): continue
         tup = line.split(':',1)
         if len(tup) !=2:
-            print >>sys.stderr, 'Illegal line #%d\n\t%s\n\tin file "%s"' % (cnt, line, fname)
+            verbose.report_error('Illegal line #%d\n\t%s\n\tin file "%s"' % (cnt, line, fname))
             continue
 
         key, val = tup
         key = key.strip()
         if key in deprecated_map.keys():
             alt = deprecated_map[key]
-            warn('%s is deprecated in .matplotlibrc - use %s instead.' % (key, alt))
+            verbose.report_error('%s is deprecated in .matplotlibrc - use %s instead.' % (key, alt))
             key = alt
             
         if not defaultParams.has_key(key):
-            print >>sys.stderr, 'Bad key "%s" on line %d in %s' % (key, cnt, fname)
+            verbose.report_error('Bad key "%s" on line %d in %s' % (key, cnt, fname))
             continue
 
         
@@ -588,7 +646,7 @@ def rc_params():
         val = val.strip()
         try: cval = converter(val)   # try to convert to proper type or raise
         except Exception, msg:
-            print >>sys.stderr, 'Bad val "%s" on line #%d\n\t"%s"\n\tin file "%s"\n\t%s' % (val, cnt, line, fname, msg)
+            verbose.report_error('Bad val "%s" on line #%d\n\t"%s"\n\tin file "%s"\n\t%s' % (val, cnt, line, fname, msg))
             continue
         else:
             # Alles Klar, update dict
@@ -597,6 +655,7 @@ def rc_params():
     # strip the conveter funcs and return
     ret =  dict([ (key, tup[0]) for key, tup in defaultParams.items()])
     verbose.report('loaded rc file %s'%fname)
+
     return ret
 
 
@@ -697,15 +756,22 @@ def rcdefaults():
 # Allow command line access to the backend with -d (matlab compatible
 # flag)
 
+_knownBackends = {
+    'PS':1, 'GTK':1, 'Template':1, 'GD':1,
+    'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
+    'TkAgg':1, 'WXAgg':1, 'FltkAgg':1, 'Cairo':1, 'GTKCairo':1,}
+
 if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
+    known = _knownBackends.keys()
     for s in sys.argv[1:]:
         if s.startswith('-d'):  # look for a -d flag
-            rcParams['backend'] = s[2:].strip()
-            break
+            name = s[2:].strip()
+            # we don't want to assume all -d flags are backends, eg -debug
+            if name in  known:
+                rcParams['backend'] = name            
+                break
+            
 
-_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1,
-                  'WX':1, 'Paint':1, 'Agg':1, 'GTKAgg':1, 'SVG':1,
-                  'TkAgg':1, 'WXAgg':1, 'FltkAgg':1,}
 
 def use(arg):
     """
@@ -713,8 +779,8 @@ def use(arg):
     """
     
     if not _knownBackends.has_key(arg):
-        print >>sys.stderr, 'unrecognized backend %s.\n' % arg +\
-              'Use one of %s' % ', '.join( _knownBackends.keys() )
+        verbose.report_error('unrecognized backend %s.\n' % arg +\
+              'Use one of %s' % ', '.join( _knownBackends.keys() ))
         sys.exit()
     rcParams['backend'] = arg
 
@@ -744,3 +810,6 @@ def tk_window_focus():
 
 
 
+verbose.report('matplotlib version %s'%__version__)
+verbose.report('verbose.level %s'%verbose.level)
+verbose.report('interactive is %s'%rcParams['interactive'])

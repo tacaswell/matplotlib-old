@@ -1,13 +1,15 @@
 from __future__ import division
 
-import os, sys, math
+import os, math
+import sys
+def _fn_name(): return sys._getframe(1).f_code.co_name
 
 try:
     import pygtk
     pygtk.require('2.0')
 except:
-    print sys.exc_info()[1]
-    raise SystemExit('PyGTK version 1.99.16 or greater is required to run the GTK/GTKAgg Matplotlib backend')
+    print >> sys.stderr, sys.exc_info()[1] # can't use verbose(), until its imported!
+    raise SystemExit('PyGTK version 1.99.16 or greater is required to run the GTK Matplotlib backends')
 
 import gobject
 import gtk
@@ -16,10 +18,13 @@ if gtk.pygtk_version < version_required:
     raise SystemExit ("PyGTK %d.%d.%d is installed\n"
                       "PyGTK %d.%d.%d or later is required"
                       % (gtk.pygtk_version + version_required))
+backend_version = "%d.%d.%d" % gtk.pygtk_version
+
 from gtk import gdk
 import pango
 
 import matplotlib
+from matplotlib import verbose
 from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, ones, nx
 
@@ -35,13 +40,20 @@ from matplotlib.figure import Figure
 
 try: from matplotlib.mathtext import math_parse_s_ft2font
 except ImportError:
-    print >>sys.stderr, 'backend_gtk could not import mathtext (build with ft2font)'
+    verbose.report_error('backend_gtk could not import mathtext (build with ft2font)')
     useMathText = False
 else: useMathText = True
+
+DEBUG = False
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
 PIXELS_PER_INCH = 96
+
+
+# Image formats that this backend supports - for FileChooser and print_figure()
+IMAGE_FORMAT          = ['eps', 'jpg', 'png', 'ps', 'svg']
+IMAGE_FORMAT_DEFAULT  = 'png'
 
 
 cursord = {
@@ -51,41 +63,11 @@ cursord = {
     cursors.SELECT_REGION : gtk.gdk.Cursor(gtk.gdk.TCROSS),
     }
 
-class ColorManagerGTK:
-    _cached = {}  # a map from get_color args to colors
-    _cmap = None
-    
-    def set_drawing_area(self, da):
-        self._cmap = da.get_colormap()
+# ref gtk+/gtk/gtkwidget.h
+def GTK_WIDGET_DRAWABLE(w): flags = w.flags(); return flags & gtk.VISIBLE !=0 and flags & gtk.MAPPED != 0
 
-    def get_color(self, rgb):
-        """
-        RGB is a unit RGB tuple, return a gtk.gdk.Color
-        """
-
-        try: return self._cached[tuple(rgb)]
-        except KeyError: pass
-        
-        if self._cmap is None:
-            raise RuntimeError('First set the drawing area!')
-
-        #print 'rgb is', rgb
-        r,g,b = rgb
-        color = self._cmap.alloc_color(int(r*65025),int(g*65025),int(b*65025))
-        self._cached[tuple(rgb)] = color
-        return color
-
-    def get_rgb(self, color):
-        """
-        RGB is a unit RGB tuple, return a gtk.gdk.Color
-        """
-
-        return [val/65535 for val in (color.red, color.green, color.blue)]
-
-colorManager = ColorManagerGTK()
 
 class RendererGTK(RendererBase):
-
     fontweights = {
         100          : pango.WEIGHT_ULTRALIGHT,
         200          : pango.WEIGHT_LIGHT,
@@ -118,17 +100,17 @@ class RendererGTK(RendererBase):
     offsetd = {}  # a map from text prop tups to text offsets
     rotated = {}  # a map from text prop tups to rotated text pixbufs
 
-    def __init__(self, gtkDA, gdkDrawable, dpi):
+    def __init__(self, gtkDA, gdkDrawable, width, height, dpi):
         self.gtkDA = gtkDA
         self.gdkDrawable = gdkDrawable
-        self.width, self.height = self.gdkDrawable.get_size()
+        self.width, self.height = width, height
         self.dpi = dpi
 
     def flipy(self):
         return True
 
-    def offset_text_height(self):
-        return True
+    #def offset_text_height(self): # no longer used?
+    #    return True
 
     def get_text_width_height(self, s, prop, ismath):
         """
@@ -160,13 +142,14 @@ class RendererGTK(RendererBase):
         w, h = int(width)+1, int(height)+1
         a1, a2 = int(angle1*64), int(angle2*64)
         
-        if rgbFace is not None:
-            edgecolor = gc.gdkGC.foreground
-            facecolor = colorManager.get_color(rgbFace)
-            gc.gdkGC.foreground = facecolor
+        if rgbFace:
+            saveColor = gc.gdkGC.foreground
+            gc.gdkGC.foreground = gc.rgb_to_gdk_color(rgbFace)
+            #gc.gdkGC.foreground = colorManager.get_gdk_color(rgbFace)
             self.gdkDrawable.draw_arc(gc.gdkGC, True, x, y, w, h, a1, a2)
-            gc.gdkGC.foreground = edgecolor
+            gc.gdkGC.foreground = saveColor
         self.gdkDrawable.draw_arc(gc.gdkGC, False, x, y, w, h, a1, a2)
+
 
     def draw_image(self, x, y, im, origin, bbox):
         """
@@ -175,9 +158,12 @@ class RendererGTK(RendererBase):
         the distance from the origin.  That is, if origin is upper, y
         is the distance from top.  If origin is lower, y is the
         distance from bottom
-        """
-        #print 'draw_image'
 
+        origin is 'upper' or 'lower'
+
+        bbox is a matplotlib.transforms.BBox instance for clipping, or
+        None
+        """
         if bbox is not None:
             l,b,w,h = bbox.get_bounds()
             #rectangle = (int(l), self.height-int(b+h),
@@ -198,7 +184,7 @@ class RendererGTK(RendererBase):
         except AttributeError:
             pa = pb.pixel_array
         except RuntimeError, exc: #  pygtk was not compiled with Numeric Python support
-            print >>sys.stderr, 'Error:', exc
+            verbose.report_error('Error: %s' % exc)
             return
 
         pa[:,:,:] = X
@@ -224,8 +210,8 @@ class RendererGTK(RendererBase):
     def draw_lines(self, gc, x, y):
         x = x.astype(nx.Int16)
         y = self.height*ones(y.shape, nx.Int16) - y.astype(nx.Int16)  
-
         self.gdkDrawable.draw_lines(gc.gdkGC, zip(x,y))
+        
 
     def draw_point(self, gc, x, y):
         """
@@ -233,6 +219,7 @@ class RendererGTK(RendererBase):
         """
         self.gdkDrawable.draw_point(
             gc.gdkGC, int(x), self.height-int(y))
+
 
     def draw_polygon(self, gc, rgbFace, points):
         """
@@ -244,13 +231,12 @@ class RendererGTK(RendererBase):
 
         """
         points = [(int(x), self.height-int(y)) for x,y in points]
-        if rgbFace is not None:
-            edgecolor = gc.gdkGC.foreground
-            facecolor = colorManager.get_color(rgbFace)
-            gc.gdkGC.foreground = facecolor
+        if rgbFace:
+            saveColor = gc.gdkGC.foreground
+            gc.gdkGC.foreground = gc.rgb_to_gdk_color(rgbFace)
+            #gc.gdkGC.foreground = colorManager.get_gdk_color(rgbFace)
             self.gdkDrawable.draw_polygon(gc.gdkGC, True, points)
-            gc.gdkGC.foreground = edgecolor
-
+            gc.gdkGC.foreground = saveColor
         self.gdkDrawable.draw_polygon(gc.gdkGC, False, points)
 
 
@@ -264,19 +250,91 @@ class RendererGTK(RendererBase):
         #x, y = int(x), self.height-int(math.ceil(y+height))
         w, h = int(math.ceil(width)), int(math.ceil(height))
 
-
-        if rgbFace is not None:
-            edgecolor = gc.gdkGC.foreground
-            facecolor = colorManager.get_color(rgbFace)
-            gc.gdkGC.foreground = facecolor
+        if rgbFace:
+            saveColor = gc.gdkGC.foreground
+            gc.gdkGC.foreground = gc.rgb_to_gdk_color(rgbFace)
+            #gc.gdkGC.foreground = colorManager.get_gdk_color(rgbFace)
             self.gdkDrawable.draw_rectangle(gc.gdkGC, True, x, y, w, h)
-            gc.gdkGC.foreground = edgecolor
-            
+            gc.gdkGC.foreground = saveColor
         self.gdkDrawable.draw_rectangle(gc.gdkGC, False, x, y, w, h)
 
 
-    #def _draw_rotated_text(self, gc, x, y, s, prop, angle, ismath): # ismath is not used
-    def _draw_rotated_text(self, gc, x, y, s, prop, angle): # ismath is not used
+    def draw_text(self, gc, x, y, s, prop, angle, ismath):
+        x, y = int(x), int(y)
+
+        if angle not in (0,90):
+            verbose.report_error('The GTK backend cannot draw text at a %i degree angle, try GtkAgg instead' % angle)
+
+        elif ismath:
+            self._draw_mathtext(gc, x, y, s, prop, angle)
+
+        elif angle==90:
+            self._draw_rotated_text(gc, x, y, s, prop, angle)
+
+        else:
+            layout = self.get_pango_layout(s, prop)
+            inkRect, logicalRect = layout.get_pixel_extents()
+            l, b, w, h = inkRect
+
+            self.gdkDrawable.draw_layout(gc.gdkGC, x=x, y=y-h-b,
+                                         layout=layout)
+
+        
+    def _draw_mathtext(self, gc, x, y, s, prop, angle):
+
+        size = prop.get_size_in_points()
+        width, height, fonts = math_parse_s_ft2font(
+            s, self.dpi.get(), size)
+
+        if angle==90:
+            width, height = height, width
+        
+        rgb = gc.get_rgb()
+        #rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha())
+
+        imw, imh, s = fonts[0].image_as_str()
+        N = imw*imh
+
+        # a numpixels by num fonts array
+        Xall = zeros((N,len(fonts)), typecode=UInt8)
+
+        for i, font in enumerate(fonts):
+            if angle == 90:
+                font.horiz_image_to_vert_image() # <-- Rotate
+            imw, imh, s = font.image_as_str()
+            Xall[:,i] = fromstring(s, UInt8)  
+
+        # get the max alpha at each pixel
+        Xs = numerix.max(Xall,1)
+
+        # convert it to it's proper shape
+        Xs.shape = imh, imw
+
+        pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
+                          has_alpha=1, bits_per_sample=8, width=imw, height=imh)
+
+        try:
+            pa = pb.get_pixels_array()
+        except AttributeError:
+            pa = pb.pixel_array
+        except RuntimeError, exc: #  'pygtk was not compiled with Numeric Python support'
+            verbose.report_error('mathtext not supported: %s' % exc)
+            return        
+
+        pa[:,:,0]=int(rgb[0]*255)
+        pa[:,:,1]=int(rgb[1]*255)
+        pa[:,:,2]=int(rgb[2]*255)
+        pa[:,:,3]=Xs
+
+        if angle==90:
+            x -= width
+        y -= height
+        pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
+                              int(x), int(y), imw, imh,
+                              gdk.RGB_DITHER_NONE, 0, 0)
+            
+        
+    def _draw_rotated_text(self, gc, x, y, s, prop, angle):
         """
         Draw the text rotated 90 degrees
         """
@@ -311,7 +369,7 @@ class RendererGTK(RendererBase):
                                   visual=gdrawable.get_visual(),
                                   width=w, height=h)
         if imageFlip is None or imageBack is None or imageVert is None:
-            print >> sys.stderr, "Could not renderer vertical text", s
+            verbose.report_error("Could not renderer vertical text", s)
             return
         imageFlip.set_colormap(gdrawable.get_colormap())
         for i in range(w):
@@ -338,93 +396,10 @@ class RendererGTK(RendererBase):
         return True
 
 
-    def draw_mathtext(self, gc, x, y, s, prop, angle):
-
-        size = prop.get_size_in_points()
-        width, height, fonts = math_parse_s_ft2font(
-            s, self.dpi.get(), size)
-
-        if angle==90:
-            width, height = height, width
-        x = int(x)
-        y = int(y)
-        
-        rgb = gc.get_rgb()
-        #rgba = (rgb[0], rgb[1], rgb[2], gc.get_alpha())
-
-        imw, imh, s = fonts[0].image_as_str()
-        N = imw*imh
-
-        # a numpixels by num fonts array
-        Xall = zeros((N,len(fonts)), typecode=UInt8)
-
-        for i, font in enumerate(fonts):
-            if angle == 90:
-                font.horiz_image_to_vert_image() # <-- Rotate
-            imw, imh, s = font.image_as_str()
-            Xall[:,i] = fromstring(s, UInt8)  
-
-        # get the max alpha at each pixel
-        Xs = numerix.max(Xall,1)
-
-        # convert it to it's proper shape
-
-        Xs.shape = imh, imw
-                
-
-        pb=gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB,
-                          has_alpha=1, bits_per_sample=8, width=imw, height=imh)
-
-        try:
-            pa = pb.get_pixels_array()
-        except AttributeError:
-            pa = pb.pixel_array
-        except RuntimeError, exc: #  pygtk was not compiled with Numeric Python support
-            print >>sys.stderr, 'Error:', exc
-            return        
-
-        pa[:,:,0]=int(rgb[0]*255)
-        pa[:,:,1]=int(rgb[1]*255)
-        pa[:,:,2]=int(rgb[2]*255)
-        pa[:,:,3]=Xs
-
-
-        if angle==90:
-            x -= width
-        y -= height
-        pb.render_to_drawable(self.gdkDrawable, gc.gdkGC, 0, 0,
-                              int(x), int(y), imw, imh,
-                              gdk.RGB_DITHER_NONE, 0, 0)
-            
-        
-    def draw_text(self, gc, x, y, s, prop, angle, ismath):
-        
-        if ismath:
-            self.draw_mathtext(gc, x, y, s, prop, angle)
-            return
-
-        w, h = self.get_text_width_height(s, prop, ismath)
-        x = int(x)
-        y = int(y)
-
-        if angle==90:
-            #self._draw_rotated_text(gc, x, y, s, prop, angle, ismath)
-            self._draw_rotated_text(gc, x, y, s, prop, angle)
-            return
-
-        layout = self.get_pango_layout(s, prop)
-        inkRect, logicalRect = layout.get_pixel_extents()
-        rect = inkRect
-        l, b, w, h = rect
-
-        self.gdkDrawable.draw_layout(gc.gdkGC, x=x, y=y-h-b,
-                                     layout=layout)
-
-        
     def get_pango_layout(self, s, prop):
         """
-        Return a pango layout instance for Text instance t.  cache to
-        layoutd
+        Return a pango layout instance for Text 's' with properties 'prop'.
+        cache to layoutd
         """
 
         key = self.dpi.get(), s, hash(prop)
@@ -443,7 +418,6 @@ class RendererGTK(RendererBase):
         scale = self.get_text_scale()
         size  = prop.get_size_in_points()
         font.set_size(int(scale*size*1024))
-        #context = self.gtkDA.create_pango_context() # not used
         layout  = self.gtkDA.create_pango_layout(s)
         layout.set_font_description(font)    
 
@@ -457,22 +431,22 @@ class RendererGTK(RendererBase):
         inch into account
         """
         return self.dpi.get()/PIXELS_PER_INCH
-        #return self.dpi.get()/72.0
+
 
     def new_gc(self):
-        return GraphicsContextGTK(self.gdkDrawable.new_gc(), self)
+        return GraphicsContextGTK(renderer=self)
+
 
     def points_to_pixels(self, points):
         """
-        convert point measures to pixels using dpi and the pixels per
-        inch of the display
+        Convert point measures to display units (pixels, as a float)
         """
-        # should return int(round(points...)) ? - saves calling fn doing the work
-        return points*(PIXELS_PER_INCH/72.0*self.dpi.get()/72.0)
-        #return points*(self.dpi.get()/72.0)
+        return points * PIXELS_PER_INCH/72.0 * self.dpi.get()/72.0
 
 
 class GraphicsContextGTK(GraphicsContextBase):
+    # a cache shared by all class instances
+    _cached = {}  # map: rgb color -> gdk.Color
 
     _joind = {
         'bevel' : gdk.JOIN_BEVEL,
@@ -481,16 +455,33 @@ class GraphicsContextGTK(GraphicsContextBase):
         }
 
     _capd = {
-        'butt' : gdk.CAP_BUTT,
+        'butt'       : gdk.CAP_BUTT,
         'projecting' : gdk.CAP_PROJECTING,
-        'round' : gdk.CAP_ROUND,
+        'round'      : gdk.CAP_ROUND,
         }
 
               
-    def __init__(self, gdkGC, renderer):
-            GraphicsContextBase.__init__(self)
-            self.gdkGC = gdkGC
-            self.renderer = renderer
+    def __init__(self, renderer):
+        GraphicsContextBase.__init__(self)
+        self.renderer = renderer
+        self.gdkGC    = gtk.gdk.GC(renderer.gdkDrawable)
+        self._cmap    = self.gdkGC.get_colormap()
+
+
+    def rgb_to_gdk_color(self, rgb):
+        """
+        Take an RGB tuple (with three 0.0-1.0 values) and return an allocated
+        gtk.gdk.Color
+        """
+        try:
+            #return self._cached[tuple(rgb)] # tuple not needed?
+            return self._cached[rgb] 
+        except KeyError:
+            color = self._cmap.alloc_color(
+                int(rgb[0]*65535),int(rgb[1]*65535),int(rgb[2]*65535))
+            #self._cached[tuple(rgb)] = color
+            self._cached[rgb] = color
+            return color
 
 
     def set_clip_rectangle(self, rectangle):
@@ -506,39 +497,40 @@ class GraphicsContextGTK(GraphicsContextBase):
     def set_dashes(self, dash_offset, dash_list):
         GraphicsContextBase.set_dashes(self, dash_offset, dash_list)
 
-        if dash_list is not None:
+        if dash_list == None:
+            self.gdkGC.line_style = gdk.LINE_SOLID
+        else:
             pixels = self.renderer.points_to_pixels(asarray(dash_list))
             dl = [max(1, int(round(val))) for val in pixels]
             self.gdkGC.set_dashes(dash_offset, dl)
             self.gdkGC.line_style = gdk.LINE_ON_OFF_DASH
-        else:
-            self.gdkGC.line_style = gdk.LINE_SOLID
 
-    def set_foreground(self, fg, isRGB=None):
+
+    def set_foreground(self, fg, isRGB=False):
         """
         Set the foreground color.  fg can be a matlab format string, a
         html hex color string, an rgb unit tuple, or a float between 0
         and 1.  In the latter case, grayscale is used.
         """
         GraphicsContextBase.set_foreground(self, fg, isRGB)
-        self.gdkGC.foreground = self._get_gdk_color()
+        self.gdkGC.foreground = self.rgb_to_gdk_color(self.get_rgb())
+        #self.gdkGC.foreground = colorManager.get_gdk_color(self.get_rgb())
+
 
     def set_graylevel(self, frac):
         """
         Set the foreground color to be a gray level with frac frac
         """
         GraphicsContextBase.set_graylevel(self, frac)
-        self.gdkGC.foreground = self._get_gdk_color()
+        self.gdkGC.foreground = self.rgb_to_gdk_color(self.get_rgb())
+        #self.gdkGC.foreground = colorManager.get_gdk_color(self.get_rgb())
         
 
-    def set_linewidth(self, lw):
-        GraphicsContextBase.set_linewidth(self, lw)
-
-        pixels = self.renderer.points_to_pixels(lw)
+    def set_linewidth(self, w):
+        GraphicsContextBase.set_linewidth(self, w)
+        pixels = self.renderer.points_to_pixels(w)
         self.gdkGC.line_width = max(1, int(round(pixels)))
 
-    def set_linestyle(self, style):
-        GraphicsContextBase.set_linestyle(self, style)
                                                
     def set_capstyle(self, cs):
         """
@@ -547,6 +539,7 @@ class GraphicsContextGTK(GraphicsContextBase):
         GraphicsContextBase.set_capstyle(self, cs)
         self.gdkGC.cap_style = self._capd[self._capstyle]
 
+
     def set_joinstyle(self, js):
         """
         Set the join style to be one of ('miter', 'round', 'bevel')
@@ -554,16 +547,6 @@ class GraphicsContextGTK(GraphicsContextBase):
         GraphicsContextBase.set_joinstyle(self, js)
         self.gdkGC.join_style = self._joind[self._joinstyle]
 
-    def _get_gdk_color(self):
-        return colorManager.get_color(self.get_rgb())
-
-
-def raise_msg_to_str(msg):
-    """msg is a return arg from a raise.  Join with new lines"""
-    if not is_string_like(msg):
-        msg = '\n'.join(map(str, msg))
-    return msg
-    
 
 def error_msg_gtk(msg, parent=None):
     dialog = gtk.MessageDialog(
@@ -576,15 +559,15 @@ def error_msg_gtk(msg, parent=None):
 
 
 def draw_if_interactive():
-
     if matplotlib.is_interactive():
         figManager =  Gcf.get_active()
         if figManager is not None:
             figManager.canvas.draw()
 
+
 def show(mainloop=True):
     """
-    Show all the figures and enter the gtk mainloop
+    Show all the figures and enter the gtk main loop
 
     This should be the last line of your script
     """
@@ -592,17 +575,13 @@ def show(mainloop=True):
     for manager in Gcf.get_all_fig_managers():
         manager.window.show()
         
-    if show._needmain and mainloop:
-        if gtk.pygtk_version > (2,3,90):  gtk.main()
-        else:                             gtk.mainloop()
-        show._needmain = False
-show._needmain = True
+    if gtk.main_level() == 0 and mainloop:
+        if gtk.pygtk_version >= (2,4,0): gtk.main()
+        else:                            gtk.mainloop()
+
 
 def _quit_after_print_xvfb(*args):
-
     for manager in Gcf.get_all_fig_managers():
-        if len(manager.canvas._printQued): break
-    else:
         gtk.main_quit()
     
 
@@ -611,11 +590,11 @@ def show_xvfb():
     Print the pending figures only then quit, no screen draw
     """
     for manager in Gcf.get_all_fig_managers():
-        manager.canvas.set_do_plot(False)
+        #manager.canvas.set_do_plot(False)
         manager.window.show()
         
     gtk.idle_add(_quit_after_print_xvfb)
-    if gtk.pygtk_version > (2,3,90):
+    if gtk.pygtk_version >= (2,4,0):
         gtk.main()
     else:
         gtk.mainloop()
@@ -625,10 +604,10 @@ def new_figure_manager(num, *args, **kwargs):
     """
     Create a new figure manager instance
     """
-    figure = Figure(*args, **kwargs)
-
-    canvas = FigureCanvasGTK(figure)
-    return FigureManagerGTK(canvas, num)
+    thisFig = Figure(*args, **kwargs)
+    canvas = FigureCanvasGTK(thisFig)
+    manager = FigureManagerGTK(canvas, num)
+    return manager
 
 
 class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
@@ -640,49 +619,49 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
                65514 : 'alt',
                }
 
-
+                          
     def __init__(self, figure):
         FigureCanvasBase.__init__(self, figure)
         gtk.DrawingArea.__init__(self)
         
-        self.set_flags(gtk.CAN_FOCUS)
-        self.grab_focus()
-        # self.pixmap_width, self.pixmap_height = -1, -1 
-        self._isRealized = False
-        self._gpixmap    = None
-        self._doplot     = True
-        self._printQued  = []
-        self._idleID     = 0    # used in gtkagg
-        self._new_pixmap = True
-
-        self._button = None  # the button pressed
-        self._key = None     # the key pressed
-        w = figure.bbox.width()
-        h = figure.bbox.height()
-        self.set_size_request(int(w), int(h))
-        self.set_double_buffered(False)
+        #self._doplot     = True
+        self._idleID     = 0        # used in gtkAgg
         
-        self.connect('key_press_event', self.key_press_event)
-        self.connect('key_release_event', self.key_release_event)
-        self.connect('expose_event', self.expose_event)
-        self.connect('configure_event', self.configure_event)
-        self.connect('realize', self.realize)
-        self.connect('motion_notify_event', self.motion_notify_event)
-        self.connect('button_press_event', self.button_press_event)
-        self.connect('button_release_event', self.button_release_event)
-
-        self.set_events(
-            #gdk.FOCUS_CHANGE_MASK|
-            gdk.KEY_PRESS_MASK|
-            gdk.KEY_RELEASE_MASK|
-            gdk.EXPOSURE_MASK |
-            gdk.LEAVE_NOTIFY_MASK |
-            gdk.BUTTON_PRESS_MASK |
-            gdk.BUTTON_RELEASE_MASK |
-            gdk.POINTER_MOTION_MASK )
+        self._pixmap        = None
+        self._new_pixmap    = True
+        self._pixmap_width  = -1
+        self._pixmap_height = -1
 
         self._lastCursor = None
-        colorManager.set_drawing_area(self)
+        self._button     = None  # the button pressed
+        self._key        = None  # the key pressed
+
+        self.set_flags(gtk.CAN_FOCUS)
+        self.grab_focus()
+        self.set_size_request (int (figure.bbox.width()),
+                               int (figure.bbox.height()))
+        self.set_double_buffered(False)
+
+        self.connect('key_press_event',      self.key_press_event)
+        self.connect('key_release_event',    self.key_release_event)
+        self.connect('expose_event',         self.expose_event)
+        self.connect('configure_event',      self.configure_event)
+        #self.connect('realize',              self.realize)
+        self.connect('motion_notify_event',  self.motion_notify_event)
+        self.connect('button_press_event',   self.button_press_event)
+        self.connect('button_release_event', self.button_release_event)
+
+        #colorManager.set_drawing_area(self)
+
+        self.set_events(
+            #gdk.FOCUS_CHANGE_MASK  |
+            gdk.KEY_PRESS_MASK      |
+            gdk.KEY_RELEASE_MASK    |
+            gdk.EXPOSURE_MASK       |
+            gdk.LEAVE_NOTIFY_MASK   |
+            gdk.BUTTON_PRESS_MASK   |
+            gdk.BUTTON_RELEASE_MASK |
+            gdk.POINTER_MOTION_MASK  )
 
 
     def button_press_event(self, widget, event):
@@ -747,14 +726,6 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         self.disconnect(cid)
         return None
 
-    def realize(self, widget):
-        self._ggc = self.window.new_gc()
-        self._isRealized = True
-        for fname, dpi, facecolor, edgecolor in self._printQued:
-            self.print_figure(fname, dpi, facecolor, edgecolor)
-        self._printQued = []
-        return True
-
 
     def configure_event(self, widget, event):
         if widget.window is None: return 
@@ -763,9 +734,9 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         if w==1 or h==1: return # empty fig
 
         # compute desired figure size in inches
-        dpival = self.figure.dpi.get()
-        winch = w/dpival
-        hinch = h/dpival
+        dpi   = self.figure.dpi.get()
+        winch = w / dpi
+        hinch = h / dpi
         self.figure.set_figsize_inches(winch, hinch)
         
         self._new_pixmap = True
@@ -773,127 +744,112 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         
 
     def draw(self):
-        if self._doplot:
-            self._new_pixmap = True
-            self.expose_event(self, None)
+        self._new_pixmap = True
+        self.expose_event(self, None)
 
 
     def expose_event(self, widget, event):
-        if self.window is None: return 
+        if DEBUG: print 'backend_gtk.%s' % _fn_name()
+        if self._new_pixmap and GTK_WIDGET_DRAWABLE(self):
+            width, height = self.allocation.width, self.allocation.height
 
-        if self._new_pixmap: # create new pixmap
-            width  = int(self.figure.bbox.width())
-            height = int(self.figure.bbox.height())
+            if width > self._pixmap_width or height > self._pixmap_height:
+                if DEBUG: print 'backend_gtk.%s: new pixmap allocated' % _fn_name()
+                self._pixmap = gtk.gdk.Pixmap (self.window, width, height)
+                self._pixmap_width, self._pixmap_height = width, height
 
-            self._gpixmap = gtk.gdk.Pixmap(self.window, width, height)
-            self.figure.draw(RendererGTK(self, self._gpixmap, self.figure.dpi))
-            self.window.draw_drawable(self._ggc, self._gpixmap,
-                                      0, 0, 0, 0, width, height)
-        else:                # draw from existing pixmap
-            r = event.area
-            self.window.draw_drawable(self._ggc, self._gpixmap,
-                                      r.x, r.y, r.x, r.y, r.width, r.height)
-        self._new_pixmap = False
+            self.figure.draw (RendererGTK (self, self._pixmap, width, height, self.figure.dpi))
+
+            self.window.set_back_pixmap (self._pixmap, False)
+            self.window.clear()  # draws the pixmap onto the window bg
+            self._new_pixmap = False
+
         return True
 
-#    def _draw_new(self):
-#        if width > self.pixmap_width or height > self.pixmap_height:
-#            self._gpixmap = gtk.gdk.Pixmap(drawable, width, height)
-#            self.pixmap_width  = width
-#            self.pixmap_height = height
 
+    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
+                     orientation='portrait'):
+        """
+        Render the figure to hardcopy.  Set the figure patch face and
+        edge colors.  This is useful because some of the GUIs have a
+        gray figure face color background and you'll probably want to
+        override this on hardcopy
 
-    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w'):
-        # orientation='portrait'):
+        orientation - only currently applies to PostScript printing.
+        """
+        root, ext = os.path.splitext(filename)       
+        ext = ext[1:]
+        if ext == '':
+            ext      = IMAGE_FORMAT_DEFAULT
+            filename = filename + '.' + ext        
 
-        if is_string_like(filename): isFileName = True
-        else: isFileName = False
-
-        if isFileName:
-            root, ext = os.path.splitext(filename)        
-            ext = ext.lower()[1:]
-            if not len(ext):
-                filename = filename + '.png'
-                ext = 'png'
-
-            if ext=='png': ftype = 'png'
-            elif ext in ('jpg', 'jpeg'): ftype = 'jpeg'
-            elif ext.find('ps')>=0: pass
-            else:
-                error_msg_gtk('Can only save to formats PNG, JPEG, PS or EPS')            
-                return
-        else: ftype='png'
-        
-        if not self._isRealized:
-            self._printQued.append((filename, dpi, facecolor, edgecolor))
-            return
-
-        if isFileName and ext.find('ps')>=0:
-            # enable ps save from gtk backend do the import here so we
-            # don't have to import afm unless necessary
-            from backend_ps import FigureCanvasPS
-
-            origDPI = self.figure.dpi.get()
-            ps = self.switch_backends(FigureCanvasPS)
-            ps.figure.dpi.set(72)
-            ps.print_figure(filename, 72, facecolor, edgecolor)
-            self.figure.dpi.set(origDPI)
-            return
-        elif ext.find('svg')>=0:
-            # enable svg save from WX backend only import this if we
-            # need it since it parse afm files on import
-            from backend_svg import FigureCanvasSVG
-            origDPI = self.figure.dpi.get()
-            svg = self.switch_backends(FigureCanvasSVG)
-            svg.figure.dpi.set(72)
-            svg.print_figure(filename, 72, facecolor, edgecolor)
-            self.figure.dpi.set(origDPI)                        
-            return
-
-        origDPI = self.figure.dpi.get()
+        # save figure settings
+        origDPI       = self.figure.dpi.get()
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
+        origWIn, origHIn = self.figure.get_size_inches()
+
+        if self.flags() & gtk.REALIZED == 0:
+            # for self.window(for pixmap) and has a side effect of altering figure width,height
+            gtk.DrawingArea.realize(self) 
 
         self.figure.dpi.set(dpi)        
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
 
-        l,b,width, height = self.figure.bbox.get_bounds()
+        ext = ext.lower()
+        if ext in ('jpg', 'png'):          # native printing
+            width, height = self.figure.get_width_height()
+            width, height = int(width), int(height)
+            pixmap   = gtk.gdk.Pixmap (self.window, width, height)
+            renderer = RendererGTK(self, pixmap, width, height,
+                                   self.figure.dpi)
 
-        width     = int(width)
-        height    = int(height)
-        gdrawable = self.window
-        gpixmap   = gtk.gdk.Pixmap(gdrawable, width, height)
-        pixmap    = RendererGTK(self, gpixmap, self.figure.dpi)
+            self.figure.draw (renderer)
+            gdk_pixmap_save (pixmap, filename, ext, width, height)
 
-        self.figure.draw(pixmap)  # ? just create pixmap, don't need to draw to screen
-        
-        pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8, width, height)
-        pixbuf.get_from_drawable(gpixmap, gdrawable.get_colormap(),
-                                 0, 0, 0, 0, width, height)
-        
+        elif ext in ('eps', 'ps', 'svg',): # print through other backends
+            if ext in ('svg',):
+                from backend_svg import FigureCanvasSVG as FigureCanvas
+            else:
+                from backend_ps  import FigureCanvasPS  as FigureCanvas
+            fc = self.switch_backends(FigureCanvas)
+            fc.print_figure(filename, dpi, facecolor, edgecolor, orientation)
+
+        else:
+            error_msg('Format "%s" is not supported.\nSupported formats are %s.' %
+                      (ext, ', '.join(IMAGE_FORMAT)))
+
+        # restore figure settings
+        self.figure.dpi.set(origDPI)
         self.figure.set_facecolor(origfacecolor)
         self.figure.set_edgecolor(origedgecolor)
-        self.figure.dpi.set(origDPI)
+        self.figure.set_figsize_inches(origWIn, origHIn)
 
-        self.configure_event(self, 'configure') # why?
-            
-        try: pixbuf.save(filename, ftype)
-        except gobject.GError, msg:
-            msg = raise_msg_to_str(msg)
-            # note the error must be displayed here because trapping
-            # the error on a call or print_figure may not work because
-            # printing can be qued and called from realize
-            if isFileName:
-                error_msg_gtk('Could not save figure to %s\n\n%s' % (
-                    filename, msg))
-            else:
-                error_msg_gtk('Could not save figure\n%s' % msg)
-                
-    def set_do_plot(self, b):
-        'True if you want to render to screen, False is hardcopy only'
-        self._doplot = b
 
+def gdk_pixmap_save (pixmap, filename, ext, width, height):
+    """Save a gdk.Pixmap as a png or jpg file.
+    Can be called by other gtk backends after they have rendered to a pixmap.
+    """
+    # jpg colors don't match the display very well, png colors match better
+    pixbuf = gtk.gdk.Pixbuf(gtk.gdk.COLORSPACE_RGB, 0, 8,
+                            width, height)
+    pixbuf.get_from_drawable(pixmap, pixmap.get_colormap(),
+                             0, 0, 0, 0, width, height)
+        
+    # pixbuf.save() recognises 'jpeg' not 'jpg'
+    if ext == 'jpg': ext = 'jpeg' 
+    try: pixbuf.save(filename, ext)
+    except gobject.GError, exc:
+        error_msg('Could not save figure to %s\n\n%s' % (
+            filename, exc))
+
+#def raise_msg_to_str(msg):
+#    """msg is a return arg from a raise.  Join with new lines"""
+#    if not is_string_like(msg):
+#        msg = '\n'.join(map(str, msg))
+#        return msg
+    
 
 class FigureManagerGTK(FigureManagerBase):
     """
@@ -908,12 +864,10 @@ class FigureManagerGTK(FigureManagerBase):
     def __init__(self, canvas, num):
         FigureManagerBase.__init__(self, canvas, num)
         
-
         self.window = gtk.Window()
         self.window.set_title("Figure %d" % num)
-        #self.window.set_border_width(5)
 
-        vbox = gtk.VBox(spacing=3)
+        vbox = gtk.VBox()
         self.window.add(vbox)
         vbox.show()
 
@@ -923,10 +877,9 @@ class FigureManagerGTK(FigureManagerBase):
         # must be inited after the window, drawingArea and figure
         # attrs are set
         if matplotlib.rcParams['toolbar']=='classic':
-            self.toolbar = NavigationToolbar( canvas, self.window )
+            self.toolbar = NavigationToolbar (canvas, self.window)
         elif matplotlib.rcParams['toolbar']=='toolbar2':
-            self.toolbar = NavigationToolbar2GTK( canvas )            
-
+            self.toolbar = NavigationToolbar2GTK (canvas, self.window)
         else:
             self.toolbar = None
 
@@ -1003,7 +956,8 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
         ('Save', 'Save the figure','filesave.png', 'save_figure'),
         )
         
-    def __init__(self, canvas, *args):
+    def __init__(self, canvas, window):
+        self.win = window
         gtk.Toolbar.__init__(self)
         NavigationToolbar2.__init__(self, canvas)
         self._idleId = 0
@@ -1050,7 +1004,7 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
 
             ax = event.inaxes
             l,b,w,h = [int(val) for val in ax.bbox.get_bounds()]
-            b = y = int(height)-(b+h)
+            b = int(height)-(b+h)            # b = y = int(height)-(b+h)  # y not used
             axrect = l,b,w,h
             self._imageBack = axrect, drawable.get_image(*axrect)            
             drawable.draw_rectangle(gc, False, *rect)
@@ -1067,18 +1021,12 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
         
 
     def _init_toolbar(self):
-        #self.set_border_width(5)
         self.set_style(gtk.TOOLBAR_ICONS)
 
-        if gtk.pygtk_version > (2,3,90):
+        if gtk.pygtk_version >= (2,4,0):
             self._init_toolbar2_4()
         else:
             self._init_toolbar2_2()
-        self.append_space()
-        self.message = gtk.Label()
-        self.message.show()
-        self.append_widget(self.message, '', '')
-
 
 
     def _init_toolbar2_2(self):
@@ -1088,7 +1036,6 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
             if text is None:
                  self.append_space()
                  continue
-
             
             fname = os.path.join(basedir, image_file)
             image = gtk.Image()
@@ -1100,8 +1047,14 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
                                  getattr(self, callback)
                                  )
 
-        self.fileselect = FileSelection(path=None,
-                                        title='Save the figure')
+        self.append_space()
+
+        self.message = gtk.Label()
+        self.append_widget(self.message, None, None)
+        self.message.show()
+
+        self.fileselect = FileSelection(title='Save the figure',
+                                        parent=self.win,)
 
         
         
@@ -1121,18 +1074,28 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
             tbutton.connect('clicked', getattr(self, callback))
             tbutton.set_tooltip(self.tooltips, tooltip_text, 'Private')
 
+        toolitem = gtk.SeparatorToolItem()
+        self.insert(toolitem, -1)
+        toolitem.set_draw(False)  # set_draw() not making separator invisible, bug #143692 fixed Jun 06 2004, will be in GTK+ 2.6
+        toolitem.set_expand(True)
+
+        toolitem = gtk.ToolItem()
+        self.insert(toolitem, -1)
+        self.message = gtk.Label()
+        toolitem.add(self.message)
+
         self.show_all()
 
         self.fileselect = FileChooserDialog(title='Save the figure',
-                                            parent=None) # later - add parent
-        
+                                            parent=self.win,)
+                                            
     
     def save_figure(self, button):
         fname = self.fileselect.get_filename_from_user()
         if fname:
             try: self.canvas.print_figure(fname)
             except IOError, msg:
-                error_msg_gtk('Failed to save %s: Error msg was\n\n%s' % (
+                error_msg('Failed to save %s: Error msg was\n\n%s' % (
                     fname, '\n'.join(map(str, msg))))
                 
             
@@ -1173,7 +1136,7 @@ class NavigationToolbar(gtk.Toolbar):
          gtk.STOCK_SAVE, 'save_figure', None, False),
         )
     
-    def __init__(self, canvas, window=None):
+    def __init__(self, canvas, window):
         """
         figManager is the FigureManagerGTK instance that contains the
         toolbar, with attributes figure, window and drawingArea
@@ -1182,21 +1145,19 @@ class NavigationToolbar(gtk.Toolbar):
         gtk.Toolbar.__init__(self)
 
         self.canvas = canvas
-        self.win    = window
+        self.win    = window # Note: gtk.Toolbar already has a 'window' attribute
         
-        #self.set_border_width(5)
         self.set_style(gtk.TOOLBAR_ICONS)
 
-        if gtk.pygtk_version > (2,3,90):
+        if gtk.pygtk_version >= (2,4,0):
             self._create_toolitems_2_4()
             self.update = self._update_2_4
             self.fileselect = FileChooserDialog(title='Save the figure',
-                                                parent=self.win)
+                                                parent=self.win,) 
         else:
             self._create_toolitems_2_2()
             self.update = self._update_2_2
-            self.fileselect = FileSelection(path=None,
-                                            title='Save the figure',
+            self.fileselect = FileSelection(title='Save the figure',
                                             parent=self.win)
         self.show_all()            
         self.update()
@@ -1302,7 +1263,6 @@ class NavigationToolbar(gtk.Toolbar):
         # called by __init__() and FigureManagerGTK
         
         self._axes = self.canvas.figure.axes
-        #self.set_active(range(len(self._axes))) # duplicates line below
         
         if len(self._axes) >= 2:                
             # set up the axis menu
@@ -1409,7 +1369,7 @@ class NavigationToolbar(gtk.Toolbar):
         if fname:
             try: self.canvas.print_figure(fname)
             except IOError, msg:
-                error_msg_gtk('Failed to save %s: Error msg was\n\n%s' % (
+                error_msg('Failed to save %s: Error msg was\n\n%s' % (
                     fname, '\n'.join(map(str, msg))),
                               self.win)
             
@@ -1438,10 +1398,10 @@ class FileSelection(gtk.FileSelection):
         return filename
     
 
-if gtk.pygtk_version > (2,3,90):
+if gtk.pygtk_version >= (2,4,0):
     class FileChooserDialog(gtk.FileChooserDialog):
-        """GTK+ 2.4 file selector which remembers the last
-        file/directory selected
+        """GTK+ 2.4 file selector which remembers the last file/directory
+        selected and presents the user with a menu of supported image formats
         """
         def __init__ (self,
                       title   = 'Save file',
@@ -1450,23 +1410,73 @@ if gtk.pygtk_version > (2,3,90):
                       buttons = (gtk.STOCK_CANCEL, gtk.RESPONSE_CANCEL,
                                  gtk.STOCK_SAVE,   gtk.RESPONSE_OK),
                       backend = '',
-                      path    = None):
+                      path    = None,
+                      ):
             super (FileChooserDialog, self).__init__ (title, parent, action,
                                                       buttons, backend)
+            self.set_default_response (gtk.RESPONSE_OK)
+
             if path: self.path = path
             else:    self.path = os.getcwd() + os.sep
 
-        def get_filename_from_user (self, path=None, title=None):
-            if path:  self.path = path
-            if title: self.set_title (title)
-            if self.path.endswith ('/'):
-                self.set_current_folder (self.path)
-            else:
-                self.set_filename (self.path)
+            self.IMAGE_FORMAT         = matplotlib.backends.backend_mod.IMAGE_FORMAT
+            self.IMAGE_FORMAT_DEFAULT = matplotlib.backends.backend_mod.IMAGE_FORMAT_DEFAULT
+            self.IMAGE_FORMAT.sort()
 
+            # create an extra widget to list supported image formats
+            self.set_current_folder (self.path)
+            self.set_current_name ('image.' + self.IMAGE_FORMAT_DEFAULT)
+
+            hbox = gtk.HBox (spacing=10)
+            hbox.pack_start (gtk.Label ("Image Format:"), expand=False)
+            
+            self.cbox = gtk.combo_box_new_text()
+            hbox.pack_start (self.cbox)
+
+            for item in self.IMAGE_FORMAT:
+                self.cbox.append_text (item)
+            self.cbox.set_active (self.IMAGE_FORMAT.index (self.IMAGE_FORMAT_DEFAULT))
+
+            def cb_cbox_changed (cbox, data=None):
+                """File extension changed"""
+                head, filename = os.path.split(self.get_filename())
+                root, ext = os.path.splitext(filename)
+                ext = ext[1:]
+                new_ext = self.IMAGE_FORMAT[cbox.get_active()]
+
+                if ext in self.IMAGE_FORMAT:
+                    filename = filename.replace(ext, new_ext)
+                elif ext == '':
+                    filename = filename.rstrip('.') + '.' + new_ext
+                    
+                self.set_current_name (filename)
+            self.cbox.connect ("changed", cb_cbox_changed)
+
+            hbox.show_all()
+            self.set_extra_widget(hbox)
+            
+
+        def get_filename_from_user (self):
             filename = None
-            if self.run() == gtk.RESPONSE_OK:
-                self.path = filename = self.get_filename()
+            while True:
+                if self.run() != gtk.RESPONSE_OK:
+                    filename = None
+                    break
+                filename = self.get_filename()
+                menu_ext  = self.IMAGE_FORMAT[self.cbox.get_active()]
+                root, ext = os.path.splitext(filename)
+                ext = ext[1:]
+                if ext == '':
+                    ext = menu_ext
+                    filename += '.' + ext
+
+                if ext in self.IMAGE_FORMAT:
+                    self.path = filename
+                    break
+                else:
+                    error_msg('Image format "%s" is not supported' % ext)
+                    self.set_current_name(os.path.split(root)[1] + '.' + menu_ext)
+                    
             self.hide()
             return filename
 
@@ -1480,4 +1490,4 @@ if gtk.pygtk_version >= (2,2,0):
     fname = os.path.join(basedir, 'matplotlib.svg')
     try:   gtk.window_set_default_icon_from_file (fname)
     except:
-        print >>sys.stderr, 'Could not load matplotlib icon:', sys.exc_info()[1]
+        verbose.report_error('Could not load matplotlib icon: %s' % sys.exc_info()[1])

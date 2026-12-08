@@ -51,7 +51,10 @@ REQUIREMENTS
 
 """
 
+from __future__ import division
+
 import sys
+from matplotlib import verbose
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase, error_msg
@@ -64,29 +67,31 @@ from matplotlib.transforms import Bbox
 
 def error_msg_template(msg, *args):
     """
-    Signal an error condition -- in a GUI, popup a error dialog
+    Signal an error condition.
+    - in a GUI backend, popup a error dialog.
+    - in a non-GUI backend delete this function and use
+    'from matplotlib.backend_bases import error_msg'
     """
-    print >>sys.stderr, 'Error:', msg
-    sys.exit()
+    verbose.report_error(msg)
+    raise SystemExit
     
+
 class RendererTemplate(RendererBase):
     """
     The renderer handles all the drawing primitives using a graphics
     context instance that controls the colors/styles
     """
 
-
     def get_canvas_width_height(self):
         'return the canvas width and height in display coords'
         return 100, 100
 
-    def get_text_width_height(self, s, fontsize, ismath=False):
+    def get_text_width_height(self, s, prop, ismath):
         """
         get the width and height in display coords of the string s
-        with fontsize in points
+        with FontPropertry prop
         """
         return 1,1
-
                               
     def flipy(self):
         'return true if y small numbers are top for renderer'
@@ -94,8 +99,11 @@ class RendererTemplate(RendererBase):
     
     def points_to_pixels(self, points):
         """
-        convert points to display units; unless your backend doesn't
-        have dpi, eg, postscript, you need to overrride this function
+        Convert points to display units (as a float).
+        You need to override this function (unless your backend doesn't have
+        dpi, eg, postscript or svg).
+        Many imaging systems assume some value for pixels per inch.
+        points to pixels = points * pixels_per_inch/72.0 * dpi/72.0
         """
         return points  
 
@@ -103,6 +111,16 @@ class RendererTemplate(RendererBase):
         """
         Render the matplotlib.text.Text instance at x, y in window
         coords using GraphicsContext gc
+
+        **backend implementers note** When you are trying to determine
+          if you have gotten your bounding box right (which is what
+          enables the text layout/alignment to work properly), it helps to change the line in text.py
+
+                  if 0: bbox_artist(self, renderer)
+
+          to if 1, and then the actual bounding box will be blotted
+          along with your text.
+        
         """
         pass
          
@@ -112,7 +130,7 @@ class RendererTemplate(RendererBase):
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0.
 
-        If rgbFace is not None, fill the rectangle with it.  gcEdge
+        If rgbFace is not None, fill the src with it.  gcEdge
         is a GraphicsContext instance
         """
         pass
@@ -157,10 +175,10 @@ class RendererTemplate(RendererBase):
 
     def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
         """
-        Draw a rectangle at lower left x,y with width and height.
-
-        If rgbFace is not None, fill the rectangle with it.  gcEdge
-        is a GraphicsContext instance
+        Draw a non-filled rectangle at x,y (lower left) with width and height,
+        using the GraphicsContext gcEdge.
+        Draw a filled rectangle within it of color rgbFace, if rgbFace is not
+        None.
         """
         pass
 
@@ -178,37 +196,27 @@ class RendererTemplate(RendererBase):
         return GraphicsContextTemplate()
 
 
-    def points_to_pixels(self, points):
-        """
-        convert points to display units.  Many imaging systems assume
-        some value for pixels per inch.  Eg, suppose yours is 96 and
-        dpi = 300.  Then points to pixels is
-        """
-        return 96/72.0 * 300/72.0 * points
-
 class GraphicsContextTemplate(GraphicsContextBase):
     """
-    The graphics context provides the color, line styles, etc...  See
-    the gtk and postscript backends for examples of mapping the
-    graphics context attributes (cap styles, join styles, line widths,
-    colors) to a particular backend.  In GTK this is done by wrapping
-    a gtk.gdk.GC object and forwarding the appropriate calls to it
-    using a dictionary mapping styles to gdk constants.  In
-    Postscript, all the work is done by the renderer, mapping line
-    styles to postscript calls.
+    The graphics context provides the color, line styles, etc...  See the gtk
+    and postscript backends for examples of mapping the graphics context
+    attributes (cap styles, join styles, line widths, colors) to a particular
+    backend.  In GTK this is done by wrapping a gtk.gdk.GC object and
+    forwarding the appropriate calls to it using a dictionary mapping styles
+    to gdk constants.  In Postscript, all the work is done by the renderer,
+    mapping line styles to postscript calls.
+
+    If it's more appropriate to do the mapping at the renderer level (as in
+    the postscript backend), you don't need to override any of the GC methods.
+    If it's more appropriate to wrap an instance (as in the GTK backend) and
+    do the mapping here, you'll need to override several of the setter
+    methods.
 
     The base GraphicsContext stores colors as a RGB tuple on the unit
-    interval, eg, (0.5, 0.0, 1.0).  You will probably need to map this
-    to colors appropriate for your backend.  Eg, see the ColorManager
-    class for the GTK backend.  If it's more appropriate to do the
-    mapping at the renderer level (as in the postscript backend), you
-    don't need to override any of the GC methods.  If it's more
-    approritate to wrap an instance (as in the GTK backend) and do the
-    mapping here, you'll need to override several of the setter
-    methods.
+    interval, eg, (0.5, 0.0, 1.0). You may need to map this to colors
+    appropriate for your backend.
     """
     pass
-              
 
         
         
@@ -265,15 +273,15 @@ class FigureCanvasTemplate(FigureCanvasBase):
         renderer = RendererTemplate()
         self.figure.draw(renderer)
         
-    def print_figure(self, filename, dpi=150,
-                     facecolor='w', edgecolor='w',
+    def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
                      orientation='portrait'):
-
         """
-        Render the figure to hardcopy.  Set the figure patch face and
-        edge colors.  This is useful because some of the GUIs have a
-        gray figure face color background and you'll probably want to
-        override this on hardcopy
+        Render the figure to hardcopy. Set the figure patch face and edge
+        colors.  This is useful because some of the GUIs have a gray figure
+        face color background and you'll probably want to override this on
+        hardcopy.
+
+        orientation - only currently applies to PostScript printing.
         """
         # set the new parameters
         origDPI = self.figure.dpi.get()
@@ -318,4 +326,3 @@ class FigureManagerTemplate(FigureManagerBase):
 
 FigureManager = FigureManagerTemplate
 error_msg = error_msg_template
-         

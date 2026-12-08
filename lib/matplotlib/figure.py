@@ -1,6 +1,6 @@
 import sys
 from artist import Artist
-from axes import Axes, Subplot
+from axes import Axes, Subplot, PolarSubplot, PolarAxes
 from cbook import flatten, True, False, allequal
 import _image
 from colors import normalize
@@ -16,10 +16,10 @@ from transforms import Bbox, Value, Point, get_bbox_transform, unit_bbox
 class Figure(Artist):
     
     def __init__(self,
-                 figsize   = None, # defaults to rc figure.figsize
-                 dpi       = None, # defaults to rc figure.dpi
-                 facecolor = None, # defaults to rc figure.facecolor
-                 edgecolor = None, # defaults to rc figure.edgecolor
+                 figsize   = None,  # defaults to rc figure.figsize
+                 dpi       = None,  # defaults to rc figure.dpi
+                 facecolor = None,  # defaults to rc figure.facecolor
+                 edgecolor = None,  # defaults to rc figure.edgecolor
                  linewidth = 1.0,   # the default linewidth of the frame
                  frameon = True,
                  ):
@@ -48,18 +48,16 @@ class Figure(Artist):
 
 
         
-        self._figurePatch = Rectangle(
+        self.figurePatch = Rectangle(
             xy=(0,0), width=1, height=1,
             facecolor=facecolor, edgecolor=edgecolor,
             linewidth=linewidth,
             )
-        self._set_artist_props(self._figurePatch)
+        self._set_artist_props(self.figurePatch)
 
         self._hold = rcParams['axes.hold']
         self.clf()
 
-        self.patches = []
-        self.lines = []
         
     def hold(self, b=None):
         """
@@ -132,7 +130,7 @@ A image.FigureImage instance is returned.
         im.set_alpha(alpha)
         if norm is None:
             im.set_clim(vmin, vmax)
-        self._images.append(im )
+        self.images.append(im )
         return im
 
         
@@ -146,30 +144,29 @@ A image.FigureImage instance is returned.
 
     def get_edgecolor(self):
         'Get the edge color of the Figure rectangle' # 
-        return self._figurePatch.get_edgecolor()
+        return self.figurePatch.get_edgecolor()
 
     def get_facecolor(self):
         'Get the face color of the Figure rectangle'
-        return self._figurePatch.get_facecolor()
+        return self.figurePatch.get_facecolor()
 
     def set_edgecolor(self, color):
         'Set the edge color of the Figure rectangle'
-        self._figurePatch.set_edgecolor(color)
+        self.figurePatch.set_edgecolor(color)
 
     def set_facecolor(self, color):
         'Set the face color of the Figure rectangle'
-        self._figurePatch.set_facecolor(color)
+        self.figurePatch.set_facecolor(color)
 
     def add_axis(self, *args, **kwargs):
-        print >> sys.stderr, """\
+        raise SystemExit("""\
 matplotlib changed its axes creation API in 0.54.
 Please see http://matplotlib.sourceforge.net/API_CHANGES for
 instructions on how to port your code.
-"""
+""")
 
-        sys.exit()
         
-    def add_axes(self, rect, axisbg=None, frameon=True):
+    def add_axes(self, rect, axisbg=None, frameon=True, **kwargs):
         """
         Add an a axes with axes rect [left, bottom, width, height]
         where all quantities are in fractions of figure width and
@@ -178,7 +175,11 @@ instructions on how to port your code.
         The Axes instance will be returned
         """
         if axisbg is None: axisbg=rcParams['axes.facecolor']
-        a = Axes(self, rect, axisbg, frameon)
+        ispolar = kwargs.get('polar', False)
+        if ispolar:
+            a = PolarAxes(self, rect, axisbg, frameon)
+        else:
+            a = Axes(self, rect, axisbg, frameon)            
         self.axes.append(a)
         return a
 
@@ -189,8 +190,15 @@ instructions on how to port your code.
 
         The Axes instance will be returned
         """
-        a = Subplot(self, *args, **kwargs)
+        ispolar = kwargs.get('polar', False)
+
+        if ispolar:
+            a = PolarSubplot(self, *args, **kwargs)
+        else:
+            a = Subplot(self, *args, **kwargs)
+        
         self.axes.append(a)
+
         return a
     
     def clf(self):
@@ -198,9 +206,11 @@ instructions on how to port your code.
         Clear the figure
         """
         self.axes = []
-        self._text=[]
-        self._legends = []
-        self._images = []
+        self.lines = []
+        self.patches = []
+        self.texts=[]
+        self.images = []
+        self.legends = []
 
     def clear(self):
         """
@@ -216,23 +226,23 @@ instructions on how to port your code.
 
         renderer.open_group('figure')
         self.transFigure.freeze()  # eval the lazy objects
-        if self.frameon: self._figurePatch.draw(renderer)
+        if self.frameon: self.figurePatch.draw(renderer)
 
         for p in self.patches: p.draw(renderer)
         for l in self.lines: l.draw(renderer)
 
-        if len(self._images)==1:
-            im = self._images[0]
+        if len(self.images)==1:
+            im = self.images[0]
             im.draw(renderer)
-        elif len(self._images)>1:
+        elif len(self.images)>1:
             # make a composite image blending alpha
             # list of (_image.Image, ox, oy)
-            if not allequal([im.origin for im in self._images]):
+            if not allequal([im.origin for im in self.images]):
                 raise ValueError('Composite images with different origins not supported')
             else:
-                origin = self._images[0].origin
+                origin = self.images[0].origin
 
-            ims = [(im.make_image(), im.ox, im.oy) for im in self._images]
+            ims = [(im.make_image(), im.ox, im.oy) for im in self.images]
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
@@ -244,9 +254,9 @@ instructions on how to port your code.
         for a in self.axes: a.draw(renderer)
 
         # render the figure text
-        for t in self._text: t.draw(renderer)
+        for t in self.texts: t.draw(renderer)
 
-        for legend in self._legends:
+        for legend in self.legends:
             legend.draw(renderer)
 
         self.transFigure.thaw()  # release the lazy objects
@@ -288,7 +298,7 @@ instructions on how to port your code.
         handles = flatten(handles)
         l = Legend(self, handles, labels, loc, isaxes=False)
         self._set_artist_props(l)
-        self._legends.append(l)
+        self.legends.append(l)
         return l
     
     def text(self, x, y, s, *args, **kwargs):
@@ -304,7 +314,7 @@ instructions on how to port your code.
 
         t.update_properties(override)
         self._set_artist_props(t)
-        self._text.append(t)
+        self.texts.append(t)
         return t
 
     def _set_artist_props(self, a):

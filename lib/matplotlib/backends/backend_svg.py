@@ -1,6 +1,7 @@
 from __future__ import division
 from cStringIO import StringIO
 
+from matplotlib import verbose
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase
 
@@ -12,10 +13,16 @@ from matplotlib.ft2font import FT2Font
 from matplotlib._matlab_helpers import Gcf
 from matplotlib import rcParams
 
+try: from matplotlib.mathtext import math_parse_s_ft2font_svg
+except ImportError:
+    print >>sys.stderr, 'backend_svg could not import mathtext (build with ft2font)'
+    useMathText = False
+else: useMathText = True
+
 import sys,os,math
 
 def error_msg_svg(msg, *args):
-    print >>sys.stderr, 'Error:', msg
+    verbose.report_error('Error: %s'% msg)
     sys.exit()
 
 def _nums_to_str(seq, fmt='%1.3f'):
@@ -63,7 +70,7 @@ class RendererSVG(RendererBase):
     def draw_image(self, x, y, im, origin, bbox):
         self._imaged[self.basename] = self._imaged.get(self.basename,0) + 1
         imName = '%s.image%d.png'%(self.basename, self._imaged[self.basename])
-        print 'Writing image file for include: %s' % imName
+        verbose.report( 'Writing image file for include: %s' % imName)
         im.write_png(imName)
         width = bbox.width()
         height = bbox.height()
@@ -87,7 +94,7 @@ class RendererSVG(RendererBase):
             try:
                 font = FT2Font(str(fname))
             except RuntimeError, msg:
-                print >> sys.stderr, 'Could not load filename for text',fname
+                verbose.report_error('Could not load filename for text "%s"'%fname)
                 return None
             else:
                 _fontd[key] = font
@@ -102,7 +109,10 @@ class RendererSVG(RendererBase):
         get the width and height in display coords of the string s
         with FontPropertry prop
         """
-        if ismath: s = self.strip_math(s)
+        if ismath and useMathText:
+            width, height, glyphs = math_parse_s_ft2font_svg(
+                s, 72, prop.get_size_in_points())
+            return width, height
         font = self._get_font(prop)
         font.set_text(s, 0.0)
         w, h = font.get_width_height()
@@ -171,11 +181,38 @@ class RendererSVG(RendererBase):
         """
         self.draw_arc(gc, gc.get_rgb(), x, y, 1, 0, 0, 0)  # result seems to have a hole in it...
 
+    def draw_mathtext(self, gc, x, y, s, prop, angle):
+        """
+        Draw math text using matplotlib.mathtext
+        """
+        fontsize = prop.get_size_in_points()
+        width, height, svg_glyphs = math_parse_s_ft2font_svg(s, 72, fontsize)
+        color = rgb2hex(gc.get_rgb())
+
+        svg = ""
+        self.open_group("mathtext")
+        for fontname, fontsize, num, ox, oy, metrics in svg_glyphs:
+            thetext=unichr(num)
+            thetext.encode('utf-8')
+            style = 'font-size: %f; font-family: %s; stroke-width: 0.5; stroke: %s; fill: %s;'%(fontsize, fontname, color, color)
+            if angle!=0:
+                transform = 'transform="translate(%f,%f) rotate(%1.1f) translate(%f,%f)"' % (x,y,-angle,-x,-y) # Inkscape doesn't support rotate(angle x y)
+            else: transform = ''
+            newx, newy = x+ox, y-oy
+            svg += """\
+<text style="%(style)s" x="%(newx)f" y="%(newy)f" %(transform)s>%(thetext)s</text>
+""" % locals()
+
+        self._draw_rawsvg(svg.encode('utf-8'))
+        self.close_group("mathtext")
+
     def draw_text(self, gc, x, y, s, prop, angle, ismath):
         """
         draw text
         """
-        if ismath: s = self.strip_math(s)
+        if ismath and useMathText:
+             return self.draw_mathtext(gc, x, y, s, prop, angle)
+        
         font = self._get_font(prop)
 
         fontsize = prop.get_size_in_points()
@@ -298,13 +335,15 @@ class FigureCanvasSVG(FigureCanvasBase):
     def print_figure(self, filename, dpi=80,
                      facecolor='w', edgecolor='w',
                      orientation='portrait'):
-        self.figure.dpi.set(72)
-        width, height = self.figure.get_size_inches()
-
+        # save figure settings
+        origDPI       = self.figure.dpi.get()
         origfacecolor = self.figure.get_facecolor()
         origedgecolor = self.figure.get_edgecolor()
+
+        self.figure.dpi.set(72)
         self.figure.set_facecolor(facecolor)
         self.figure.set_edgecolor(edgecolor)
+        width, height = self.figure.get_size_inches()
 
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.svg'
@@ -319,6 +358,11 @@ class FigureCanvasSVG(FigureCanvasBase):
         self.figure.draw(renderer)
         renderer.finish()
 
+        # restore figure settings
+        self.figure.dpi.set(origDPI)
+        self.figure.set_facecolor(origfacecolor)
+        self.figure.set_edgecolor(origedgecolor)
+        
         try: fh = file(filename, 'w')
         except IOError:
             error_msg_svg('Could not open %s for writing' % filename)

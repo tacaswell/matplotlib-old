@@ -56,6 +56,7 @@ Credits:
 
 from __future__ import division
 import sys
+from matplotlib import verbose
 import numerix
 from numerix import *
 
@@ -264,7 +265,7 @@ def cohere(x, y, NFFT=256, Fs=2, detrend=detrend_none,
     """
     
     if len(x)<2*NFFT:
-       print >>sys.stderr, 'Coherence is calculated by averaging over NFFT length segments.  Your signal is too short for your choice of NFFT'
+       verbose.report_error('Coherence is calculated by averaging over NFFT length segments.  Your signal is too short for your choice of NFFT')
     Pxx, f = psd(x, NFFT, Fs, detrend, window, noverlap)
     Pyy, f = psd(y, NFFT, Fs, detrend, window, noverlap)
     Pxy, f = csd(x, y, NFFT, Fs, detrend, window, noverlap)
@@ -275,9 +276,8 @@ def cohere(x, y, NFFT=256, Fs=2, detrend=detrend_none,
 
 def corrcoef(*args):
     """
-    
     corrcoef(X) where X is a matrix returns a matrix of correlation
-    coefficients for each row of X.
+    coefficients for each numrows observations and numcols variables.
     
     corrcoef(x,y) where x and y are vectors returns the matrix or
     correlation coefficients for x and y.
@@ -286,20 +286,31 @@ def corrcoef(*args):
 
     The correlation matrix is defined from the covariance matrix C as
 
-    r(i,j) = C[i,j] / (C[i,i]*C[j,j])
+    r(i,j) = C[i,j] / sqrt(C[i,i]*C[j,j])
     """
+
 
     if len(args)==2:
         X = transpose(array([args[0]]+[args[1]]))
-    elif len(args==1):
+    elif len(args)==1:
         X = args[0]
     else:
         raise RuntimeError, 'Only expecting 1 or 2 arguments'
 
     
     C = cov(X)
-    d = resize(diagonal(C), (2,1))
-    denom = sqrt(matrixmultiply(d,transpose(d)))
+
+    if len(args)==2:
+       d = resize(diagonal(C), (2,1))
+       denom = sqrt(matrixmultiply(d,transpose(d)))
+    else:
+       dc = diagonal(C)
+       N = len(dc)       
+       shape = N,N
+       vi = resize(dc, shape)
+       denom = sqrt(vi*transpose(vi)) # element wise multiplication
+       
+
     r = divide(C,denom)
     try: return r.real
     except AttributeError: return r
@@ -791,7 +802,7 @@ def rem(x,y):
             return x - y * fix(x/y)
         except OverflowError:
             return None
-    print >>sys.stderr, 'Dimension error'
+    verbose.report_error('Dimension error')
     return None
 
 def norm(x,y=2):
@@ -827,7 +838,7 @@ def norm(x,y=2):
         elif y=='fro':
             return MLab.sqrt(MLab.sum(MLab.diag(numerix.matrixmultiply(MLab.transpose(x),x))))
         else:
-            print >>sys.stderr, 'Second argument not permitted for matrices'
+            verbose.report_error('Second argument not permitted for matrices')
             return None
         
     else:
@@ -1139,7 +1150,7 @@ A set of convenient utilities for numerical work.
 Most of this module requires Numerical Python or is meant to be used with it.
 See http://www.pfdubois.com/numpy for details.
 
-Copyright (c) 2001-2004, Fernando Pérez. <Fernando.Perez@colorado.edu>
+Copyright (c) 2001-2004, Fernando Perez. <Fernando.Perez@colorado.edu>
 All rights reserved.
 
 This license was generated from the BSD license template as found in:
@@ -1361,7 +1372,8 @@ def binary_repr(number, max_length = 1025):
     32-bit machines, 2**1023 is the largest integer power of 2 which can be
     converted to a Python float."""
     
-    assert number < 2L << max_length
+
+    #assert number < 2L << max_length
     shifts = map (operator.rshift, max_length * [number], \
                   range (max_length - 1, -1, -1))
     digits = map (operator.mod, shifts, max_length * [2])

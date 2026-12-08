@@ -10,16 +10,12 @@ Because the .matplotlibrc always provides *some* value for numerix (it
 has it's own system of default values), this default is most likely
 never used.
 
-3. Whichever numerical package is selected, if the import fails, the
-other is tried.
-
 To summarize: the  commandline is examined first, the  rc file second,
-and the default array package is Numeric.  If the selected package
-fails to import, the other is tried.
+and the default array package is Numeric.  
 """
 
 import sys, os
-from matplotlib import rcParams
+from matplotlib import rcParams, verbose
 
 which = None, None
 
@@ -31,6 +27,7 @@ if hasattr(sys, 'argv'):        #Once again, Apache mod_python has no argv
                  "--Numarray", "--numarray", "--NUMARRAY"]:
             which = a[2:], "command line"
             break
+        del a
 
 if which[0] is None:     
     try:  # In theory, rcParams always has *some* value for numerix.
@@ -44,28 +41,32 @@ if which[0] is None:
 
 which = which[0].strip().lower(), which[1]
 if which[0] not in ["numeric", "numarray"]:
-    print >>sys.stderr, __doc__
+    verbose.report_error(__doc__)
     raise ValueError("numerix selector must be either 'Numeric' or 'numarray' but the value obtained from the %s was '%s'." % (which[1], which[0]))
 
 if which[0] == "numarray":
-    try:
-        from na_imports import *
-    except ImportError:
-        print >>sys.stderr, "numarray import failed... trying Numeric."
-        which = "numeric", "numarray import error"
-        from nc_imports import *
+    from na_imports import *
+    import numarray
+    version = 'numarray %s'%numarray.__version__
+
 elif which[0] == "numeric":
-    try:
-        from nc_imports import *
-    except ImportError:  
-        if which[1] != "defaulted":
-            print >>sys.stderr, "Numeric import failed... trying numarray."
-            which = "numarray", "Numeric import error"
-        else:
-            which = "numarray", "defaulted"
-        from na_imports import *
+    from nc_imports import *
+    import Numeric
+    version = 'Numeric %s'%Numeric.__version__
 else:
     raise RuntimeError("invalid numerix selector")
 
+verbose.report('numerix %s'%version)
 # a bug fix for blas numeric suggested by Fernando Perez
 matrixmultiply=dot
+
+
+def _import_fail_message(module, version):
+    """Prints a message when the array package specific version of an extension
+    fails to import correctly.
+    """
+    _dict = { "which" : which[0],
+              "module" : module,
+              "specific" : version + module
+              }
+    print """\nThe import of the %(which)s version of the %(module)s module, %(specific)s, failed.\nThis is either because %(which)s was unavailable when matplotlib was compiled,\nor because a dependency of %(specific)s could not be satisfied.\nIf it appears that %(specific)s was not built,  make sure you have a working copy of\n%(which)s and then re-install matplotlib. Otherwise, the following traceback gives more details:\n""" % _dict

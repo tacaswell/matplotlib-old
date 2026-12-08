@@ -135,9 +135,22 @@ Natgrid
 
 mpl_toolkits.natgrid is an interface to natgrid C library for gridding
 irregularly spaced data.  This requires a separate installation of the
-natgrid toolkit from the sourceforge `download
-<http://sourceforge.net/project/showfiles.php?group_id=80706&package_id=142792>`_
-page.
+`natgrid toolkit <http://github.com/matplotlib/natgrid>`__.
+
+
+.. _toolkit_matplotlibvenn:
+
+Matplotlib-Venn
+===============
+(*Not distributed with matplotlib*)
+
+`Matplotlib-Venn <https://github.com/konstantint/matplotlib-venn>`_ provides a set of functions for plotting 2- and 3-set area-weighted (or unweighted) Venn diagrams.
+
+mplstereonet
+===============
+(*Not distributed with matplotlib*)
+
+`mplstereonet <https://github.com/joferkington/mplstereonet>`_ provides stereonets for plotting and analyzing orientation data in Matplotlib.  
 
 
 .. _hl_plotting:
@@ -178,3 +191,14 @@ prettyplotlib
 `prettyplotlib <https://olgabot.github.io/prettyplotlib>`_ is an extension
 to matplotlib which changes many of the defaults to make plots some
 consider more attractive.
+
+
+iTerm2 terminal backend
+=======================
+(*Not distributed with matplotlib*)
+
+`matplotlib_iterm2 <https://github.com/oselivanov/matplotlib_iterm2>`_ is an
+external matplotlib backend uses iTerm2 nightly build inline image display
+feature.
+
+.. image:: /_static/matplotlib_iterm2_demo.png

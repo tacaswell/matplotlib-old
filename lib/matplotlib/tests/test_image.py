@@ -77,15 +77,13 @@ def test_imsave():
     # the data is 100% identical.
     from numpy import random
     random.seed(1)
-    data = random.rand(256, 256)
+    data = random.rand(256, 128)
 
     buff_dpi1 = cStringIO.StringIO()
     plt.imsave(buff_dpi1, data, dpi=1)
-    plt.imsave("test_dpi1.png", data, dpi=1)
 
     buff_dpi100 = cStringIO.StringIO()
     plt.imsave(buff_dpi100, data, dpi=100)
-    plt.imsave("test_dpi100.png", data, dpi=1)
 
     buff_dpi1.seek(0)
     arr_dpi1 = plt.imread(buff_dpi1)
@@ -93,8 +91,37 @@ def test_imsave():
     buff_dpi100.seek(0)
     arr_dpi100 = plt.imread(buff_dpi100)
 
+    assert arr_dpi1.shape == (256, 128, 4)
+    assert arr_dpi100.shape == (256, 128, 4)
+
     assert_array_equal(arr_dpi1, arr_dpi100)
 
+@image_comparison(baseline_images=['image_clip'])
+def test_image_clip():
+    from math import pi
+
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='hammer')
+
+    d = [[1,2],[3,4]]
+
+    im = ax.imshow(d, extent=(-pi,pi,-pi/2,pi/2))
+
+    fig.savefig('image_clip')
+
+@image_comparison(baseline_images=['imshow'])
+def test_imshow():
+    import numpy as np
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure()
+    arr = np.arange(100).reshape((10, 10))
+    ax = fig.add_subplot(111)
+    ax.imshow(arr, interpolation="bilinear", extent=(1,2,1,2))
+    ax.set_xlim(0,3)
+    ax.set_ylim(0,3)
+
+    fig.savefig('imshow')
 
 if __name__=='__main__':
     import nose

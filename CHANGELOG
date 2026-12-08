@@ -1,3 +1,29 @@
+2011-01-04 Tag 1.0.1 for release at r8897
+
+2010-11-22 Fixed error with Hammer projection. - BVR
+
+2010-11-12 Fixed the placement and angle of axis labels in 3D plots. - BVR
+
+2010-11-07 New rc parameters examples.download and examples.directory
+           allow bypassing the download mechanism in get_sample_data.
+           - JKS
+
+2010-08-21 Change Axis.set_view_interval() so that when updating an
+           existing interval, it respects the orientation of that
+           interval, and can enlarge but not reduce the interval.
+           This fixes a bug in which Axis.set_ticks would
+           change the view limits of an inverted axis. Whether
+           set_ticks should be affecting the viewLim at all remains
+           an open question. - EF
+
+2010-08-16 Handle NaN's correctly in path analysis routines.  Fixes a
+           bug where the best location for a legend was not calculated
+           correctly when the line contains NaNs. - MGD
+
+2010-08-14 Fix bug in patch alpha handling, and in bar color kwarg - EF
+
+2010-07-20 Return Qt4's default cursor when leaving the canvas - DSD
+
 2010-07-06 Tagging for mpl 1.0 at r8502
 
 

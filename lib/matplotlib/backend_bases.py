@@ -21,6 +21,11 @@ graphics contexts must implement to serve as a matplotlib backend
     pressed, x and y locations in pixel and
     :class:`~matplotlib.axes.Axes` coordinates.
 
+:class:`ShowBase`
+    The base class for the Show class of each interactive backend;
+    the 'show' callable is then set to Show.__call__, inherited from
+    ShowBase.
+
 """
 
 from __future__ import division
@@ -33,6 +38,8 @@ import matplotlib.transforms as transforms
 import matplotlib.widgets as widgets
 #import matplotlib.path as path
 from matplotlib import rcParams
+from matplotlib import is_interactive
+from matplotlib._pylab_helpers import Gcf
 
 from matplotlib.transforms import Bbox, TransformedBbox, Affine2D
 import cStringIO
@@ -47,6 +54,36 @@ _backend_d = {}
 
 def register_backend(format, backend_class):
     _backend_d[format] = backend_class
+
+
+class ShowBase(object):
+    """
+    Simple base class to generate a show() callable in backends.
+
+    Subclass must override mainloop() method.
+    """
+    def __call__(self):
+        """
+        Show all figures.
+        """
+        managers = Gcf.get_all_fig_managers()
+        if not managers:
+            return
+
+        for manager in managers:
+            manager.show()
+
+        try:
+            if not self._needmain:  # ipython flag
+                return
+        except AttributeError:
+            pass
+
+        if not is_interactive():
+            self.mainloop()
+
+    def mainloop(self):
+        pass
 
 
 
@@ -171,10 +208,10 @@ class RendererBase:
 
         if showedges:
             edgecolors = np.array([[0.0, 0.0, 0.0, 1.0]], np.float_)
-            linewidths = np.array([1.0], np.float_)
+            linewidths = np.array([gc.get_linewidth()], np.float_)
         else:
             edgecolors = facecolors
-            linewidths = np.array([0.0], np.float_)
+            linewidths = np.array([gc.get_linewidth()], np.float_)
 
         return self.draw_path_collection(
             gc, master_transform, paths, [], offsets, offsetTrans, facecolors,
@@ -2273,7 +2310,7 @@ class NavigationToolbar2:
         self._init_toolbar()
         self._idDrag=self.canvas.mpl_connect('motion_notify_event', self.mouse_move)
 
-        self._ids_zoom = None
+        self._ids_zoom = []
         self._zoom_mode = None
 
         self._button_pressed = None # determined by the button pressed at start
@@ -2539,10 +2576,11 @@ class NavigationToolbar2:
 
     def release_zoom(self, event):
         'the release mouse button callback in zoom to rect mode'
-        if not self._xypress: return
-
         for zoom_id in self._ids_zoom:
             self.canvas.mpl_disconnect(zoom_id)
+        self._ids_zoom = []
+
+        if not self._xypress: return
 
         last_a = []
 

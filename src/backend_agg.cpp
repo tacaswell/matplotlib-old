@@ -1,11 +1,8 @@
 /* A rewrite of _backend_agg using PyCXX to handle ref counting, etc..
  */
-#include <png.h>
 
-// To remove a gcc warning
-#ifdef _POSIX_C_SOURCE
-#undef _POSIX_C_SOURCE
-#endif
+/* Python API mandates Python.h is included *first* */
+#include "Python.h"
 
 #include "ft2font.h"
 #include "_image.h"
@@ -435,6 +432,10 @@ RendererAgg::set_clipbox(const Py::Object& cliprect, R& rasterizer)
         rasterizer.clip_box(int(mpl_round(l)), height - int(mpl_round(b)),
                             int(mpl_round(r)), height - int(mpl_round(t)));
     }
+    else
+    {
+        rasterizer.clip_box(0, 0, width, height);
+    }
 
     _VERBOSE("RendererAgg::set_clipbox done");
 }
@@ -553,7 +554,7 @@ RendererAgg::restore_region2(const Py::Tuple& args)
     }
     catch (Py::TypeError)
     {
-        throw Py::TypeError("Invalid input arguments to draw_text_image");
+        throw Py::TypeError("Invalid input arguments to restore_region2");
     }
 
 
@@ -796,6 +797,8 @@ RendererAgg::draw_markers(const Py::Tuple& args)
             delete[] fillCache;
         if (strokeCache != staticStrokeCache)
             delete[] strokeCache;
+        theRasterizer.reset_clipping();
+        rendererBase.reset_clipping(true);
         throw;
     }
 
@@ -803,6 +806,9 @@ RendererAgg::draw_markers(const Py::Tuple& args)
         delete[] fillCache;
     if (strokeCache != staticStrokeCache)
         delete[] strokeCache;
+
+    theRasterizer.reset_clipping();
+    rendererBase.reset_clipping(true);
 
     return Py::Object();
 }
@@ -1088,6 +1094,7 @@ RendererAgg::draw_image(const Py::Tuple& args)
         rendererBase.blend_from(pixf, 0, (int)x, (int)(height - (y + image->rowsOut)));
     }
 
+    rendererBase.reset_clipping(true);
     image->flipud_out(empty);
 
     return Py::Object();
@@ -1741,7 +1748,7 @@ RendererAgg::draw_quad_mesh(const Py::Tuple& args)
     Py::SeqBase<Py::Object> transforms_obj;
     Py::Object edgecolors_obj;
     Py::Tuple linewidths(1);
-    linewidths[0] = Py::Float(1.0);
+    linewidths[0] = Py::Float(gc.linewidth);
     Py::SeqBase<Py::Object> linestyles_obj;
     Py::Tuple antialiaseds(1);
     antialiaseds[0] = Py::Int(antialiased ? 1 : 0);
@@ -2235,18 +2242,6 @@ RendererAgg::rgb_to_color(const Py::SeqBase<Py::Object>& rgb, double alpha)
     double g = Py::Float(rgb[1]);
     double b = Py::Float(rgb[2]);
     return agg::rgba(r, g, b, alpha);
-}
-
-
-double
-RendererAgg::points_to_pixels_snapto(const Py::Object& points)
-{
-    // convert a value in points to pixels depending on renderer dpi and
-    // screen pixels per inch
-    // snap return pixels to grid
-    _VERBOSE("RendererAgg::points_to_pixels_snapto");
-    double p = Py::Float(points) ;
-    return (int)(p*dpi / 72.0) + 0.5;
 }
 
 

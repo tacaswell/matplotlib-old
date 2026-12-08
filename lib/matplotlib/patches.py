@@ -55,6 +55,7 @@ class Patch(artist.Artist):
     def __init__(self,
                  edgecolor=None,
                  facecolor=None,
+                 color=None,
                  linewidth=None,
                  linestyle=None,
                  antialiased = None,
@@ -74,20 +75,22 @@ class Patch(artist.Artist):
         if linestyle is None: linestyle = "solid"
         if antialiased is None: antialiased = mpl.rcParams['patch.antialiased']
 
-        if 'color' in kwargs:
+        self._fill = True # needed for set_facecolor call
+        if color is not None:
             if (edgecolor is not None or
                 facecolor is not None):
                 import warnings
                 warnings.warn("Setting the 'color' property will override"
                               "the edgecolor or facecolor properties. ")
-
-        self.set_edgecolor(edgecolor)
-        self.set_facecolor(facecolor)
+            self.set_color(color)
+        else:
+            self.set_edgecolor(edgecolor)
+            self.set_facecolor(facecolor)
         self.set_linewidth(linewidth)
         self.set_linestyle(linestyle)
         self.set_antialiased(antialiased)
         self.set_hatch(hatch)
-        self.fill = fill
+        self.set_fill(fill)
         self._combined_transform = transforms.IdentityTransform()
 
         self.set_path_effects(path_effects)
@@ -98,7 +101,7 @@ class Patch(artist.Artist):
         """
         Return a copy of the vertices used in this patch
 
-        If the patch contains Bézier curves, the curves will be
+        If the patch contains Bezier curves, the curves will be
         interpolated by line segments.  To access the curves as
         curves, use :meth:`get_path`.
         """
@@ -223,7 +226,7 @@ class Patch(artist.Artist):
         ACCEPTS: mpl color spec, or None for default, or 'none' for no color
         """
         if color is None: color = mpl.rcParams['patch.edgecolor']
-        self._edgecolor = color
+        self._edgecolor = colors.colorConverter.to_rgba(color, self._alpha)
 
     def set_ec(self, color):
         """alias for set_edgecolor"""
@@ -236,7 +239,12 @@ class Patch(artist.Artist):
         ACCEPTS: mpl color spec, or None for default, or 'none' for no color
         """
         if color is None: color = mpl.rcParams['patch.facecolor']
-        self._facecolor = color
+        self._original_facecolor = color # save: otherwise changing _fill
+                                         # may lose alpha information
+        self._facecolor = colors.colorConverter.to_rgba(color, self._alpha)
+        if not self._fill:
+            self._facecolor = list(self._facecolor)
+            self._facecolor[3] = 0
 
     def set_fc(self, color):
         """alias for set_facecolor"""
@@ -256,6 +264,21 @@ class Patch(artist.Artist):
         self.set_facecolor(c)
         self.set_edgecolor(c)
 
+    def set_alpha(self, alpha):
+        """
+        Set the alpha tranparency of the patch.
+
+        ACCEPTS: float or None
+        """
+        if alpha is not None:
+            try:
+                float(alpha)
+            except TypeError:
+                raise TypeError('alpha must be a float or None')
+        artist.Artist.set_alpha(self, alpha)
+        self.set_facecolor(self._original_facecolor) # using self._fill and self._alpha
+        self._edgecolor = colors.colorConverter.to_rgba(
+                                        self._edgecolor[:3], self._alpha)
 
     def set_linewidth(self, w):
         """
@@ -289,11 +312,17 @@ class Patch(artist.Artist):
 
         ACCEPTS: [True | False]
         """
-        self.fill = b
+        self._fill = bool(b)
+        self.set_facecolor(self._original_facecolor)
 
     def get_fill(self):
         'return whether fill is set'
-        return self.fill
+        return self._fill
+
+    # Make fill a property so as to preserve the long-standing
+    # but somewhat inconsistent behavior in which fill was an
+    # attribute.
+    fill = property(get_fill, set_fill)
 
     def set_hatch(self, hatch):
         """
@@ -345,12 +374,13 @@ class Patch(artist.Artist):
         renderer.open_group('patch', self.get_gid())
         gc = renderer.new_gc()
 
-        if cbook.is_string_like(self._edgecolor) and self._edgecolor.lower()=='none':
-            gc.set_linewidth(0)
-        else:
-            gc.set_foreground(self._edgecolor)
-            gc.set_linewidth(self._linewidth)
-            gc.set_linestyle(self._linestyle)
+        gc.set_foreground(self._edgecolor, isRGB=True)
+
+        lw = self._linewidth
+        if self._edgecolor[3] == 0:
+            lw = 0
+        gc.set_linewidth(lw)
+        gc.set_linestyle(self._linestyle)
 
         gc.set_antialiased(self._antialiased)
         self._set_gc_clip(gc)
@@ -358,15 +388,13 @@ class Patch(artist.Artist):
         gc.set_url(self._url)
         gc.set_snap(self.get_snap())
 
-        if (not self.fill or self._facecolor is None or
-            (cbook.is_string_like(self._facecolor) and self._facecolor.lower()=='none')):
-            rgbFace = None
-            gc.set_alpha(1.0)
-        else:
-            r, g, b, a = colors.colorConverter.to_rgba(self._facecolor, self._alpha)
-            rgbFace = (r, g, b)
-            gc.set_alpha(a)
+        rgbFace = self._facecolor
+        if rgbFace[3] == 0:
+            rgbFace = None # (some?) renderers expect this as no-fill signal
 
+        gc.set_alpha(self._edgecolor[3])
+        if self._edgecolor[3] == 0:
+            gc.set_alpha(self._facecolor[3])
 
         if self._hatch:
             gc.set_hatch(self._hatch )
@@ -2871,29 +2899,12 @@ class ArrowStyle(_Style):
             super(ArrowStyle._Curve, self).__init__()
 
 
-        def _get_pad_projected(self, x0, y0, x1, y1, linewidth):
-            # when no arrow head is drawn
-
-            dx, dy = x0 - x1, y0 - y1
-            cp_distance = math.sqrt(dx**2 + dy**2)
-
-            # padx_projected, pady_projected : amount of pad to account
-            # projection of the wedge
-            padx_projected = (.5*linewidth)
-            pady_projected = (.5*linewidth)
-
-            # apply pad for projected edge
-            ddx = padx_projected * dx / cp_distance
-            ddy = pady_projected * dy / cp_distance
-
-            return ddx, ddy
-
         def _get_arrow_wedge(self, x0, y0, x1, y1,
                              head_dist, cos_t, sin_t, linewidth
                              ):
             """
             Return the paths for arrow heads. Since arrow lines are
-            drawn with capstyle=projected, The arrow is goes beyond the
+            drawn with capstyle=projected, The arrow goes beyond the
             desired point. This method also returns the amount of the path
             to be shrinked so that it does not overshoot.
             """
@@ -2904,14 +2915,13 @@ class ArrowStyle(_Style):
             dx, dy = x0 - x1, y0 - y1
             cp_distance = math.sqrt(dx**2 + dy**2)
 
-            # padx_projected, pady_projected : amount of pad for account
-            # the overshooting of the projection of the wedge
-            padx_projected = (.5*linewidth / cos_t)
-            pady_projected = (.5*linewidth / sin_t)
+            # pad_projected : amount of pad to account the
+            # overshooting of the projection of the wedge
+            pad_projected = (.5*linewidth / sin_t)
 
             # apply pad for projected edge
-            ddx = padx_projected * dx / cp_distance
-            ddy = pady_projected * dy / cp_distance
+            ddx = pad_projected * dx / cp_distance
+            ddy = pad_projected * dy / cp_distance
 
             # offset for arrow wedge
             dx, dy = dx / cp_distance * head_dist, dy / cp_distance * head_dist
@@ -2920,7 +2930,7 @@ class ArrowStyle(_Style):
             dx2, dy2 = cos_t * dx - sin_t * dy, sin_t * dx + cos_t * dy
 
             vertices_arrow = [(x1+ddx+dx1, y1+ddy+dy1),
-                              (x1+ddx, y1++ddy),
+                              (x1+ddx, y1+ddy),
                               (x1+ddx+dx2, y1+ddy+dy2)]
             codes_arrow = [Path.MOVETO,
                            Path.LINETO,
@@ -3597,6 +3607,7 @@ class FancyArrowPatch(Patch):
                  shrinkB=2.,
                  mutation_scale=1.,
                  mutation_aspect=None,
+                 dpi_cor=1.,
                  **kwargs):
         """
         If *posA* and *posB* is given, a path connecting two point are
@@ -3664,8 +3675,26 @@ class FancyArrowPatch(Patch):
         self._mutation_scale=mutation_scale
         self._mutation_aspect=mutation_aspect
 
+        self.set_dpi_cor(dpi_cor)
         #self._draw_in_display_coordinate = True
 
+    def set_dpi_cor(self, dpi_cor):
+        """
+        dpi_cor is currently used for linewidth-related things and
+        shink factor. Mutation scale is not affected by this.
+        """
+        
+        self._dpi_cor = dpi_cor
+
+    def get_dpi_cor(self):
+        """
+        dpi_cor is currently used for linewidth-related things and
+        shink factor. Mutation scale is not affected by this.
+        """
+        
+        return self._dpi_cor
+
+        
     def set_positions(self, posA, posB):
         """ set the begin end end positions of the connecting
         path. Use current vlaue if None.
@@ -3786,8 +3815,8 @@ class FancyArrowPatch(Patch):
     def get_path(self):
         """
         return the path of the arrow in the data coordinate. Use
-        get_path_in_displaycoord() medthod to retrieve the arrow path
-        in the disaply coord.
+        get_path_in_displaycoord() method to retrieve the arrow path
+        in the disaply coord.  
         """
         _path, fillable = self.get_path_in_displaycoord()
 
@@ -3802,14 +3831,16 @@ class FancyArrowPatch(Patch):
         Return the mutated path of the arrow in the display coord
         """
 
+        dpi_cor = self.get_dpi_cor()
+
         if self._posA_posB is not None:
             posA = self.get_transform().transform_point(self._posA_posB[0])
             posB = self.get_transform().transform_point(self._posA_posB[1])
             _path = self.get_connectionstyle()(posA, posB,
                                                patchA=self.patchA,
                                                patchB=self.patchB,
-                                               shrinkA=self.shrinkA,
-                                               shrinkB=self.shrinkB
+                                               shrinkA=self.shrinkA*dpi_cor,
+                                               shrinkB=self.shrinkB*dpi_cor
                                                )
         else:
             _path = self.get_transform().transform_path(self._path_original)
@@ -3818,12 +3849,12 @@ class FancyArrowPatch(Patch):
 
         _path, fillable = self.get_arrowstyle()(_path,
                                                 self.get_mutation_scale(),
-                                                self.get_linewidth(),
+                                                self.get_linewidth()*dpi_cor,
                                                 self.get_mutation_aspect()
                                                 )
 
         #if not fillable:
-        #    self.fill = False
+        #    self._fill = False
 
         return _path, fillable
 
@@ -3831,36 +3862,39 @@ class FancyArrowPatch(Patch):
 
     def draw(self, renderer):
         if not self.get_visible(): return
-        #renderer.open_group('patch')
+
+        renderer.open_group('patch', self.get_gid())
         gc = renderer.new_gc()
 
+        gc.set_foreground(self._edgecolor, isRGB=True)
 
-        if cbook.is_string_like(self._edgecolor) and self._edgecolor.lower()=='none':
-            gc.set_linewidth(0)
-        else:
-            gc.set_foreground(self._edgecolor)
-            gc.set_linewidth(self._linewidth)
-            gc.set_linestyle(self._linestyle)
+        lw = self._linewidth
+        if self._edgecolor[3] == 0:
+            lw = 0
+        gc.set_linewidth(lw)
+        gc.set_linestyle(self._linestyle)
 
         gc.set_antialiased(self._antialiased)
         self._set_gc_clip(gc)
         gc.set_capstyle('round')
         gc.set_snap(self.get_snap())
 
-        if (not self.fill or self._facecolor is None or
-            (cbook.is_string_like(self._facecolor) and self._facecolor.lower()=='none')):
-            rgbFace = None
-            gc.set_alpha(1.0)
-        else:
-            r, g, b, a = colors.colorConverter.to_rgba(self._facecolor, self._alpha)
-            rgbFace = (r, g, b)
-            gc.set_alpha(a)
+        rgbFace = self._facecolor
+        if rgbFace[3] == 0:
+            rgbFace = None # (some?) renderers expect this as no-fill signal
 
+        gc.set_alpha(self._edgecolor[3])
+        if self._edgecolor[3] == 0:
+            gc.set_alpha(self._facecolor[3])
 
         if self._hatch:
             gc.set_hatch(self._hatch )
 
-
+        # FIXME : dpi_cor is for the dpi-dependecy of the
+        # linewidth. There could be room for improvement.
+        # 
+        #dpi_cor = renderer.points_to_pixels(1.)
+        self.set_dpi_cor(renderer.points_to_pixels(1.))
         path, fillable = self.get_path_in_displaycoord()
 
         if not cbook.iterable(fillable):
@@ -3870,7 +3904,6 @@ class FancyArrowPatch(Patch):
 
         affine = transforms.IdentityTransform()
 
-        renderer.open_group('patch', self.get_gid())
 
         if self.get_path_effects():
             for path_effect in self.get_path_effects():
@@ -3914,6 +3947,7 @@ class ConnectionPatch(FancyArrowPatch):
                  mutation_scale=10.,
                  mutation_aspect=None,
                  clip_on=False,
+                 dpi_cor=1.,
                  **kwargs):
         """
         Connect point *xyA* in *coordsA* with point *xyB* in *coordsB*
@@ -3987,6 +4021,7 @@ class ConnectionPatch(FancyArrowPatch):
                                  mutation_scale=mutation_scale,
                                  mutation_aspect=mutation_aspect,
                                  clip_on=clip_on,
+                                 dpi_cor=dpi_cor,
                                  **kwargs)
 
         # if True, draw annotation only if self.xy is inside the axes
@@ -4118,6 +4153,8 @@ class ConnectionPatch(FancyArrowPatch):
         Return the mutated path of the arrow in the display coord
         """
 
+        dpi_cor = self.get_dpi_cor()
+        
         x, y = self.xy1
         posA = self._get_xy(x, y, self.coords1, self.axesA)
 
@@ -4127,15 +4164,15 @@ class ConnectionPatch(FancyArrowPatch):
         _path = self.get_connectionstyle()(posA, posB,
                                            patchA=self.patchA,
                                            patchB=self.patchB,
-                                           shrinkA=self.shrinkA,
-                                           shrinkB=self.shrinkB
+                                           shrinkA=self.shrinkA*dpi_cor,
+                                           shrinkB=self.shrinkB*dpi_cor
                                            )
 
 
 
         _path, fillable = self.get_arrowstyle()(_path,
                                                 self.get_mutation_scale(),
-                                                self.get_linewidth(),
+                                                self.get_linewidth()*dpi_cor,
                                                 self.get_mutation_aspect()
                                                 )
 

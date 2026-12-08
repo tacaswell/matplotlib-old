@@ -1491,7 +1491,12 @@ class Axes(martist.Artist):
         return tab
 
     def relim(self):
-        'recompute the data limits based on current artists'
+        """
+        Recompute the data limits based on current artists.
+
+        At present, :class:`~matplotlib.collections.Collection`
+        instances are not supported.
+        """
         # Collections are deliberately not supported (yet); see
         # the TODO note in artists.py.
         self.dataLim.ignore(True)
@@ -1684,7 +1689,7 @@ class Axes(martist.Artist):
 
         """
         if not args and not kw:
-            return self._ymargin, self._ymargin
+            return self._xmargin, self._ymargin
 
         tight = kw.pop('tight', True)
         mx = kw.pop('x', None)
@@ -1760,17 +1765,24 @@ class Axes(martist.Artist):
 
     def autoscale_view(self, tight=None, scalex=True, scaley=True):
         """
-        autoscale the view limits using the data limits. You can
+        Autoscale the view limits using the data limits. You can
         selectively autoscale only a single axis, eg, the xaxis by
         setting *scaley* to *False*.  The autoscaling preserves any
         axis direction reversal that has already been done.
+
+        The data limits are not updated automatically when artist
+        data are changed after the artist has been added to an
+        Axes instance.  In that case, use
+        :meth:`matplotlib.axes.Axes.relim`
+        prior to calling autoscale_view.
         """
-        if tight is not None:
-            self._tight = bool(tight)
-        # if image data only just use the datalim
-        _tight = self._tight or (len(self.images)>0 and
-                                 len(self.lines)==0 and
-                                 len(self.patches)==0)
+        if tight is None:
+            # if image data only just use the datalim
+            _tight = self._tight or (len(self.images)>0 and
+                                     len(self.lines)==0 and
+                                     len(self.patches)==0)
+        else:
+            _tight = self._tight = bool(tight)
 
         if scalex and self._autoscaleXon:
             xshared = self._shared_x_axes.get_siblings(self)
@@ -2251,7 +2263,7 @@ class Axes(martist.Artist):
     def invert_xaxis(self):
         "Invert the x-axis."
         left, right = self.get_xlim()
-        self.viewLim.intervalx = (right, left)
+        self.set_xlim(right, left)
 
     def xaxis_inverted(self):
         'Returns True if the x-axis is inverted.'
@@ -2459,7 +2471,7 @@ class Axes(martist.Artist):
     def invert_yaxis(self):
         "Invert the y-axis."
         bottom, top = self.get_ylim()
-        self.viewLim.intervaly = (top, bottom)
+        self.set_ylim(top, bottom)
 
     def yaxis_inverted(self):
         'Returns True if the y-axis is inverted.'
@@ -4579,6 +4591,8 @@ class Axes(martist.Artist):
             color = [None] * nbars
         else:
             color = list(mcolors.colorConverter.to_rgba_array(color))
+            if len(color) == 0:     # until to_rgba_array is changed
+                color = [[0,0,0,0]]
             if len(color) < nbars:
                 color *= nbars
 
@@ -4586,6 +4600,8 @@ class Axes(martist.Artist):
             edgecolor = [None] * nbars
         else:
             edgecolor = list(mcolors.colorConverter.to_rgba_array(edgecolor))
+            if len(edgecolor) == 0:     # until to_rgba_array is changed
+                edgecolor = [[0,0,0,0]]
             if len(edgecolor) < nbars:
                 edgecolor *= nbars
 
@@ -5050,7 +5066,7 @@ class Axes(martist.Artist):
             type as *xerr* and *yerr*.
 
         All other keyword arguments are passed on to the plot command for the
-        markers, For example, this code makes big red squares with
+        markers. For example, this code makes big red squares with
         thick green edges::
 
           x,y,yerr = rand(3,10)
@@ -5084,6 +5100,8 @@ class Axes(martist.Artist):
 
         self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
         if not self._hold: self.cla()
+        holdstate = self._hold
+        self._hold = True
 
         # make sure all the args are iterable; use lists not arrays to
         # preserve units
@@ -5256,6 +5274,7 @@ class Axes(martist.Artist):
             l.set_color(ecolor)
 
         self.autoscale_view()
+        self._hold = holdstate
         return (l0, caplines, barcols)
 
     def boxplot(self, x, notch=0, sym='b+', vert=1, whis=1.5,
@@ -5549,22 +5568,22 @@ class Axes(martist.Artist):
           *marker*:
             can be one of:
 
-            =====   ==============
-            Value   Description
-            =====   ==============
-            's'     square
-            'o'     circle
-            '^'     triangle up
-            '>'     triangle right
-            'v'     triangle down
-            '<'     triangle left
-            'd'     diamond
-            'p'     pentagram
-            'h'     hexagon
-            '8'     octagon
-            '+'     plus
-            'x'     cross
-            =====   ==============
+            =======   ==============
+            Value     Description
+            =======   ==============
+            ``'s'``   square
+            ``'o'``   circle
+            ``'^'``   triangle up
+            ``'>'``   triangle right
+            ``'v'``   triangle down
+            ``'<'``   triangle left
+            ``'d'``   diamond
+            ``'p'``   pentagon
+            ``'h'``   hexagon
+            ``'8'``   octagon
+            ``'+'``   plus
+            ``'x'``   cross
+            =======   ==============
 
             The marker can also be a tuple (*numsides*, *style*,
             *angle*), which will create a custom, regular symbol.
@@ -5655,7 +5674,7 @@ class Axes(martist.Artist):
             'v' : (3,math.pi,0),       # triangle down
             '<' : (3,3*math.pi/2.0,0), # triangle left
             'd' : (4,0,0),             # diamond
-            'p' : (5,0,0),             # pentagram
+            'p' : (5,0,0),             # pentagon
             'h' : (6,0,0),             # hexagon
             '8' : (8,0,0),             # octagon
             '+' : (4,0,2),             # plus
@@ -6732,7 +6751,7 @@ class Axes(martist.Artist):
         im.set_data(X)
         im.set_alpha(alpha)
         self._set_artist_props(im)
-        if not im.get_clip_on():
+        if im.get_clip_path() is None:
             # image does not already have clipping set, clip to axes patch
             im.set_clip_path(self.patch)
         #if norm is None and shape is None:
@@ -7359,6 +7378,7 @@ class Axes(martist.Artist):
             frameon=False)
         ax2.yaxis.tick_right()
         ax2.yaxis.set_label_position('right')
+        ax2.yaxis.set_offset_position('right')
         self.yaxis.tick_left()
         ax2.xaxis.set_visible(False)
         return ax2
@@ -7446,6 +7466,12 @@ class Axes(martist.Artist):
 
               pdf, bins, patches = ax.hist(...)
               print np.sum(pdf * np.diff(bins))
+
+            .. Note:: Until numpy release 1.5, the underlying numpy
+                      histogram function was incorrect with *normed*=*True*
+                      if bin sizes were unequal.  MPL inherited that
+                      error.  It is now corrected within MPL when using
+                      earlier numpy versions
 
           *weights*
             An array of weights, of the same shape as *x*.  Each value in
@@ -7551,6 +7577,8 @@ class Axes(martist.Artist):
                 'hist now uses the rwidth to give relative width '
                 'and not absolute width')
 
+        # Massage 'x' for processing.
+        # NOTE: Be sure any changes here is also done below to 'weights'
         if isinstance(x, np.ndarray) or not iterable(x[0]):
             # TODO: support masked arrays;
             x = np.asarray(x)
@@ -7577,8 +7605,9 @@ class Axes(martist.Artist):
             if len(color) != nx:
                 raise ValueError("color kwarg must have one color per dataset")
 
+        # We need to do to 'weights' what was done to 'x'
         if weights is not None:
-            if isinstance(weights, np.ndarray):
+            if isinstance(weights, np.ndarray) or not iterable(weights[0]) :
                 w = np.array(weights)
                 if w.ndim == 2:
                     w = w.T
@@ -7625,7 +7654,10 @@ class Axes(martist.Artist):
                 xmax = max(xmax, xi.max())
             range = (xmin, xmax)
 
-        hist_kwargs = dict(range=range, normed=bool(normed))
+        #hist_kwargs = dict(range=range, normed=bool(normed))
+        # We will handle the normed kwarg within mpl until we
+        # get to the point of requiring numpy >= 1.5.
+        hist_kwargs = dict(range=range)
         if np.__version__ < "1.3": # version 1.1 and 1.2
             hist_kwargs['new'] = True
 
@@ -7634,7 +7666,20 @@ class Axes(martist.Artist):
             # this will automatically overwrite bins,
             # so that each histogram uses the same bins
             m, bins = np.histogram(x[i], bins, weights=w[i], **hist_kwargs)
+            if normed:
+                db = np.diff(bins)
+                m = (m.astype(float) / db) / m.sum()
             n.append(m)
+        if normed and db.std() > 0.01 * db.mean():
+            warnings.warn("""
+            This release fixes a normalization bug in the NumPy histogram
+            function prior to version 1.5, occuring with non-uniform
+            bin widths. The returned and plotted value is now a density:
+                n / (N * bin width),
+            where n is the bin count and N the total number of points.
+            """)
+
+
 
         if cumulative:
             slc = slice(None)
@@ -7699,13 +7744,15 @@ class Axes(martist.Artist):
 
             x[0::2], x[1::2] = bins, bins
 
+            minimum = min(bins)
+
             if align == 'left' or align == 'center':
                 x -= 0.5*(bins[1]-bins[0])
             elif align == 'right':
                 x += 0.5*(bins[1]-bins[0])
 
             if log:
-                y[0],y[-1] = 1e-100, 1e-100
+                y[0],y[-1] = minimum, minimum
                 if orientation == 'horizontal':
                     self.set_xscale('log')
                 else:  # orientation == 'vertical'
@@ -7716,7 +7763,7 @@ class Axes(martist.Artist):
             for m, c in zip(n, color):
                 y[1:-1:2], y[2::2] = m, m
                 if log:
-                    y[y<1e-100]=1e-100
+                    y[y<minimum]=minimum
                 if orientation == 'horizontal':
                     x,y = y,x
 
@@ -7729,19 +7776,19 @@ class Axes(martist.Artist):
 
             # adopted from adjust_x/ylim part of the bar method
             if orientation == 'horizontal':
-                xmin0 = max(_saved_bounds[0]*0.9, 1e-100)
+                xmin0 = max(_saved_bounds[0]*0.9, minimum)
                 xmax = self.dataLim.intervalx[1]
                 for m in n:
                     xmin = np.amin(m[m!=0]) # filter out the 0 height bins
-                xmin = max(xmin*0.9, 1e-100)
+                xmin = max(xmin*0.9, minimum)
                 xmin = min(xmin0, xmin)
                 self.dataLim.intervalx = (xmin, xmax)
             elif orientation == 'vertical':
-                ymin0 = max(_saved_bounds[1]*0.9, 1e-100)
+                ymin0 = max(_saved_bounds[1]*0.9, minimum)
                 ymax = self.dataLim.intervaly[1]
                 for m in n:
                     ymin = np.amin(m[m!=0]) # filter out the 0 height bins
-                ymin = max(ymin*0.9, 1e-100)
+                ymin = max(ymin*0.9, minimum)
                 ymin = min(ymin0, ymin)
                 self.dataLim.intervaly = (ymin, ymax)
 
@@ -8295,6 +8342,7 @@ class SubplotBase:
         being created.  *plotNum* starts at 1 in the upper left
         corner and increases to the right.
 
+
         If *numRows* <= *numCols* <= *plotNum* < 10, *args* can be the
         decimal integer *numRows* * 100 + *numCols* * 10 + *plotNum*.
         """
@@ -8304,24 +8352,27 @@ class SubplotBase:
         if len(args) == 1:
             if isinstance(args[0], SubplotSpec):
                 self._subplotspec = args[0]
-
             else:
-                s = str(args[0])
-                if len(s) != 3:
-                    raise ValueError('Argument to subplot must be a 3 digits long')
-                rows, cols, num = map(int, s)
+                try:
+                    s = str(int(args[0]))
+                    rows, cols, num = map(int, s)
+                except ValueError:
+                    raise ValueError(
+                         'Single argument to subplot must be a 3-digit integer')
                 self._subplotspec = GridSpec(rows, cols)[num-1]
                 # num - 1 for converting from MATLAB to python indexing
         elif len(args)==3:
             rows, cols, num = args
+            rows = int(rows)
+            cols = int(cols)
             if isinstance(num, tuple) and len(num) == 2:
+                num = [int(n) for n in num]
                 self._subplotspec = GridSpec(rows, cols)[num[0]-1:num[1]]
             else:
-                self._subplotspec = GridSpec(rows, cols)[num-1]
+                self._subplotspec = GridSpec(rows, cols)[int(num)-1]
                 # num - 1 for converting from MATLAB to python indexing
         else:
-            raise ValueError(  'Illegal argument to subplot')
-
+            raise ValueError('Illegal argument(s) to subplot: %s' % (args,))
 
         self.update_params()
 

@@ -294,31 +294,31 @@ def axes(*args, **kwargs):
 
 
 def bar(*args, **kwargs):
-        """
-        BAR(left, height)
-        
-        Make a bar plot with rectangles at
-          left, left+width, 0, height
-        left and height are Numeric arrays
+    """
+    BAR(left, height)
 
-        Return value is a list of Rectangle patch instances
+    Make a bar plot with rectangles at
+      left, left+width, 0, height
+    left and height are Numeric arrays
 
-        BAR(left, height, width, bottom,
-            color, yerr, xerr, capsize, yoff)
+    Return value is a list of Rectangle patch instances
 
-        xerr and yerr, if not None, will be used to generate errorbars
-        on the bar chart
+    BAR(left, height, width, bottom,
+        color, yerr, xerr, capsize, yoff)
 
-        color specifies the color of the bar
+    xerr and yerr, if not None, will be used to generate errorbars
+    on the bar chart
 
-        capsize determines the length in points of the error bar caps
+    color specifies the color of the bar
 
-        
-        The optional arguments color, width and bottom can be either
-        scalars or len(x) sequences
+    capsize determines the length in points of the error bar caps
 
-        This enables you to use bar as the basis for stacked bar
-        charts, or candlestick plots
+
+    The optional arguments color, width and bottom can be either
+    scalars or len(x) sequences
+
+    This enables you to use bar as the basis for stacked bar
+    charts, or candlestick plots
     """
     
     try: patches =  gca().bar(*args, **kwargs)

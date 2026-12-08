@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.81 2004/08/05 18:27:33 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.88 2004/08/25 21:08:21 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -112,6 +112,7 @@ try:
 except:
     print >>sys.stderr, "Matplotlib backend_wx requires wxPython be installed"
     sys.exit()    
+
 
 wxapp = wxPySimpleApp()
 wxapp.SetExitOnFrameDelete(True)
@@ -257,7 +258,7 @@ class RendererWx(RendererBase):
         with FontPropertry prop
         """
         #return 1, 1
-
+        if ismath: s = self.strip_math(s)
 
         if self.gc is None: gc = self.new_gc()
         font = self.get_wx_font(s, prop)
@@ -366,7 +367,7 @@ class RendererWx(RendererBase):
         Render the matplotlib.text.Text instance
         None)
         """
-
+        if ismath: s = self.strip_math(s)
         DEBUG_MSG("draw_text()", 1, self)
         gc.select()
 
@@ -716,7 +717,7 @@ class FigureCanvasWx(FigureCanvasBase, wxPanel):
     def mpl_disconnect(self, cid):
         for macro in self.macros.get(cid, []):
             macro(self, None)
-
+        return None
 
         
     def mpl_connect(self, s, func):
@@ -1032,11 +1033,14 @@ def draw_if_interactive():
     should be done in interactive python mode
     """
     DEBUG_MSG("draw_if_interactive()", 1, None)
+
     if matplotlib.is_interactive():
+
         figManager = Gcf.get_active()
         if figManager is not None:
             figManager.canvas.draw()
-            #figManager.canvas.gui_repaint()            
+            
+            
 def show():
     """
     Current implementation assumes that matplotlib is executed in a PyCrust
@@ -1056,9 +1060,11 @@ def show():
         figwin.frame.Show()
         figwin.canvas.realize()
         figwin.canvas.draw()
-
-    if not matplotlib.is_interactive():
+ 
+    if show._needmain and not matplotlib.is_interactive():
         wxapp.MainLoop()
+        show._needmain = False        
+show._needmain = True
 
 def new_figure_manager(num, *args, **kwargs):
     """
@@ -1072,7 +1078,7 @@ def new_figure_manager(num, *args, **kwargs):
     figmgr = frame.get_figure_manager()
     if matplotlib.is_interactive():
         figmgr.canvas.realize()
-        figmgr.frame.Show() 
+        figmgr.frame.Show()
 
     return figmgr
 
@@ -1182,6 +1188,9 @@ class FigureManagerWx(FigureManagerBase):
     def destroy(self, *args):
         DEBUG_MSG("destroy()", 1, self)
         self.frame.Destroy()
+        import wx
+        #wx.GetApp().ProcessIdle()
+        wx.WakeUpIdle()
 
 # Identifiers for toolbar controls - images_wx contains bitmaps for the images
 # used in the controls. wxWindows does not provide any stock images, so I've

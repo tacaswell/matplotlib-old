@@ -102,6 +102,7 @@ class RendererSVG(RendererBase):
         get the width and height in display coords of the string s
         with FontPropertry prop
         """
+        if ismath: s = self.strip_math(s)
         font = self._get_font(prop)
         font.set_text(s, 0.0)
         w, h = font.get_width_height()
@@ -174,7 +175,7 @@ class RendererSVG(RendererBase):
         """
         draw text
         """
-
+        if ismath: s = self.strip_math(s)
         font = self._get_font(prop)
 
         fontsize = prop.get_size_in_points()

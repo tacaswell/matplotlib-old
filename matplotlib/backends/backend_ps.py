@@ -119,10 +119,20 @@ class RendererPS(RendererBase):
     def draw_lines(self, gc, x, y):
         if len(x)==0: return
         if len(x)!=len(y): error_msg_ps('x and y must be the same length')
-        ps =  []
-        ps.append('newpath %s moveto' % _nums_to_str((x[0], y[0])))
-        for tup in zip(x[1:], y[1:]):
+        j, ps = 0, []
+        
+        while j < len(x)-1001:
+            ps.append('newpath %s moveto' % _nums_to_str((x[j], y[j])))
+            for tup in zip(x[j+1:j+1001], y[j+1:j+1001]):
+                ps.append('%s lineto' % _nums_to_str(tup))
+            ps.append(self._get_gc_props_ps(gc))
+            ps.append('stroke')
+            j += 1000
+
+        ps.append('newpath %s moveto' % _nums_to_str((x[j], y[j])))
+        for tup in zip(x[j+1:], y[j+1:]):
             ps.append('%s lineto' % _nums_to_str(tup))
+
         self._draw_ps('\n'.join(ps), gc, None)
         
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
@@ -212,16 +222,10 @@ grestore
         """
         Draw the math text using matplotlib.mathtext
         """
-        if DEBUG: print 'RendererPS.draw_mathtext'
+        if DEBUG:
+            print 'RendererPS.draw_mathtext'
         fontsize = prop.get_size_in_points()
         width, height, pswriter = math_parse_s_ps(s, 72, fontsize)
-        
-        if 0:
-            print 'RendererPS.draw_mathtext:'
-            print 'x, y: ', x, y
-            print 's: ', s
-            self.draw_rectangle(gc, (1, 1, 1), x, y, width, height)
-
         thetext = pswriter.getvalue()
         ps = """gsave
 %(x)f %(y)f translate
@@ -349,7 +353,7 @@ def encodeTTFasPS(fontfile):
     Encode a TrueType font file for embedding in a PS file.
     """
     fontfile = str(fontfile) # todo: handle unicode filenames
-    font = file(fontfile)
+    font = file(fontfile, 'rb')
     hexdata, data = '', font.read(65520)
     while len(data):
         hexdata += '<'+'\n'.join([binascii.b2a_hex(data[j:j+36]).upper() \
@@ -535,6 +539,8 @@ _psProlog = """\
 %%%% Created by matplotlib http://matplotlib.sourceforge.net
 %%%s
 %%%%EndComments
+
+%%BeginProlog
 /inch {72 mul} def
 %%%%EndProlog
 """

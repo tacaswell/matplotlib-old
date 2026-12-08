@@ -20,6 +20,7 @@ class Figure(Artist):
                  dpi       = None, # defaults to rc figure.dpi
                  facecolor = None, # defaults to rc figure.facecolor
                  edgecolor = None, # defaults to rc figure.edgecolor
+                 linewidth = 1.0,   # the default linewidth of the frame
                  frameon = True,
                  ):
         """
@@ -50,6 +51,7 @@ class Figure(Artist):
         self._figurePatch = Rectangle(
             xy=(0,0), width=1, height=1,
             facecolor=facecolor, edgecolor=edgecolor,
+            linewidth=linewidth,
             )
         self._set_artist_props(self._figurePatch)
 

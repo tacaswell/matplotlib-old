@@ -130,7 +130,7 @@ from dates import EpochConverter, SEC_PER_HOUR, SEC_PER_DAY, SEC_PER_WEEK, \
      SEC_PER_MIN
 from mlab import linspace
 from numerix import arange, array, asarray, ones, zeros, \
-     nonzero, take, Float, log10, logical_and
+     nonzero, take, Float, log, logical_and
 
 class TickHelper:
 
@@ -252,14 +252,14 @@ class ScalarFormatter(Formatter):
  
         # if the value is just a fraction off an int, use the int
         #if abs(x-long(x))<0.0001*d: return '%d' % long(x + 0.5)
-        if abs(x-long(x))<0.0001*d: 
-            if x<=10000: return '%d' % long(x + 0.5)
-            else: return '%1.0e'%long(x)
+        #if abs(x-long(x))<0.0001*d: 
+        #    if x<=10000: return '%d' % long(x + 0.5)
+        #    else: return '%1.0e'%long(x)
  
         # use exponential formatting for really big or small numbers,
         # else use float
 
-        if d < 1e-2: fmt = '%1.3f'
+        if d < 1e-2: fmt = '%1.3e'
         elif d < 1e-1: fmt = '%1.3f'
         elif d > 1e5: fmt = '%1.1e'
         elif d > 10 : fmt = '%1.1f'
@@ -272,32 +272,98 @@ class ScalarFormatter(Formatter):
         m = self._zerorgx.match(s)
         if m:
             s = m.group(1)
-            if m.group(2) is not None: s += m.group(2)
+            if m.group(2) is not None:
+                s += m.group(2)[:2]+str(int(m.group(2)[2:]))
         s = s.replace('+', '')
         return s
 
 class LogFormatter(ScalarFormatter):
     """
-    Format values for log axis; only label decades
+    Format values for log axis; 
     """
-
+    def __init__(self, base=10.0, labelOnlyBase = True):
+        """
+        base is used to locate the decade tick, 
+        which will be the only one to be labeled if labelOnlyBase
+        is False
+        """
+        self.base = base+0.0
+        self.labelOnlyBase=labelOnlyBase
+    
+    def base(self,base):
+        'change the base for labeling - warning: should always match the base used for LogLocator' 
+        self.base=base
+        
+    def label_minor(self,labelOnlyBase):
+        'switch on/off minor ticks labeling' 
+        self.labelOnlyBase=labelOnlyBase
+        
     def __call__(self, x, pos):
         'Return the format for tick val x at position pos'        
         self.verify_intervals()
         d = abs(self.viewInterval.span())
-
+        b=self.base
         # only label the decades
-        fx = math.log10(x)
-        isdecade = abs(fx-long(fx))<1e-10
-        if not isdecade: s = ''
-        #if 0: pass
+        fx = math.log(x)/math.log(b)
+        isDecade = self.is_decade(fx)
+        if not isDecade and self.labelOnlyBase: s = ''
         elif x>10000: s= '%1.0e'%x
-        #elif x<1: s = '$10^{%d}$'%fx
-        #elif x<1: s =  '10^%d'%fx
         elif x<1: s =  '%1.0e'%x
         else        : s =  self.pprint_val(x,d)
         return s
 
+    def is_decade(self, x):
+        n = self.nearest_long(x)
+        return abs(x-n)<1e-10
+    
+    def nearest_long(self, x):
+        if x==0: return 0L
+        elif x>0: return long(x+0.5)
+        else: return long(x-0.5)
+        
+class LogFormatterExponent(LogFormatter):
+    """
+    Format values for log axis; using exponent = log_base(value)
+    """
+        
+    def __call__(self, x, pos):
+        'Return the format for tick val x at position pos'        
+        self.verify_intervals()
+        d = abs(self.viewInterval.span())
+        b=self.base
+        # only label the decades
+        fx = math.log(x)/math.log(b)
+        isDecade = self.is_decade(fx)
+        if not isDecade and self.labelOnlyBase: s = ''
+        #if 0: pass
+        elif fx>10000: s= '%1.0e'%fx
+        #elif x<1: s = '$10^{%d}$'%fx
+        #elif x<1: s =  '10^%d'%fx
+        elif fx<1: s =  '%1.0e'%fx
+        else        : s =  self.pprint_val(fx,d)
+        return s
+
+
+class LogFormatterMathtext(LogFormatter):
+    """
+    Format values for log axis; using exponent = log_base(value)
+    """
+        
+    def __call__(self, x, pos):
+        'Return the format for tick val x at position pos'        
+        self.verify_intervals()
+        d = abs(self.viewInterval.span())
+        b = self.base
+        # only label the decades
+        fx = math.log(x)/math.log(b)
+        isDecade = self.is_decade(fx)
+
+
+        if not isDecade and self.labelOnlyBase: s = ''
+        elif not isDecade: s = '$%d^{%.2f}$'% (b, fx)
+        else: s = '$%d^{%d}$'% (b, self.nearest_long(fx))
+        #print x, b, fx, isDecade, s
+        return s
 
 class DateFormatter(Formatter):
     """
@@ -567,19 +633,19 @@ class MultipleLocator(Locator):
 
 
 
-def decade_down(x):
+def decade_down(x, base=10):
     'floor x to the nearest lower decade'
 
-    lx = math.floor(math.log10(x))
-    return 10**lx
+    lx = math.floor(math.log(x)/math.log(base))
+    return base**lx
 
-def decade_up(x):
+def decade_up(x, base=10):
     'ceil x to the nearest higher decade'
-    lx = math.ceil(math.log10(x))
-    return 10**lx
+    lx = math.ceil(math.log(x)/math.log(base))
+    return base**lx
 
-def is_decade(x):
-    lx = math.log10(x)
+def is_decade(x,base=10):
+    lx = math.log(x)/math.log(base)
     return lx==int(lx)
 
 class LogLocator(Locator):
@@ -587,26 +653,47 @@ class LogLocator(Locator):
     Determine the tick locations for log axes
     """
 
+    def __init__(self, base=10.0, subs=[1.0]):
+        """
+        place ticks on the location= base**i*subs[j]
+        """
+        self.base = base+0.0
+        self.subs = array(subs)+0.0
+        
+    def base(self,base):
+        """
+        set the base of the log scaling (major tick every base**i, i interger)
+        """
+        self.base=base+0.0
+        
+    def subs(self,subs):
+        """
+        set the minor ticks the log scaling every base**i*subs[j] 
+        """
+        self.subs = array(subs)+0.0
     
     def __call__(self):
         'Return the locations of the ticks'
         self.verify_intervals()
+        b=self.base
+        subs=self.subs
         vmin, vmax = self.viewInterval.get_bounds()
-        vmin = math.log10(vmin)
-        vmax = math.log10(vmax)
+        vmin = math.log(vmin)/math.log(b)
+        vmax = math.log(vmax)/math.log(b)
 
         if vmax<vmin:
             vmin, vmax = vmax, vmin
         ticklocs = []
-        for decadeStart in 10.0**arange(math.floor(vmin),math.ceil(vmax)):
-            ticklocs.append(decadeStart)
-            ticklocs.extend( arange(2,10)*decadeStart )
-            ticklocs.append(10*decadeStart)
+        for decadeStart in b**arange(math.floor(vmin),math.ceil(vmax)):
+            ticklocs.extend( subs*decadeStart )
+
+        if(len(subs) and subs[0]==1.0):
+            ticklocs.append(b**math.ceil(vmax))
 
             
         ticklocs = array(ticklocs)
-        ind = nonzero(logical_and(ticklocs>=10.0**vmin ,
-                                  ticklocs<=10.0**vmax))
+        ind = nonzero(logical_and(ticklocs>=b**vmin ,
+                                  ticklocs<=b**vmax))
 
         
         ticklocs = take(ticklocs,ind)
@@ -623,11 +710,11 @@ class LogLocator(Locator):
 
         
         
-        if not is_decade(vmin): vmin = decade_down(vmin)
-        if not is_decade(vmax): vmax = decade_up(vmax)
+        if not is_decade(vmin,self.base): vmin = decade_down(vmin,self.base)
+        if not is_decade(vmax,self.base): vmax = decade_up(vmax,self.base)
         if vmin==vmax:
-            vmin = decade_down(vmin)
-            vmax = decade_up(vmax)
+            vmin = decade_down(vmin,self.base)
+            vmax = decade_up(vmax,self.base)
             
         return self.nonsingular(vmin, vmax)
 

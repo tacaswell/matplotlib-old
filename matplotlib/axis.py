@@ -525,7 +525,10 @@ class Axis(Artist):
 
     def get_ticklabels(self):
         'Return a list of Text instances for ticklabels'
-        return [tick.label1 for tick in self.get_major_ticks()]
+        labels1 = [tick.label1 for tick in self.get_major_ticks() if tick.label1On]
+        labels2 = [tick.label2 for tick in self.get_major_ticks() if tick.label2On]
+        return labels1+labels2
+        
 
     def get_ticklines(self):
         'Return the ticklines lines as a list of Line2D instance'
@@ -599,18 +602,18 @@ class Axis(Artist):
 
         return ticks
 
-    def grid(self, b, which='major'):
+    def grid(self, b, which='major'): 
         """
         Set the axis grid on or off; b is a boolean use which =
         'major' | 'minor' to set the grid for major or minor ticks
         """
         if which.lower().find('minor')>=0:
-            if b is None: self._gridOnMinor = self._gridOnMinor
+            if b is None: self._gridOnMinor = not self._gridOnMinor
             else: self._gridOnMinor = b
             for tick in self._minorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMinor
         else:
-            if b is None: self._gridOnMajor = self._gridOnMajor
+            if b is None: self._gridOnMajor = not self._gridOnMajor
             else: self._gridOnMajor = b
             for tick in self._majorTicks:  # don't use get_ticks here!
                 tick.gridOn = self._gridOnMajor

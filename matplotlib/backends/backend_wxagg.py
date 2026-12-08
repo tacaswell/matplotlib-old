@@ -41,6 +41,7 @@ class FigureCanvasWxAgg(FigureCanvasWx,FigureCanvasAgg):
     size.
     """
 
+
     def draw(self):
         """
         Render the figure using agg
@@ -49,15 +50,13 @@ class FigureCanvasWxAgg(FigureCanvasWx,FigureCanvasAgg):
 
         FigureCanvasAgg.draw(self)
         s = self.tostring_rgb()  
-        self._width, self._height = self.GetClientSize()
-        image = wxEmptyImage(self._width, self._height)
+        w = int(self.renderer.width)
+        h = int(self.renderer.height)
+        image = wxEmptyImage(w,h)
         image.SetData(s)
-        #print dir(image)
-        #buffer = agg.buffer_rgba()  # need rgb!
-        #image.SetDataBuffer(buffer)
         self.bitmap = image.ConvertToBitmap()
-
         self.gui_repaint()
+        
 
     def print_figure(self, filename, dpi=150,
                      facecolor='w', edgecolor='w',
@@ -93,7 +92,6 @@ def new_figure_manager(num, *args, **kwargs):
     if matplotlib.is_interactive():
         figmgr.canvas.realize()
         figmgr.frame.Show() 
-
     return figmgr
 
 

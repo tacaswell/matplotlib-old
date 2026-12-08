@@ -21,17 +21,17 @@ You can provide your own converter by deriving from the base class
 DateConverter and overriding the methods epoch and from_epoch.  If you
 define one for a widely used date class, or extend the ones here,
 please contribute the code back!  All conversions are done to and from
-seconds since the epoch locatime.
+seconds since the epoch localtime.
 
 Here is an example of how you could plot dates with python datetime
-instances in the eastern time zone::
+instances
 
   from matplotlib.dates import PyDatetimeConverter, Eastern
   from matplotlib.matlab import *
   
   dates = [ dt1, dt2, dt2, ...]     # the datetime instances
   vals  = [ val1, val2, val3, ...]  # the y values
-  converter = PyDatetimeConverter(Eastern)  # dates are in Eastern tz
+  converter = PyDatetimeConverter()
   ax = subplot(111)
   plot_date(dates, vals, converter)
 

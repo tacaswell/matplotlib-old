@@ -1,3 +1,19 @@
+### matplotlib users note      ###
+#
+# matplotlib does not use gpc in any way currently, though I have left
+# this src code in the matplotlib src distribution in case I need to
+# add it later.  If I do, I'll note in the relevant sections the
+# licensing restrictions.  When I add generalized clipping, however,
+# I'll probably use the scanline boolean algebra rather than GPC since
+# I believe it to be unencumbered with licensing restrictions - eg,
+# http://www.antigrain.com/demo/scanline_boolean2.cpp.html
+#
+# Commericial matplotlib users who are concerned about the licensing
+# restrictions the GPC files impose can safely remove them from the
+# distribution.
+#
+### end matplotlib users note  ###
+
 
            http://www.cs.man.ac.uk/aig/staff/alan/software/
 

@@ -140,7 +140,7 @@ class AxesImage(Artist, cm.ScalarMappable):
             im.apply_scaling(rx, ry)
 
         #print tx, ty, sx, sy, rx, ry, widthDisplay, heightDisplay
-        im.resize(int(widthDisplay), int(heightDisplay))
+        im.resize(int(widthDisplay+0.5), int(heightDisplay+0.5))
         return im
     
     def draw(self, renderer, *args, **kwargs):
@@ -243,7 +243,7 @@ class AxesImage(Artist, cm.ScalarMappable):
         else:
             numrows, numcols = self.get_size()
             width, height = numcols, numrows
-            return 0, width-1, 0, height-1
+            return 0, width, 0, height
 
 
 class FigureImage(Artist, cm.ScalarMappable):

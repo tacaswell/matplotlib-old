@@ -436,33 +436,15 @@ def close(*args):
 
 
 
-def errorbar(x, y, yerr=None, xerr=None, fmt='b-', ecolor='k', capsize=3):
-    """
-    Plot x versus y with error deltas in yerr and xerr.
-    Vertical errorbars are plotted if yerr is not None
-    Horizontal errorbars are plotted if xerr is not None
-
-    xerr and yerr may be any of:
-        a rank-0, Nx1 Numpy array  - symmetric errorbars +/- value
-        an N-element list or tuple - symmetric errorbars +/- value
-        a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
-        
-    fmt is the plot format symbol for y
-    ecolor is the errorbar color specifier
-
-    Return value is a length 2 tuple.  The first element is a list of
-    y symbol lines.  The second element is a list of error bar lines.
-
-    capsize is the size of the error bar caps in points """
-
-    try: ret =  gca().errorbar(x, y, yerr, xerr, fmt, ecolor, capsize)
+def errorbar(*args, **kwargs):
+    try: ret =  gca().errorbar(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
     else:
         draw_if_interactive()
         return ret
-
+errorbar.__doc__ = Axes.errorbar.__doc__
     
 def cla():
     """
@@ -512,20 +494,17 @@ def colorbar(tickfmt='%1.1f'):
     ax.set_position((l,b,neww,h))
     cax = axes([l + 0.9*w, b, 0.1*w, h])
     N = 200
-    c = linspace(cmin, cmax,N)
+    c = linspace(cmin, cmax, N)
     C = array([c,c])
+
     coll = cax.imshow(transpose(C), interpolation='nearest',
                       origin='lower',
-                      cmap=cmap, norm=norm)
+                      cmap=cmap, norm=norm,
+                      extent=(0, 1, cmin, cmax))
     mappable.add_observer(coll)
     
     cax.set_xticks([])
     cax.yaxis.tick_right()
-    ticks = arange(0,N+1,20)
-    cax.set_yticks(ticks)
-
-    cticks = linspace(cmin, cmax, len(ticks))
-    cax.set_yticklabels([tickfmt%tick for tick in cticks])
 
     # restore the current axes
     axes(ax)
@@ -742,6 +721,7 @@ def fill(*args, **kwargs):
     draw_if_interactive()
     return patch
 
+
 def gca():
     """
     Return the current axis instance.  This can be used to control
@@ -801,6 +781,7 @@ def grid(b=None):
 
     if b is None, toggle the grid state
     """
+    
     gca().grid(b)
     draw_if_interactive()
 
@@ -1019,11 +1000,6 @@ def load(fname):
             
 
 def loglog(*args, **kwargs):
-    """
-    Make a loglog plot with log scaling on the a and y axis.  The args
-    to semilog x are the same as the args to plot.  See help plot for
-    more info
-    """
     try: ret =  gca().loglog(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -1031,7 +1007,7 @@ def loglog(*args, **kwargs):
     else:
         draw_if_interactive()
         return ret
-
+loglog.__doc__ = Axes.loglog.__doc__
 
 def pcolor(*args, **kwargs):
     ret = gca().pcolor(*args, **kwargs)
@@ -1097,81 +1073,6 @@ def pcolor_classic(*args, **kwargs):
     return ret
 
 def plot(*args, **kwargs):
-    """
-    plot lines.  *args is a variable length argument, allowing for
-    multiple x, y pairs with an optional format string.  For
-    example, all of the following are legal
-        
-      plot(x,y)            # plot Numeric arrays y vs x
-      plot(x,y, 'bo')      # plot Numeric arrays y vs x with blue circles
-      plot(y)              # plot y using x = arange(len(y))
-      plot(y, 'r+')        # ditto with red plusses
-
-    An arbitrary number of x, y, fmt groups can be specified, as in 
-
-      plot(x1, y1, 'g^', x2, y2, 'l-')  
-
-    Return value is a list of lines that were added
-
-    The following line styles are supported:
-
-      -  : solid line
-      -- : dashed line
-      -. : dash-dot line
-      :  : dotted line
-      .  : points
-      ,  : pixels
-      o  : circle symbols
-      ^  : triangle up symbols
-      v  : triangle down symbols
-      <  : triangle left symbols
-      >  : triangle right symbols
-      s  : square symbols
-      +  : plus symbols
-      x  : cross symbols
-      D  : diamond symbols
-      d  : thin diamond symbols
-      1  : tripod down symbols
-      2  : tripod up symbols
-      3  : tripod left symbols
-      4  : tripod right symbols
-      h  : hexagon symbols
-      H  : rotated hexagon symbols
-      p  : pentagon symbols
-      |  : vertical line symbols
-      _  : horizontal line symbols
-
-    The following color strings are supported
-
-      b  : blue
-      g  : green
-      r  : red
-      c  : cyan
-      m  : magenta
-      y  : yellow
-      k  : black 
-      w  : white
-
-    Line styles and colors are combined in a single format string
-
-    The kwargs that are can be used to set line properties (any
-    property that has a set_* method).  You can use this to set a line
-    label (for auto legends), linewidth, anitialising, marker face
-    color, etc.  Here is an example:
-
-      plot([1,2,3], [1,2,3], 'go-', label='line 1', linewidth=2)
-      plot([1,2,3], [1,4,9], 'rs',  label='line 2')
-      axis([0, 4, 0, 10])
-      legend()
-
-    If you make multiple lines with one plot command, the kwargs apply
-    to all those lines, eg
-
-      plot(x1, y1, x2, y2, antialising=False)
-
-    Neither line will be antialiased.
-    """
-
     try:
         lines =  gca().plot(*args, **kwargs)
     except ValueError, msg:
@@ -1180,22 +1081,10 @@ def plot(*args, **kwargs):
     else:
         draw_if_interactive()
         return lines
-
+plot.__doc__ = Axes.plot.__doc__
 
 
 def plot_date(*args, **kwargs):
-    """
-    PLOT_DATE(d, y, converter, fmt='bo', **kwargs)
-
-    d is a sequence of dates; converter is a dates.DateConverter
-    instance that converts your dates to seconds since the epoch for
-    plotting.  y are the y values at those dates.  fmt is a plot
-    format string.  kwargs are passed on to plot.  See plot for more
-    information.
-
-    pass converter = None if your dates are already in epoch format
-    """
-    
     try: lines =  gca().plot_date(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -1203,7 +1092,7 @@ def plot_date(*args, **kwargs):
     else:
         draw_if_interactive()
         return lines
-
+plot_date.__doc__ = Axes.plot_date.__doc__
 
 def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         window=mlab.window_hanning, noverlap=0):
@@ -1350,11 +1239,7 @@ def scatter_classic(*args, **kwargs):
 
 
 def semilogx(*args, **kwargs):
-    """
-    Make a semilog plot with log scaling on the x axis.  The args to
-    semilog x are the same as the args to plot.  See help plot for
-    more info    
-    """
+
     try: ret =  gca().semilogx(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -1362,13 +1247,9 @@ def semilogx(*args, **kwargs):
     else:
         draw_if_interactive()
         return ret
+semilogx.__doc__ = Axes.semilogx.__doc__
 
 def semilogy(*args, **kwargs):
-    """
-    Make a semilog plot with log scaling on the y axis.  The args to
-    semilog x are the same as the args to plot.  See help plot for
-    more info    
-    """
     try: ret =  gca().semilogy(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -1376,7 +1257,7 @@ def semilogy(*args, **kwargs):
     else:
         draw_if_interactive()
         return ret
-        
+semilogy.__doc__ = Axes.semilogy.__doc__        
     
 def set(h, *args, **kwargs):
     """

@@ -45,10 +45,10 @@ PIXELS_PER_INCH = 96
 
 
 cursord = {
-    cursors.MOVE : gtk.gdk.FLEUR,
-    cursors.HAND : gtk.gdk.HAND2,
-    cursors.POINTER : gtk.gdk.ARROW,
-    cursors.SELECT_REGION : gtk.gdk.TCROSS,
+    cursors.MOVE          : gtk.gdk.Cursor(gtk.gdk.FLEUR),
+    cursors.HAND          : gtk.gdk.Cursor(gtk.gdk.HAND2),
+    cursors.POINTER       : gtk.gdk.Cursor(gtk.gdk.LEFT_PTR),
+    cursors.SELECT_REGION : gtk.gdk.Cursor(gtk.gdk.TCROSS),
     }
 
 class ColorManagerGTK:
@@ -576,12 +576,11 @@ def error_msg_gtk(msg, parent=None):
 
 
 def draw_if_interactive():
+
     if matplotlib.is_interactive():
         figManager =  Gcf.get_active()
         if figManager is not None:
             figManager.canvas.draw()
-            #fig.queue_draw()
-
 
 def show(mainloop=True):
     """
@@ -593,12 +592,11 @@ def show(mainloop=True):
     for manager in Gcf.get_all_fig_managers():
         manager.window.show()
         
-    if mainloop:
-        if gtk.pygtk_version > (2,3,90):
-            gtk.main()
-        else:
-            gtk.mainloop()
-
+    if show._needmain and mainloop:
+        if gtk.pygtk_version > (2,3,90):  gtk.main()
+        else:                             gtk.mainloop()
+        show._needmain = False
+show._needmain = True
 
 def _quit_after_print_xvfb(*args):
 
@@ -643,9 +641,6 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
                }
 
 
-
-               
-
     def __init__(self, figure):
         FigureCanvasBase.__init__(self, figure)
         gtk.DrawingArea.__init__(self)
@@ -687,7 +682,8 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             gdk.POINTER_MOTION_MASK )
 
         self._lastCursor = None
-        
+        colorManager.set_drawing_area(self)
+
 
     def button_press_event(self, widget, event):
         self._button = event.button
@@ -744,16 +740,15 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             
             func(thisEvent)
             return False  # return True blocks other connects
-        return self.connect(s, wrapper)
+        cid =  self.connect(s, wrapper)
+        return cid
 
     def mpl_disconnect(self, cid):
         self.disconnect(cid)
-
+        return None
 
     def realize(self, widget):
         self._ggc = self.window.new_gc()
-        colorManager.set_drawing_area(widget)
-
         self._isRealized = True
         for fname, dpi, facecolor, edgecolor in self._printQued:
             self.print_figure(fname, dpi, facecolor, edgecolor)
@@ -1014,7 +1009,7 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
         self._idleId = 0
 
     def set_cursor(self, cursor):
-        self.canvas.window.set_cursor( gtk.gdk.Cursor( cursord[cursor]))
+        self.canvas.window.set_cursor(cursord[cursor])
 
     def release(self, event):
         try: self._imageBack
@@ -1084,15 +1079,17 @@ class NavigationToolbar2GTK(NavigationToolbar2, gtk.Toolbar):
             if text is None:
                  self.append_space()
                  continue
+
+            
             fname = os.path.join(basedir, image_file)
             image = gtk.Image()
             image.set_from_file(fname)
-            self.append_item(text,
-                             tooltip_text,
-                             'Private',
-                             image,
-                             getattr(self, callback)
-                             )
+            w = self.append_item(text,
+                                 tooltip_text,
+                                 'Private',
+                                 image,
+                                 getattr(self, callback)
+                                 )
 
         self.fileselect = FileSelection(path=None,
                                         title='Save the figure')
@@ -1471,4 +1468,5 @@ if gtk.pygtk_version >= (2,2,0):
     basedir = matplotlib.rcParams['datapath']
     fname = os.path.join(basedir, 'matplotlib.svg')
     try:   gtk.window_set_default_icon_from_file (fname)
-    except gobject.GError, exc: print >>sys.stderr, exc
+    except:
+        print >>sys.stderr, 'Could not load matplotlib icon:', sys.exc_info()[1]

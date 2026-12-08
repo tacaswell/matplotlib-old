@@ -12,7 +12,7 @@ from numerix import Float, alltrue, arange, array, logical_and,\
      nonzero, searchsorted, take, asarray, ones, where, less, ravel
 
 from artist import Artist
-from cbook import True, False, iterable
+from cbook import True, False, iterable, is_string_like
 from collections import RegularPolyCollection, PolyCollection
 from colors import colorConverter
 from patches import bbox_artist
@@ -660,6 +660,7 @@ class Line2D(Artist):
 
     def _get_rgb_face(self):
         if (self._markerfacecolor is None or
-            self._markerfacecolor.lower()=='none'): rgbFace = None
+            (is_string_like(self._markerfacecolor) and
+             self._markerfacecolor.lower()=='none') ): rgbFace = None
         else: rgbFace = colorConverter.to_rgb(self._markerfacecolor)
         return rgbFace

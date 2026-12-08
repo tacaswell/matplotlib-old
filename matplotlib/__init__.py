@@ -113,9 +113,9 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-__version__  = '0.61.0'
-__revision__ = '$Revision: 1.72 $'
-__date__     = '$Date: 2004/08/09 14:40:09 $'
+__version__  = '0.62.4'
+__revision__ = '$Revision: 1.80 $'
+__date__     = '$Date: 2004/08/30 18:52:59 $'
 
 import sys, os
 import distutils.sysconfig
@@ -149,6 +149,24 @@ else:
     False = False
 
 
+
+def get_home():
+    """
+    return the users HOME dir across platforms or None.
+    
+    On win32, if either HOME is not set or HOME is set but doesn't
+    exist, the value of USERPROFILE will be used instead.
+    """
+
+    if os.environ.has_key('HOME'):
+        path = os.environ['HOME']
+        if os.path.exists(path): return path
+
+    if sys.platform=='win32' and os.environ.has_key('USERPROFILE'):
+        path = os.environ['USERPROFILE']
+        if os.path.exists(path): return path
+
+    return None
 
 def get_data_path():
 
@@ -375,6 +393,8 @@ defaultParams = {
     'savefig.orientation' : [ 'portait', validate_orientation],  # edgecolor; white
 
     'tk.window_focus'   : [ False, validate_bool],  # Maintain shell focus for TkAgg
+    'plugins.directory' : ['.matplotlib_plugins', str], # where plugin directory is locate
+
     }
 
 
@@ -401,12 +421,11 @@ def matplotlib_fname():
             if os.path.exists(fname):
                 return fname
 
-    if os.environ.has_key('HOME'):
-        path =  os.environ['HOME']
-        if os.path.exists(path):
-            fname = os.path.join(path, '.matplotlibrc')
-            if os.path.exists(fname):
-                return fname
+    home = get_home()
+    if home is not None:
+        fname = os.path.join(home, '.matplotlibrc')
+        if os.path.exists(fname):
+            return fname
 
     path =  get_data_path() # guaranteed to exist or raise
     fname = os.path.join(path, '.matplotlibrc')
@@ -601,7 +620,8 @@ def interactive(b):
 
 def is_interactive():
     'Return true if plot mode is interactive'
-    return rcParams['interactive']
+    b = rcParams['interactive']
+    return b
     
 def tk_window_focus():
     """Return true if focus maintenance under TkAgg on win32 is on.
@@ -610,4 +630,6 @@ def tk_window_focus():
     if rcParams['backend'] != 'TkAgg':
 	return False    
     return rcParams['tk.window_focus']
+
+
 

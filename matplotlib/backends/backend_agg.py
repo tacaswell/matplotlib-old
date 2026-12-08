@@ -178,7 +178,8 @@ class RendererAgg(RendererBase):
                                           self.height-int(y),
                                           width, height)
 
-        
+
+    
     def draw_text(self, gc, x, y, s, prop, angle, ismath):
         """
         Render the text
@@ -296,7 +297,7 @@ class FigureCanvasAgg(FigureCanvasBase):
 
         l,b,w,h = self.figure.bbox.get_bounds()
         key = w, h, self.figure.dpi.get()
-        try: self._lastKey
+        try: self._lastKey, self.renderer
         except AttributeError: need_new_renderer = True
         else:  need_new_renderer = (self._lastKey != key)
 

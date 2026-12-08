@@ -36,7 +36,7 @@ License   : matplotlib license (PSF compatible)
 import os, sys, glob
 from matplotlib import afm
 from matplotlib import ft2font
-from matplotlib import rcParams, get_data_path
+from matplotlib import rcParams, get_data_path, get_home
 
 
 font_scalings = {'xx-small': 0.579, 'x-small': 0.694, 'small': 0.833,
@@ -751,7 +751,8 @@ font dictionary can act like a font cache.
 """Saving TTF font cache for non-PS backends to %s.
 Delete this file to have matplotlib rebuild the cache."""
         
-        ttfpath = os.environ.get('HOME', get_data_path())
+        ttfpath = get_home()
+        if ttfpath is None: ttfpath = get_data_path()
         ttfcache = os.path.join(ttfpath, '.ttffont.cache')
         try:
             import cPickle as pickle

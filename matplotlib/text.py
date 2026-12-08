@@ -53,8 +53,6 @@ class Text(Artist):
         
         
         self._rotation = rotation
-
-        #small leak here
         self._fontproperties = fontproperties
 
     def _get_multialignment(self):
@@ -455,19 +453,7 @@ class Text(Artist):
 
     def update_properties(self, d):
         "Update the font attributes with the dictionary in d"
-        #check the keys
-        
-        legal = ('fontproperties', 'family', 'color',
-                 'verticalalignment', 'horizontalalignment', 'multialignment',
-                 'fontname', 'fontstyle', 'fontangle', 'fontvariant',
-                 'fontweight', 'fontsize', 'rotation', 'transform',
-                 'size', 'weight', 'style', 'name', 'variant', 'x', 'y')
-
-        for k in d.keys():
-            if k not in legal: raise KeyError(
-                'You can only set one of ( %s ) on text; found "%s"' % (', '.join(legal), k) )
-        for k in legal:
-            if not d.has_key(k): continue
+        for k,v in d.items():
             val = d[k]
             funcname = 'set_' + k
             assert(hasattr(self, funcname))

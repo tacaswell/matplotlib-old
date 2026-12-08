@@ -129,6 +129,21 @@ class RendererTemplate(RendererBase):
         point in x, y
         """
         pass
+
+    def draw_image(self, x, y, im, origin, bbox):
+        """
+        Draw the Image instance into the current axes; x is the
+        distance in pixels from the left hand side of the canvas. y is
+        the distance from the origin.  That is, if origin is upper, y
+        is the distance from top.  If origin is lower, y is the
+        distance from bottom
+
+        origin is 'upper' or 'lower'
+
+        bbox is a matplotlib.transforms.BBox instance for clipping, or
+        None
+        """
+        pass
     
     def draw_polygon(self, gcEdge, rgbFace, points):
         """

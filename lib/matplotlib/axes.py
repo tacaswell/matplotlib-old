@@ -6,7 +6,7 @@ from numerix import absolute, arange, array, asarray, ones, divide,\
      transpose, log, log10, Float, Float32, ravel, zeros,\
      Int16, Int32, Int, Float64, ceil, indices, \
      shape, which, where, sqrt, asum, compress, maximum, minimum, \
-     typecode
+     typecode, concatenate, newaxis, reshape
 
 import numerix.ma as ma
 
@@ -16,7 +16,8 @@ from axis import XAxis, YAxis
 from cbook import iterable, is_string_like, flatten, enumerate, \
      allequal, dict_delall, popd, popall, silent_list
 from collections import RegularPolyCollection, PolyCollection, LineCollection, QuadMesh
-from colors import colorConverter, normalize, Colormap, LinearSegmentedColormap, looks_like_color
+from colors import colorConverter, normalize, Colormap, \
+        LinearSegmentedColormap, looks_like_color, is_color_like
 import cm
 from cm import ScalarMappable
 from contour import ContourSet
@@ -42,6 +43,8 @@ from transforms import get_bbox_transform, unit_bbox, one, origin, zero
 from transforms import blend_xy_sep_transform, Interval, identity_transform
 from transforms import PBox
 from font_manager import FontProperties
+
+from quiver import Quiver, QuiverKey
 
 import matplotlib
 
@@ -948,8 +951,12 @@ class Axes(Artist):
         self._autoscaleon = b
 
 
-    def autoscale_view(self, tight=False):
-        'autoscale the view limits using the data limits'
+    def autoscale_view(self, tight=False, scalex=True, scaley=True):
+        """
+        autoscale the view limits using the data limits. You can
+        selectively autoscale only a single axis, eg, the xaxis by
+        setting scaley to False.
+        """
         # if image data only just use the datalim
 
         if not self._autoscaleon: return
@@ -957,15 +964,15 @@ class Axes(Artist):
                       len(self.lines)==0 and
                       len(self.patches)==0)):
 
-            self.set_xlim(self.dataLim.intervalx().get_bounds())
+            if scalex: self.set_xlim(self.dataLim.intervalx().get_bounds())
 
-            self.set_ylim(self.dataLim.intervaly().get_bounds())
+            if scaley: self.set_ylim(self.dataLim.intervaly().get_bounds())
             return
 
         locator = self.xaxis.get_major_locator()
-        self.set_xlim(locator.autoscale())
+        if scalex: self.set_xlim(locator.autoscale())
         locator = self.yaxis.get_major_locator()
-        self.set_ylim(locator.autoscale())
+        if scaley: self.set_ylim(locator.autoscale())
     #### Drawing
 
     def draw(self, renderer=None, inframe=False):
@@ -985,10 +992,12 @@ class Axes(Artist):
 
         self.transAxes.freeze()  # eval the lazy objects
         if self.axison and self._frameon: self.axesPatch.draw(renderer)
+        artists = []
 
         if len(self.images)==1:
             im = self.images[0]
-            im.draw(renderer)
+            artists.append(im)
+
         elif len(self.images)>1:
 
             # make a composite image blending alpha
@@ -1001,10 +1010,12 @@ class Axes(Artist):
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
             im.is_grayscale = False
             l, b, w, h = self.bbox.get_bounds()
+            # composite images need special args so they will not
+            # respect z-order for now
             renderer.draw_image(l, b, im, self.bbox)
 
 
-        artists = []
+
         artists.extend(self.collections)
         artists.extend(self.patches)
         artists.extend(self.lines)
@@ -1201,6 +1212,10 @@ class Axes(Artist):
         if self.transData.get_funcx().get_type()==LOG10 and min(vmin, vmax)<=0:
             raise ValueError('Cannot set nonpositive limits with log transform')
 
+        if abs(vmax - vmin) < 1e-38:
+            warnings.warn("vmax too close to vmin; adjusting")
+            vmin -= 1e-38
+            vmax += 1e-38
         self.viewLim.intervalx().set_bounds(vmin, vmax)
         if emit: self._send_xlim_event()
         return vmin, vmax
@@ -1317,7 +1332,10 @@ class Axes(Artist):
 
         if self.transData.get_funcy().get_type()==LOG10 and min(vmin, vmax)<=0:
             raise ValueError('Cannot set nonpositive limits with log transform')
-
+        if abs(vmax - vmin) < 1e-38:
+            warnings.warn("vmax too close to vmin; adjusting")
+            vmin -= 1e-38
+            vmax += 1e-38
         self.viewLim.intervaly().set_bounds(vmin, vmax)
         if emit: self._send_ylim_event()
         return vmin, vmax
@@ -1783,7 +1801,7 @@ class Axes(Artist):
           axhline(y=.5, xmin=0.25, xmax=0.75)
         """
         trans = blend_xy_sep_transform( self.transAxes, self.transData)
-        l, = self.plot([xmin,xmax], [y,y], transform=trans, **kwargs)
+        l, = self.plot([xmin,xmax], [y,y], transform=trans, scalex=False, **kwargs)
         return l
 
 
@@ -1816,7 +1834,7 @@ class Axes(Artist):
         """
 
         trans = blend_xy_sep_transform( self.transData, self.transAxes )
-        l, = self.plot([x,x], [ymin,ymax] , transform=trans, **kwargs)
+        l, = self.plot([x,x], [ymin,ymax] , transform=trans, scaley=False, **kwargs)
         return l
 
 
@@ -2073,15 +2091,24 @@ class Axes(Artist):
             plot(x1, y1, x2, y2, antialised=False)
 
         Neither line will be antialiased.
+
+        Additional kwargs scalex and scaley, if defined, are passed on
+        to autoscale_view to determine whether the x and y axes are
+        autoscaled; default True.  See Axes.autoscale_view for more
+        information
         """
 
+        d = kwargs.copy()
+        scalex = d.pop('scalex', True)
+        scaley = d.pop('scaley', True)
         if not self._hold: self.cla()
         lines = []
-        for line in self._get_lines(*args, **kwargs):
+        for line in self._get_lines(*args, **d):
             self.add_line(line)
             lines.append(line)
         lines = [line for line in lines] # consume the generator
-        self.autoscale_view()
+
+        self.autoscale_view(scalex=scalex, scaley=scaley)
         return lines
 
     def plot_date(self, x, y, fmt='bo', tz=None, xdate=True, ydate=False,
@@ -2344,113 +2371,39 @@ class Axes(Artist):
 
 
     def bar(self, left, height, width=0.8, bottom=0,
-            color='b', yerr=None, xerr=None, ecolor='k', capsize=3
+            color=None, edgecolor=None, yerr=None, xerr=None, ecolor=None, capsize=3,
+            align='edge', orientation='vertical'
             ):
         """
         BAR(left, height, width=0.8, bottom=0,
-            color='b', yerr=None, xerr=None, ecolor='k', capsize=3)
+            color=None, edgecolor=None, yerr=None, xerr=None, ecolor=None, capsize=3,
+            align='edge', orientation='vertical')
 
-        Make a bar plot with rectangles at
+        Make a bar plot with rectangles bounded by
 
-          left, left+width, 0, height
+          left, left+width, bottom, bottom+height  (left, right, bottom and top edges)
 
-        left and height are Numeric arrays.
+        left, height, width, and bottom can be either scalars or sequences
 
         Return value is a list of Rectangle patch instances
 
         BAR(left, height, width, bottom,
-            color, yerr, xerr, capsize, yoff)
+            color, edgecolor, yerr, xerr, ecolor, capsize,
+            align, orientation)
 
-            xerr and yerr, if not None, will be used to generate errorbars
-              on the bar chart
+            left - the x coordinates of the left sides of the bars
 
-            color specifies the color of the bar
-
-            ecolor specifies the color of any errorbar
-
-            capsize determines the length in points of the error bar caps
-
-
-        The optional arguments color, width and bottom can be either
-        scalars or len(x) sequences
-
-        This enables you to use bar as the basis for stacked bar
-        charts, or candlestick plots
-        """
-        if not self._hold: self.cla()
-
-        # left = asarray(left) - width/2
-        left = asarray(left)
-        height = asarray(height)
-
-        patches = []
-
-
-        # if color looks like a color string, an RGB tuple or a
-        # scalar, then repeat it by len(x)
-        if (is_string_like(color) or
-            (iterable(color) and len(color)==3 and len(left)!=3) or
-            not iterable(color)):
-            color = [color]*len(left)
-
-
-        if not iterable(bottom):
-            bottom = array([bottom]*len(left), Float)
-        else:
-            bottom = asarray(bottom)
-        if not iterable(width):
-            width = array([width]*len(left), Float)
-        else:
-            width = asarray(width)
-
-        N = len(left)
-        assert len(bottom)==N, 'bar arg bottom must be len(left)'
-        assert len(width)==N, 'bar arg width must be len(left) or scalar'
-        assert len(height)==N, 'bar arg height must be len(left) or scalar'
-        assert len(color)==N, 'bar arg color must be len(left) or scalar'
-
-        args = zip(left, bottom, width, height, color)
-        for l, b, w, h, c in args:
-            if h<0:
-                b += h
-                h = abs(h)
-            r = Rectangle(
-                xy=(l, b), width=w, height=h,
-                facecolor=c,
-                )
-            self.add_patch(r)
-            patches.append(r)
-
-
-        if xerr is not None or yerr is not None:
-            self.errorbar(
-                left+0.5*width, bottom+height,
-                yerr=yerr, xerr=xerr,
-                fmt=None, ecolor=ecolor, capsize=capsize)
-        self.autoscale_view()
-        return patches
-
-    def barh(self, x, y, height=0.8, left=0,
-            color='b', yerr=None, xerr=None, ecolor='k', capsize=3
-            ):
-        """
-        BARH(x, y, height=0.8, left=0,
-             color='b', yerr=None, xerr=None, ecolor='k', capsize=3)
-
-            BARH(x, y)
-
-            The y values give the heights of the center of the bars.  The
-            x values give the length of the bars.
-
-            Return value is a list of Rectangle patch instances
+            height - the heights of the bars
 
         Optional arguments
 
-            height - the height (thickness)  of the bar
+            width - the widths of the bars
 
-            left  - the x coordinate of the left side of the bar
+            bottom - the y coordinates of the bottom edges of the bars
 
-            color specifies the color of the bar
+            color specifies the colors of the bars
+
+            edgecolor specifies the colors of the bar edges
 
             xerr and yerr, if not None, will be used to generate errorbars
             on the bar chart
@@ -2459,64 +2412,196 @@ class Axes(Artist):
 
             capsize determines the length in points of the error bar caps
 
-        The optional arguments color, height and left can be either
-        scalars or len(x) sequences
+            align = 'edge' | 'center'
+
+            orientation = 'vertical' | 'horizontal'
+
+            For vertical bars, 'edge' aligns bars by their left edges in left,
+            while 'center' interprets these values as the x coordinates of the bar centers.
+            For horizontal bars, 'edge' aligns bars by their bottom edges in bottom,
+            while 'center' interprets these values as the y coordinates of the bar centers.
+
+        The optional arguments color, edgecolor, yerr, and xerr can be either
+        scalars or sequences of length equal to the number of bars
+
+        This enables you to use bar as the basis for stacked bar
+        charts, or candlestick plots
         """
         if not self._hold: self.cla()
 
-        # left = asarray(left) - width/2
-        x = asarray(x)
-        y = asarray(y)
+        def make_iterable(x):
+            if not iterable(x):
+                return [x]
+            else:
+                return x
+
+        # make them safe to take len() of
+        left = make_iterable(left)
+        height = make_iterable(height)
+        width = make_iterable(width)
+        bottom = make_iterable(bottom)
+
+        if orientation == 'vertical':
+            # size width and bottom according to length of left
+            nbars = len(left)
+            if len(width) == 1:
+                width *= nbars
+            if len(bottom) == 1:
+                bottom *= nbars
+        elif orientation == 'horizontal':
+            # size left and height according to length of bottom
+            nbars = len(bottom)
+            if len(left) == 1:
+                left *= nbars
+            if len(height) == 1:
+                height *= nbars
+        else:
+            raise ValueError, 'invalid orientation: %s' % orientation
+
+        left = asarray(left)
+        height = asarray(height)
+        width = asarray(width)
+        bottom = asarray(bottom)
+
+        # if color looks like a color string, an RGB tuple or a
+        # scalar, then repeat it by nbars
+        if (is_string_like(color) or
+            (iterable(color) and len(color)==3 and nbars!=3) or
+            not iterable(color)):
+            color = [color]*nbars
+
+        # if edgecolor looks like a color string, an RGB tuple or a
+        # scalar, then repeat it by nbars
+        if (is_string_like(edgecolor) or
+            (iterable(edgecolor) and len(edgecolor)==3 and nbars!=3) or
+            not iterable(edgecolor)):
+            edgecolor = [edgecolor]*nbars
+
+        if not iterable(yerr):
+            yerr = asarray([yerr]*nbars, Float) # Float converts Nones to NANs
+        else:
+            yerr = asarray(yerr)
+        if not iterable(xerr):
+            xerr = asarray([xerr]*nbars, Float)
+        else:
+            xerr = asarray(xerr)
+
+        if orientation == 'vertical':
+            lenarg = 'left'
+        elif orientation == 'horizontal':
+            lenarg = 'bottom'
+        assert len(left)==nbars, 'bar() argument \'left\' must be len(%s) or scalar' % lenarg
+        assert len(height)==nbars, 'bar() argument \'height\' must be len(%s) or scalar' % lenarg
+        assert len(width)==nbars, 'bar() argument \'width\' must be len(%s) or scalar' % lenarg
+        assert len(bottom)==nbars, 'bar() argument \'bottom\' must be len(%s) or scalar' % lenarg
+        assert len(color)==nbars, 'bar() argument \'color\' must be len(%s) or scalar' % lenarg
+        assert len(edgecolor)==nbars, 'bar() argument \'edgecolor\' must be len(%s) or scalar' % lenarg
+        assert len(yerr)==nbars, 'bar() argument \'yerr\' must be len(%s) or scalar' % lenarg
+        assert len(xerr)==nbars, 'bar() argument \'xerr\' must be len(%s) or scalar' % lenarg
 
         patches = []
 
-
-        # if color looks like a color string, and RGB tuple or a
-        # scalar, then repeat it by len(x)
-        if (is_string_like(color) or
-                    (iterable(color) and len(color)==3 and
-                     iterable(left) and len(left)!=3) or not iterable(color)):
-            color = [color]*len(x)
-
-
-        if not iterable(left):
-            left = array([left]*len(x), Float)
+        if align == 'edge':
+            pass
+        elif align == 'center':
+            if orientation == 'vertical':
+                left = left - width/2.
+            elif orientation == 'horizontal':
+                bottom = bottom - height/2.
         else:
-            left = asarray(left)
-        if not iterable(height):
-            height = array([height]*len(x), Float)
-        else:
-            height = asarray(height)
+            raise ValueError, 'invalid alignment: %s' % align
 
-        N = len(x)
-        assert len(left)==N, 'bar arg left must be len(x)'
-        assert len(height)==N, 'bar arg height must be len(x) or scalar'
-        assert len(y)==N, 'bar arg y must be len(x) or scalar'
-        assert len(color)==N, 'bar arg color must be len(x) or scalar'
-
-        width = x
-        right = left+x
-        bottom = y - height/2.
-
-        args = zip(left, bottom, width, height, color)
-        for l, b, w, h, c in args:
+        args = zip(left, bottom, width, height, color, edgecolor)
+        for l, b, w, h, c, e in args:
             if h<0:
                 b += h
                 h = abs(h)
             r = Rectangle(
                 xy=(l, b), width=w, height=h,
                 facecolor=c,
+                edgecolor=e,
                 )
             self.add_patch(r)
             patches.append(r)
 
+        holdstate = self._hold
+        self.hold(True) # ensure hold is on before plotting errorbars
+
         if xerr is not None or yerr is not None:
+            if orientation == 'vertical':
+                x, y = left+0.5*width, bottom+height
+            elif orientation == 'horizontal':
+                x, y = left+width, bottom+0.5*height
             self.errorbar(
-                right, y,
+                x, y,
                 yerr=yerr, xerr=xerr,
                 fmt=None, ecolor=ecolor, capsize=capsize)
+
+        self.hold(holdstate) # restore previous hold state
+
         self.autoscale_view()
         return patches
+
+
+    def barh(self, bottom, width, height=0.8, left=0,
+             color=None, edgecolor=None, xerr=None, yerr=None, ecolor=None, capsize=3,
+             align='edge'
+             ):
+        """
+        BARH(bottom, width, height=0.8, left=0,
+             color=None, edgecolor=None, xerr=None, yerr=None, ecolor=None, capsize=3,
+             align='edge')
+
+        Make a horizontal bar plot with rectangles bounded by
+
+          left, left+width, bottom, bottom+height  (left, right, bottom and top edges)
+
+        bottom, width, height, and left can be either scalars or sequences
+
+        Return value is a list of Rectangle patch instances
+
+        BARH(bottom, width, height, left,
+             color, edgecolor, xerr, yerr, ecolor, capsize,
+             align)
+
+            bottom - the vertical positions of the bottom edges of the bars
+
+            width - the lengths of the bars
+
+        Optional arguments
+
+            height - the heights (thicknesses) of the bars
+
+            left - the x coordinates of the left edges of the bars
+
+            color specifies the colors of the bars
+
+            edgecolor specifies the colors of the bar edges
+
+            xerr and yerr, if not None, will be used to generate errorbars
+            on the bar chart
+
+            ecolor specifies the color of any errorbar
+
+            capsize determines the length in points of the error bar caps
+
+            align = 'edge' | 'center'
+            'edge' aligns the horizontal bars by their bottom edges in bottom, while
+            'center' interprets these values as the y coordinates of the bar centers.
+
+        The optional arguments color, edgecolor, xerr, and yerr can be either
+        scalars or sequences of length equal to the number of bars
+
+        This enables you to use barh as the basis for stacked bar
+        charts, or candlestick plots
+        """
+
+        patches = self.bar(left=left, height=height, width=width, bottom=bottom,
+                           color=color, edgecolor=edgecolor, yerr=yerr, xerr=xerr, ecolor=ecolor, capsize=capsize,
+                           align=align, orientation='horizontal'
+                           )
+        return patches
+
 
     def stem(self, x, y, linefmt='b-', markerfmt='bo', basefmt='r-'):
         """
@@ -3199,8 +3284,35 @@ class Axes(Artist):
         self.add_artist(a)
         return a
 
+    def quiverkey(self, *args, **kw):
+        qk = QuiverKey(*args, **kw)
+        self.add_artist(qk)
+        return qk
+    quiverkey.__doc__ = QuiverKey.quiverkey_doc
 
-    def quiver(self, U, V, *args, **kwargs ):
+    def quiver2(self, *args, **kw):
+        q = Quiver(self, *args, **kw)
+        self.add_collection(q)
+        self.update_datalim_numerix(q.X, q.Y)
+        self.autoscale_view()
+        return q
+    quiver2.__doc__ = Quiver.quiver_doc
+
+    def quiver(self, *args, **kw):
+        if (len(args) == 3 or len(args) == 5) and not iterable(args[-1]):
+            return self.quiver_classic(*args, **kw)
+        c = kw.get('color', None)
+        if c is not None:
+            try:
+                if not is_color_like(c):
+                    assert shape(asarray(c)) == shape(asarray(args[-1]))
+                    return self.quiver_classic(*args, **kw)
+            except:
+                pass
+        return self.quiver2(*args, **kw)
+    quiver.__doc__ = Quiver.quiver_doc
+
+    def quiver_classic(self, U, V, *args, **kwargs ):
         """
         QUIVER( X, Y, U, V )
         QUIVER( U, V )
@@ -3229,6 +3341,10 @@ class Axes(Artist):
 
 
         """
+        msg = '''This version of quiver is obsolete and will be
+        phased out; please use the new quiver.
+        '''
+        warnings.warn(msg, DeprecationWarning)
         if not self._hold: self.cla()
         do_scale = True
         S = 1.0
@@ -3614,7 +3730,15 @@ class Axes(Artist):
         Y3 = compress(ravel(mask==0),ravel(ma.filled(Y[1:,1:])))
         X4 = compress(ravel(mask==0),ravel(ma.filled(X[0:-1,1:])))
         Y4 = compress(ravel(mask==0),ravel(ma.filled(Y[0:-1,1:])))
-        verts = zip(zip(X1,Y1),zip(X2,Y2),zip(X3,Y3),zip(X4,Y4))
+        npoly = len(X1)
+        xy = concatenate((X1[:,newaxis], Y1[:,newaxis],
+                             X2[:,newaxis], Y2[:,newaxis],
+                             X3[:,newaxis], Y3[:,newaxis],
+                             X4[:,newaxis], Y4[:,newaxis]),
+                             axis=1)
+        verts = reshape(xy, (npoly, 4, 2))
+
+        #verts = zip(zip(X1,Y1),zip(X2,Y2),zip(X3,Y3),zip(X4,Y4))
 
         C = compress(ravel(mask==0),ravel(ma.filled(C[0:Nx-1,0:Ny-1])))
 
@@ -3919,9 +4043,10 @@ class Axes(Artist):
     #### Data analysis
 
     def hist(self, x, bins=10, normed=0, bottom=0,
-             orientation='vertical', width=None, **kwargs):
+             align='edge', orientation='vertical', width=None, **kwargs):
         """
-        HIST(x, bins=10, normed=0, bottom=0, orientiation='vertical', **kwargs)
+        HIST(x, bins=10, normed=0, bottom=0,
+             align='edge', orientation='vertical', width=None, **kwargs)
 
         Compute the histogram of x.  bins is either an integer number of
         bins or a sequence giving the bins.  x are the data to be binned.
@@ -3932,9 +4057,11 @@ class Axes(Artist):
         be the counts normalized to form a probability density, ie,
         n/(len(x)*dbin)
 
+        align = 'edge' | 'center'.  Interprets bins either as edge
+        or center values
 
         orientation = 'horizontal' | 'vertical'.  If horizontal, barh
-        will be used and the "bottom" kwarg will be the left.
+        will be used and the "bottom" kwarg will be the left edges.
 
         width: the width of the bars.  If None, automatically compute
         the width.
@@ -3943,12 +4070,14 @@ class Axes(Artist):
         hist bars
         """
         if not self._hold: self.cla()
-        n,bins = matplotlib.mlab.hist(x, bins, normed)
+        n, bins = matplotlib.mlab.hist(x, bins, normed)
         if width is None: width = 0.9*(bins[1]-bins[0])
-        if orientation=='horizontal':
-            patches = self.barh(n, bins, height=width, left=bottom)
+        if orientation == 'horizontal':
+            patches = self.barh(bins, n, height=width, left=bottom, align=align)
+        elif orientation == 'vertical':
+            patches = self.bar(bins, n, width=width, bottom=bottom, align=align)
         else:
-            patches = self.bar(bins, n, width=width, bottom=bottom)
+            raise ValueError, 'invalid orientation: %s' % orientation
         for p in patches:
             p.update(kwargs)
         return n, bins, silent_list('Patch', patches)
@@ -4435,7 +4564,7 @@ class PolarAxes(Axes):
         'Set the axes grids on or off; b is a boolean'
         self._gridOn = b
 
-    def autoscale_view(self):
+    def autoscale_view(self, scalex=True, scaley=True):
         'set the view limits to include all the data in the axes'
         self.rintd.set_bounds(0, self.get_rmax())
         rmin, rmax = self.rlocator.autoscale()

@@ -88,6 +88,9 @@ def linspace(xmin, xmax, N):
    dx = (xmax-xmin)/(N-1)
    return xmin + dx*arange(N)
 
+def logspace(xmin,xmax,N):
+    return exp(linspace(log(xmin), log(xmax),Nh))
+
 def _norm(x):
     "return sqrt(x dot x)"
     return numerix.mlab.sqrt(dot(x,x))
@@ -957,8 +960,8 @@ def bivariate_normal(X, Y, sigmax=1.0, sigmay=1.0,
     Ymu = Y-muy
 
     rho = sigmaxy/(sigmax*sigmay)
-    z = Xmu**2/sigmax**2 + Ymu**2/sigmay - 2*rho*Xmu*Ymu/(sigmax*sigmay)
-    return 1.0/(2*pi*sigmax*sigmay*(1-rho**2)) * exp( -z/(2*(1-rho**2)))
+    z = Xmu**2/sigmax**2 + Ymu**2/sigmay**2 - 2*rho*Xmu*Ymu/(sigmax*sigmay)
+    return 1.0/(2*pi*sigmax*sigmay*numerix.mlab.sqrt(1-rho**2)) * exp( -z/(2*(1-rho**2)))
 
 
 

@@ -15,6 +15,44 @@ from transforms import blend_xy_sep_transform
 
 import thread
 
+
+class LockDraw:
+    """
+    some widgets, like the cursor, draw onto the canvas, and this is not
+    desirable under all circumstaces, like when the toolbar is in
+    zoom-to-rect mode and drawing a rectangle.  The module level "lock"
+    allows someone to grab the lock and prevent other widgets from
+    drawing.  Use matplotlib.widgets.lock(someobj) to pr
+    """
+    def __init__(self):
+        self._owner = None
+
+    def __call__(self, o):
+        'reserve the lock for o'
+        if not self.available(o):
+            raise ValueError('already locked')
+        self._owner = o
+
+    def release(self, o):
+        'release the lock'
+        if not self.available(o):
+            raise ValueError('you do not own this lock')
+        self._owner = None
+
+    def available(self, o):
+        'drawing is available to o'
+        return not self.locked() or self.isowner(o)
+
+    def isowner(self, o):
+        'o owns the lock'
+        return self._owner is o
+
+    def locked(self):
+        'the lock is held'
+        return self._owner is not None
+
+lock = LockDraw()
+
 class Widget:
     """
     OK, I couldn't resist; abstract base class for mpl GUI neutral
@@ -41,7 +79,7 @@ class Button(Widget):
     """
 
     def __init__(self, ax, label, image=None,
-                 color=0.85, hovercolor=0.95):
+                 color='0.85', hovercolor='0.95'):
         """
         ax is the Axes instance the button will be placed into
 
@@ -674,6 +712,72 @@ class Cursor:
             self.canvas.draw_idle()
 
         return False
+
+class MultiCursor:
+    """
+    Provide a vertical line cursor shared between multiple axes
+
+    from matplotlib.widgets import MultiCursor
+    from pylab import figure, show, nx
+
+    t = nx.arange(0.0, 2.0, 0.01)
+    s1 = nx.sin(2*nx.pi*t)
+    s2 = nx.sin(4*nx.pi*t)
+    fig = figure()
+    ax1 = fig.add_subplot(211)
+    ax1.plot(t, s1)
+
+
+    ax2 = fig.add_subplot(212, sharex=ax1)
+    ax2.plot(t, s2)
+
+    multi = MultiCursor(fig.canvas, (ax1, ax2), color='r', lw=1)
+    show()
+
+    """
+    def __init__(self, canvas, axes, useblit=True, **lineprops):
+        self.canvas = canvas
+        self.canvas.mpl_connect('motion_notify_event', self.onmove)
+        self.canvas.mpl_connect('draw_event', self.clear)
+        self.axes = axes
+        self.lines = [ax.axvline(1, visible=False, **lineprops) for ax in axes]
+
+        self.visible = True
+        self.useblit = useblit
+        self.background = None
+        self.needclear = False
+
+
+    def clear(self, event):
+        'clear the cursor'
+        if self.useblit:
+            self.background = self.canvas.copy_from_bbox(self.canvas.figure.bbox)
+        for line in self.lines: line.set_visible(False)
+
+
+    def onmove(self, event):
+        if not lock.available(self): return
+        if event.inaxes is None: return
+        self.needclear = True
+        if not self.visible: return
+
+        for line in self.lines:
+            line.set_xdata((event.xdata, event.xdata))
+            line.set_visible(self.visible)
+        self._update()
+
+
+    def _update(self):
+
+        if self.useblit:
+            if self.background is not None:
+                self.canvas.restore_region(self.background)
+            for ax, line in zip(self.axes, self.lines):
+                ax.draw_artist(line)
+            self.canvas.blit(self.canvas.figure.bbox)
+        else:
+
+            self.canvas.draw_idle()
 
 class SpanSelector:
     """

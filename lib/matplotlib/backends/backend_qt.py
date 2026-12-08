@@ -63,7 +63,8 @@ def new_figure_manager( num, *args, **kwargs ):
     """
     Create a new figure manager instance
     """
-    thisFig = Figure( *args, **kwargs )
+    FigureClass = kwargs.pop('FigureClass', Figure)    
+    thisFig = FigureClass( *args, **kwargs )
     canvas = FigureCanvasQT( thisFig )
     manager = FigureManagerQT( canvas, num )
     return manager
@@ -323,6 +324,7 @@ class NavigationToolbar2QT( NavigationToolbar2, qt.QWidget ):
 
 # set icon used when windows are minimized
 try:
+    # TODO: This is badly broken
     qt.window_set_default_icon_from_file (
         os.path.join( matplotlib.rcParams['datapath'], 'matplotlib.svg' ) )
 except:

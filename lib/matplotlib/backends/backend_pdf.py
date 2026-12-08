@@ -32,13 +32,14 @@ def tmap(*args):
     """Call map() and convert result to a tuple."""
     return tuple(map(*args))
 
-def fill(strings, line=75):
-    """Make one string from sequence of strings, breaking lines
-    to form lines of at most 72 characters, if possible."""
+def fill(strings, linelen=75):
+    """Make one string from sequence of strings, with whitespace
+    in between. The whitespace is chosen to form lines of at most
+    linelen characters, if possible."""
 
     s, strings = [strings[0]], strings[1:]
     while strings:
-	if len(s[-1]) + len(strings[0]) < 72:
+	if len(s[-1]) + len(strings[0]) < linelen:
 	    s[-1] += ' ' + strings[0]
 	else:
 	    s.append(strings[0])
@@ -509,6 +510,9 @@ class RendererPdf(RendererBase):
 	self.gc = self.new_gc()
 	self.fonts = {}
 
+    def finalize(self):
+	self.gc.finalize()
+
     def check_gc(self, gc):
 	delta = self.gc.delta(gc)
 	if delta:
@@ -516,7 +520,55 @@ class RendererPdf(RendererBase):
 	    self.gc.copy_properties(gc)
 
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
-        print >>sys.stderr, "draw_arc called"
+        """
+        Draw an arc using GraphicsContext instance gcEdge, centered at x,y,
+        with width and height and angles from 0.0 to 360.0
+        0 degrees is at 3-o'clock
+        positive angles are anti-clockwise
+
+        If the color rgbFace is not None, fill the arc with it.
+        """
+	#print >>sys.stderr, "draw_arc", rgbFace, x, y, width, height, angle1, angle2
+	# source: agg_bezier_arc.cpp
+	
+	def arc_to_bezier(cx, cy, rx, ry, angle1, sweep):
+	    halfsweep = sweep / 2.0
+	    x0, y0 = cos(halfsweep), sin(halfsweep)
+	    tx = (1.0 - x0) * 4.0/3.0;
+	    ty = y0 - tx * x0 / y0;
+	    px =  x0, x0+tx, x0+tx, x0
+	    py = -y0,   -ty,    ty, y0
+	    sn, cs = sin(angle1 + halfsweep), cos(angle1 + halfsweep)
+	    result = [ (cx + rx * (pxi * cs - pyi * sn),
+			cy + ry * (pxi * sn + pyi * cs))
+		       for pxi, pyi in zip(px, py) ]
+	    return reduce(lambda x, y: x + y, result)
+
+	epsilon = 0.01
+	angle1 *= pi/180.0
+	angle2 *= pi/180.0
+	sweep = angle2 - angle1
+	angle1 = angle1 % (2*pi)
+	sweep = min(max(-2*pi, sweep), 2*pi)
+
+	if sweep < 0.0:
+	    sweep, angle1, angle2 = -sweep, angle2, angle1
+	bp = [ pi/2.0 * i for i in range(4) if pi/2.0 * i < sweep-epsilon ]
+	bp.append(sweep)
+	subarcs = [ arc_to_bezier(x, y, width/2.0, height/2.0,
+				  bp[i], bp[i+1]-bp[i]) 
+		    for i in range(len(bp)-1) ]
+
+	self.check_gc(gcEdge)
+	self.file.write('%s %s m\n' % tmap(pdfRepr, subarcs[0][0:2]))
+	for arc in subarcs:
+	    self.file.write(' %s %s %s %s %s %s c\n' %
+			    tmap(pdfRepr, arc[2:]))
+	if rgbFace is not None:
+	    self.file.write(' q %s %s %s rg b Q\n' %
+			    tmap(pdfRepr, rgbFace))
+	else:
+	    self.file.write('S\n')
 
     def draw_image(self, x, y, im, bbox):
         print >>sys.stderr, "draw_image called"
@@ -548,7 +600,10 @@ class RendererPdf(RendererBase):
 			     pr(points[0][1])))
 	for x,y in points[1:]:
 	    write('%s %s l\n' % (pr(x), pr(y)))
-	write('q %s %s %s rg b Q\n' % tmap(pr, rgbFace))
+	if rgbFace is None:
+	    write('s\n')
+	else:
+	    write('q %s %s %s rg b Q\n' % tmap(pr, rgbFace))
 
     def draw_rectangle(self, gcEdge, rgbFace, x, y, width, height):
 	# TODO: be smarter about gc (include rgbFace in it?)
@@ -619,6 +674,7 @@ class GraphicsContextPdf(GraphicsContextBase):
     def __init__(self, file):
 	GraphicsContextBase.__init__(self)
 	self.file = file
+	self.parent = None
 
     capstyles = { 'butt': 0, 'round': 1, 'projecting': 2 }
     joinstyles = { 'miter': 0, 'round': 1, 'bevel': 2 }
@@ -633,7 +689,8 @@ class GraphicsContextPdf(GraphicsContextBase):
 	return '%s w' % pdfRepr(width)
 
     def dash_cmd(self, dashes):
-	offset, dash = GraphicsContextPdf.dashd[style]
+	offset, dash = dashes
+	if dash is None: dash = []
 	return '%s %s d' % (pdfRepr(list(dash)), offset)
 
     def alpha_cmd(self, alpha):
@@ -645,6 +702,24 @@ class GraphicsContextPdf(GraphicsContextBase):
 	rgb = tmap(pdfRepr, rgb)
 	return ('%s %s %s RG ' % rgb) + ('%s %s %s rg' % rgb)
 
+    def push(self):
+	parent = GraphicsContextPdf(self.file)
+	parent.copy_properties(self)
+	parent.parent = self.parent
+	self.parent = parent
+	return 'q'
+
+    def pop(self):
+	assert self.parent is not None
+	self.copy_properties(self.parent)
+	self.parent = self.parent.parent
+	return 'Q'
+
+    def cliprect_cmd(self, cliprect):
+	"""Set clip rectangle. Can only be undone by popping the graphics
+	state; thus needs to be enclosed in a push/pop pair."""
+	return "%s %s %s %s re W n" % tmap(pdfRepr, cliprect)
+
     commands = {
 	'_alpha': alpha_cmd,
 	'_capstyle': capstyle_cmd,
@@ -654,20 +729,30 @@ class GraphicsContextPdf(GraphicsContextBase):
 	'_rgb': rgb_cmd,
 	}
 
-    # TODO: _cliprect, _linestyle, _hatch
-    # _cliprect needs pushing/popping the graphics state,
-    # probably needs to be done in RendererPdf
+    # TODO: _linestyle, _hatch
 
     def delta(self, other):
 	"""What PDF commands are needed to transform self into other?
 	"""
 	cmds = []
+	if self._cliprect != other._cliprect and self.parent is not None:
+		cmds.append(self.pop())
+	if self._cliprect != other._cliprect:
+	    cmds.append(self.push())
+	    cmds.append(self.cliprect_cmd(other._cliprect))
+
 	for param in self.commands.keys():
 	    if getattr(self, param) != getattr(other, param):
 		cmd = self.commands[param]
 		cmds.append(cmd(self, getattr(other, param)))
 	return '\n'.join(cmds)
 
+    def finalize(self):
+	"""Make sure every pushed graphics state is popped."""
+	cmds = []
+	while self.parent is not None:
+	    cmds.append(self.pop())
+	return '\n'.join(cmds)
 
 ########################################################################
 #
@@ -685,8 +770,8 @@ def new_figure_manager(num, *args, **kwargs):
     # do it -- see backend_wx, backend_wxagg and backend_tkagg for
     # examples.  Not all GUIs require explicit instantiation of a
     # main-level app (egg backend_gtk, backend_gtkagg) for pylab
-
-    thisFig = Figure(*args, **kwargs)
+    FigureClass = kwargs.pop('FigureClass', Figure)
+    thisFig = FigureClass(*args, **kwargs)
     canvas = FigureCanvasPdf(thisFig)
     manager = FigureManagerPdf(canvas, num)
     return manager
@@ -728,6 +813,7 @@ class FigureCanvasPdf(FigureCanvasBase):
 	file = PdfFile(width, height, filename)
         renderer = RendererPdf(file)
 	self.figure.draw(renderer)
+	renderer.finalize()
 	file.close()
 
 class FigureManagerPdf(FigureManagerBase):

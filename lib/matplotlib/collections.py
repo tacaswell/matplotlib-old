@@ -170,12 +170,12 @@ class PatchCollection(Collection, ScalarMappable):
         If the scalar mappable array is not none, update facecolors
         from scalar data
         """
+        #print 'update_scalarmappable: self._A', self._A
         if self._A is None: return
         if len(self._A.shape)>1:
             raise ValueError('PatchCollections can only map rank 1 arrays')
         self._facecolors = self.to_rgba(self._A, self._alpha)
-        #print self._A.shape, type(R), R.shape
-        #self._facecolors = [(r,g,b,a) for r,g,b,a in R]
+        #print self._facecolors
 
 class QuadMesh(PatchCollection):
     """
@@ -214,10 +214,11 @@ class QuadMesh(PatchCollection):
 
     def draw(self, renderer):
         # does not call update_scalarmappable, need to update it
-        # when creating/changing              ****** Why not?
+        # when creating/changing              ****** Why not?  speed?
         if not self.get_visible(): return
         self._transform.freeze()
         self._transOffset.freeze()
+        #print 'QuadMesh draw'
         self.update_scalarmappable()  #######################
 
         renderer.draw_quad_mesh( self._meshWidth, self._meshHeight,
@@ -231,10 +232,15 @@ class PolyCollection(PatchCollection):
     def __init__(self, verts, **kwargs):
         """
         verts is a sequence of ( verts0, verts1, ...) where verts_i is
-        a sequence of xy tuples of vertices.
+        a sequence of xy tuples of vertices, or an equivalent
+        numerix array of shape (nv,2).
         See PatchCollection for kwargs.
         """
         PatchCollection.__init__(self,**kwargs)
+        self._verts = verts
+
+    def set_verts(self, verts):
+        '''This allows one to delay initialization of the vertices.'''
         self._verts = verts
 
     def draw(self, renderer):
@@ -375,7 +381,7 @@ class LineCollection(Collection, ScalarMappable):
     the len of props is less than the number of sements
     """
     zorder = 2
-    def __init__(self, segments,
+    def __init__(self, segments,     # Can be None.
                  linewidths    = None,
                  colors        = None,
                  antialiaseds  = None,
@@ -432,21 +438,31 @@ class LineCollection(Collection, ScalarMappable):
         if antialiaseds is None :
             antialiaseds = (rcParams['lines.antialiased'], )
 
-        self._segments = list(segments)
         self._colors = colorConverter.to_rgba_list(colors)
         self._aa = antialiaseds
         self._lw = linewidths
         self.set_linestyle(linestyle)
+        self._uniform_offsets = None
         if transOffset is None:
             if offsets is not None:
-                self._add_offsets(offsets)
+                self._uniform_offsets = offsets
                 offsets = None
             transOffset = identity_transform()
         self._offsets = offsets
         self._transOffset = transOffset
+        self.set_segments(segments)
 
-    def _add_offsets(self, offsets):
+    def set_segments(self, segments):
+        if segments is None: return
+        self._segments = list(segments)
+        if self._uniform_offsets is not None:
+            self._add_offsets()
+
+    set_verts = set_segments # for compatibility with PolyCollection
+
+    def _add_offsets(self):
         segs = self._segments
+        offsets = self._uniform_offsets
         Nsegs = len(segs)
         Noffs = len(offsets)
         if not iterable(offsets[0]):  # i.e., not a tuple but an x-offset

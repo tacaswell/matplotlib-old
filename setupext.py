@@ -141,8 +141,12 @@ def getoutput(s):
 
 def add_numpy_flags(module):
     "Add the modules flags to build extensions which use numpy"
-    import numpy 
-    module.include_dirs.append(numpy.get_numpy_include())
+    import numpy
+    # TODO: Remove this try statement when it is no longer needed
+    try:
+        module.include_dirs.append(numpy.get_include())
+    except AttributeError:
+        module.include_dirs.append(numpy.get_numpy_include())
 
 def add_agg_flags(module):
     'Add the module flags to build extensions which use agg'
@@ -238,6 +242,10 @@ def add_pygtk_flags(module):
     module.extra_link_args.extend(
         [flag for flag in linkerFlags if not
          (flag.startswith('-l') or flag.startswith('-L'))])
+    
+    # visual studio doesn't need the math library
+    if sys.platform=='win32' and win32_compiler != 'mingw32' and 'm' in module.libraries:
+        module.libraries.remove('m')
 
 
 def find_wx_config():
@@ -334,7 +342,7 @@ def find_tcltk():
         sys.exit(1)
     o = FoundTclTk()
     try:
-        tk=Tkinter.Tk()	
+        tk=Tkinter.Tk() 
     except Tkinter.TclError:
         print "Using default library and include directories for Tcl and Tk because a"
         print "Tk window failed to open.  You may need to define DISPLAY for Tk to work"
@@ -346,20 +354,24 @@ def find_tcltk():
         o.tkv = ""
     else:
         tk.withdraw()
-        o.tcl_lib = os.path.join((tk.getvar('tcl_library')), '../')
-        o.tk_lib = os.path.join(str(tk.getvar('tk_library')), '../')
+        o.tcl_lib = os.path.normpath(os.path.join((tk.getvar('tcl_library')), '../'))
+        o.tk_lib = os.path.normpath(os.path.join(str(tk.getvar('tk_library')), '../'))
         o.tkv = str(Tkinter.TkVersion)[:3]
-        o.tcl_inc = os.path.join((tk.getvar('tcl_library')), 
-                    '../../include/tcl'+o.tkv)
+        o.tcl_inc = os.path.normpath(os.path.join((tk.getvar('tcl_library')), 
+                    '../../include/tcl'+o.tkv))
         if not os.path.exists(o.tcl_inc):
-            o.tcl_inc = os.path.join((tk.getvar('tcl_library')), 
-                        '../../include')
-        o.tk_inc = os.path.join((tk.getvar('tk_library')), 
-                    '../../include/tk'+o.tkv)        
+            o.tcl_inc = os.path.normpath(os.path.join((tk.getvar('tcl_library')), 
+                        '../../include'))
+        o.tk_inc = os.path.normpath(os.path.join((tk.getvar('tk_library')), 
+                    '../../include/tk'+o.tkv))
         if not os.path.exists(o.tk_inc):
-            o.tk_inc = os.path.join((tk.getvar('tk_library')), 
-                        '../../include')
-
+            o.tk_inc = os.path.normpath(os.path.join((tk.getvar('tk_library')), 
+                        '../../include'))
+            
+        if ((not os.path.exists(os.path.join(o.tk_inc,'tk.h'))) and
+            os.path.exists(os.path.join(o.tcl_inc,'tk.h'))):
+            o.tk_inc = o.tcl_inc
+            
         if not os.path.exists(o.tcl_inc):            
             # this is a hack for suse linux, which is broken
             if (sys.platform.startswith('linux') and

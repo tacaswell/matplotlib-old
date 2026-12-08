@@ -12,6 +12,7 @@ from numerix import array, sqrt, pi, log, asarray, ones, zeros, Float, Float32
 from numerix import arange, compress, take
 from patches import Rectangle
 from transforms import lbwh_to_bbox, identity_transform
+import widgets
 
 class RendererBase:
     """An abstract base class to handle drawing/rendering operations
@@ -192,10 +193,10 @@ class RendererBase:
         verts[:, 0, 1] = take(yCoords, indices)
         verts[:, 1, 0] = take(xCoords, (indices + 1))
         verts[:, 1, 1] = take(yCoords, (indices + 1))
-        verts[:, 2, 0] = take(xCoords, (indices + meshWidth + 1))
-        verts[:, 2, 1] = take(yCoords, (indices + meshWidth + 1))
-        verts[:, 3, 0] = take(xCoords, (indices + meshWidth + 2))
-        verts[:, 3, 1] = take(yCoords, (indices + meshWidth + 2))
+        verts[:, 2, 0] = take(xCoords, (indices + meshWidth + 2))
+        verts[:, 2, 1] = take(yCoords, (indices + meshWidth + 2))
+        verts[:, 3, 0] = take(xCoords, (indices + meshWidth + 1))
+        verts[:, 3, 1] = take(yCoords, (indices + meshWidth + 1))
         if (showedges):
             edgecolors = colors
         else:
@@ -993,6 +994,7 @@ class FigureManagerBase:
     """
     def __init__(self, canvas, num):
         self.canvas = canvas
+        canvas.manager = self  # store a pointer to parent
         self.num = num
 
         self.canvas.mpl_connect('key_press_event', self.key_press)
@@ -1213,6 +1215,10 @@ class NavigationToolbar2:
             self._idRelease = self.canvas.mpl_connect(
                 'button_release_event', self.release_pan)
             self.mode = 'pan/zoom mode'
+            #widgets.lock(self)
+        else:
+            pass
+            #widgets.release(self)
 
         for a in self.canvas.figure.get_axes():
             a.set_navigate_mode(self._active)
@@ -1474,7 +1480,7 @@ class NavigationToolbar2:
 
         self.draw()
         self._xypress = None
-        self._button_pressed == None
+        self._button_pressed = None
 
         self.push_current()
         self.release(event)
@@ -1552,6 +1558,10 @@ class NavigationToolbar2:
             self._idPress = self.canvas.mpl_connect('button_press_event', self.press_zoom)
             self._idRelease = self.canvas.mpl_connect('button_release_event', self.release_zoom)
             self.mode = 'Zoom to rect mode'
+            #widgets.lock(self)
+        else:
+            pass
+            #widgets.release(self)
 
         for a in self.canvas.figure.get_axes():
             a.set_navigate_mode(self._active)

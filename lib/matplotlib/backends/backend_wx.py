@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py 2139 2006-03-12 00:11:40 +0000 (Sun, 12 Mar 2006) dsdale $'
+cvs_id = '$Id: backend_wx.py 2502 2006-06-21 13:22:31 +0000 (Wed, 21 Jun 2006) jdh2358 $'
 
 import sys, os, os.path, math, StringIO
 
@@ -1210,7 +1210,8 @@ def new_figure_manager(num, *args, **kwargs):
         wxapp = wx.PySimpleApp()
         wxapp.SetExitOnFrameDelete(True)
 
-    fig = Figure(*args, **kwargs)
+    FigureClass = kwargs.pop('FigureClass', Figure)
+    fig = FigureClass(*args, **kwargs)
     frame = FigureFrameWx(num, fig)
     figmgr = frame.get_figure_manager()
     if matplotlib.is_interactive():

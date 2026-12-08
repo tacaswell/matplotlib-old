@@ -931,9 +931,9 @@ def center_matrix(M, dim=0):
 
 def meshgrid(x,y):
     """
-    For vectors x, y with lengths Nx=len(x) and Ny=len(y), return X=Nx
-    x Ny and Y=Nx x Ny matrices with the elements of x and y repeated
-    to fill the matrix
+    For vectors x, y with lengths Nx=len(x) and Ny=len(y), return X, Y
+    where X and Y are (Ny, Nx) shaped arrays with the elements of x
+    and y repeated to fill the matrix
 
     EG,
 

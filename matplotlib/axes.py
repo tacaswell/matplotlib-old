@@ -85,7 +85,8 @@ KNOWN BUGS
   - DONE 2003-11-16 - xticklabels in PS backend need clip
 
   - x and y ticklabels overlap at origin
-  
+
+  - parse error on lines like plot(bins, mu, bins, mu+sigma, '--')
 OUTSTANDING ISSUES
 
   - rationalize DPI between backends - config file?
@@ -1771,6 +1772,28 @@ class Axes(Artist):
              pcolor(X, Y, C, shading='faceted')
 
         returns a list of patch objects
+
+        Note, the behavior of meshgrid in matlab is a bit
+        counterintuitive for x and y arrays.  For example,
+
+          x = arange(7)
+          y = arange(5)
+          X, Y = meshgrid(x,y)
+
+          Z = rand( len(x), len(y))
+          pcolor(X, Y, Z)
+
+        will fail in matlab and matplotlib.  You will probably be
+        happy with
+
+         pcolor(X, Y, transpose(Z))
+
+        Likewise, for nonsquare Z,
+
+         pcolor(transpose(Z))
+
+        will make the x and y axes in the plot agree with the numrows
+        and numcols of Z
         """
 
 
@@ -1779,16 +1802,18 @@ class Axes(Artist):
         if len(args)==1:
             C = args[0]
             numRows, numCols = C.shape
-            X, Y = meshgrid(range(numRows), range(numCols))
+            #X, Y = meshgrid(range(numRows), range(numCols) )
+            X, Y = meshgrid(arange(numCols), arange(numRows) )
         elif len(args)==3:
             X, Y, C = args
         else:
             raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
-
+        
 
         Nx, Ny = X.shape
-        cmap = ColormapJet(256)
+        
 
+        cmap = ColormapJet(256)
         cmin = MLab.min(MLab.min(C))
         cmax = MLab.max(MLab.max(C))
 

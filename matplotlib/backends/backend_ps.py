@@ -5,7 +5,6 @@
 from __future__ import division
 from cStringIO import StringIO
 import sys, os
-import distutils.sysconfig
 
 
 from matplotlib.cbook import iterable, is_string_like, flatten, enumerate
@@ -17,6 +16,7 @@ from matplotlib._matlab_helpers import Gcf
 from matplotlib.afm import AFM
 from matplotlib.cbook import is_string_like, get_recursive_filelist, True, False
 from matplotlib.transforms import Bound1D, Bound2D, Transform
+from matplotlib import get_data_path
 
 defaultPaperSize = 8.5,11
 
@@ -147,6 +147,9 @@ class FigurePS(FigureBase):
         FigureBase.__init__(self, *args, **kwargs)
         self._figurePatch.set_facecolor('w')
         self._figurePatch.set_edgecolor('w')
+        self._flush()
+        
+    def _flush(self):
         self._pswriter = StringIO()
         self._pswriter.write(_psHeader)
                
@@ -187,7 +190,8 @@ class FigurePS(FigureBase):
             error_msg_ps('Could not open %s for writing' % filename)
             return
         print >>fh, self._drawable.get_ps()
-
+        self._flush()
+        
     def realize(self, *args):
         pass
 
@@ -377,7 +381,8 @@ class FontManager:
         #print keys
 
     def _get_afm_filenames(self):
-        paths = [os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')]
+        print 'get afm'
+        paths = [get_data_path()]
         if os.environ.has_key('AFMPATH'):
             afmpath = os.environ['AFMPATH']
             paths.extend(afmpath.split(os.pathsep))

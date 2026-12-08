@@ -241,6 +241,8 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
         self.set_size_request(int(w), int(h))
 
         #self.connect('focus_in_event', self.focus_in_event)
+        self.connect('key_press_event', self.key_press_event)
+        self.connect('key_release_event', self.key_release_event)
         self.connect('expose_event', self.expose_event)
         self.connect('configure_event', self.configure_event)
         self.connect('realize', self.realize)
@@ -250,11 +252,13 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
 
         self.set_events(
             #gdk.FOCUS_CHANGE_MASK|
-                        gdk.EXPOSURE_MASK |
-                        gdk.LEAVE_NOTIFY_MASK |
-                        gdk.BUTTON_PRESS_MASK |
-                        gdk.BUTTON_RELEASE_MASK |
-                        gdk.POINTER_MOTION_MASK )
+            gdk.KEY_PRESS_MASK|
+            gdk.KEY_RELEASE_MASK|
+            gdk.EXPOSURE_MASK |
+            gdk.LEAVE_NOTIFY_MASK |
+            gdk.BUTTON_PRESS_MASK |
+            gdk.BUTTON_RELEASE_MASK |
+            gdk.POINTER_MOTION_MASK )
         
 
         self._inExpose = False
@@ -276,6 +280,10 @@ class FigureGTK(FigureBase, gtk.DrawingArea):
     def button_release_event(self, widget, event):
         pass
     def motion_notify_event(self, widget, event):
+        pass
+    def key_press_event(self, widget, event):
+        pass
+    def key_release_event(self, widget, event):
         pass
         
         

@@ -4,7 +4,6 @@ A gd backend http://newcenturycomputers.net/projects/gdmodule.html
 
 from __future__ import division
 import sys, os, math
-import distutils.sysconfig
 
 try: import gd
 except ImportError:
@@ -16,7 +15,7 @@ from matplotlib.backend_bases import RendererBase, \
 
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.transforms import Bound1D, Bound2D, Transform
-
+from matplotlib import get_data_path
 SCREENDPI = 75  # constant GD uses for screen DPI
 
 def error_msg_template(msg, *args):
@@ -255,7 +254,7 @@ class FigureGD(FigureBase):
 
         basename, ext = os.path.splitext(filename)
         if not len(ext): filename += '.png'
-        im.writePng( file(filename, 'w') )
+        im.writePng( file(filename, 'wb') )
         # todo allow write jpg based on identified extension
         # allow write to ps based on extension
 
@@ -410,7 +409,7 @@ class FontManager:
     from ttfquery import ttffiles, describe
     from ttfquery._scriptregistry import registry, registryFile
 
-    paths = [os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')]
+    paths = [get_data_path()]
  
     if os.environ.has_key('GDFONTPATH'):
         gdpath = os.environ['GDFONTPATH']
@@ -467,8 +466,7 @@ class FontManager:
             error_msg('Could not find any fonts or the default Vera\n' +
                       'Please check your GDFONTPATH')
         print >>sys.stderr, 'Could not find %s; falling back on Vera' % fontname
-        return os.path.join(distutils.sysconfig.PREFIX,
-                            'share', 'matplotlib', 'Vera.ttf')
+        return os.path.join(get_data_path(),  'Vera.ttf')
 
 
 fontManager = FontManager()

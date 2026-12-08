@@ -353,8 +353,8 @@ def close(*args):
 def cohere(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
            window=mlab.window_hanning, noverlap=0):
     """
-    cohere the coherence between x and y.  Coherence is the normalized
-    cross spectral density
+    Compute the coherence between x and y.  Coherence is the
+    normalized cross spectral density
 
     Cxy = |Pxy|^2/(Pxx*Pyy)
 
@@ -639,7 +639,30 @@ def pcolor(*args, **kwargs):
          pcolor(C, shading='flat')  
          pcolor(X, Y, C, shading='faceted')
 
-    returns a list of patch objects    
+    returns a list of patch objects.
+
+    Note, the behavior of meshgrid in matlab is a bit
+    counterintuitive for x and y arrays.  For example,
+
+      x = arange(7)
+      y = arange(5)
+      X, Y = meshgrid(x,y)
+
+      Z = rand( len(x), len(y))
+      pcolor(X, Y, Z)
+
+    will fail in matlab and matplotlib.  You will probably be
+    happy with
+
+      pcolor(X, Y, transpose(Z))
+
+    Likewise, for nonsquare Z,
+
+      pcolor(transpose(Z))
+
+    will make the x and y axes in the plot agree with the numrows
+    and numcols of Z
+
     """
     return gca().pcolor(*args, **kwargs)
 

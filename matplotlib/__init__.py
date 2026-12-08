@@ -107,11 +107,12 @@ Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
 
-import sys
+import sys, os
+import distutils.sysconfig
 
 # Allow command line access to the backend with -d (matlab compatible
 # flag)
-import sys
+
 for s in sys.argv[1:]:
     if s.startswith('-d'):
         _backend = s[2:].strip()
@@ -136,3 +137,16 @@ def use(arg):
 def get_backend():
     return _backend
 
+def get_data_path():
+    path = os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')
+    if os.path.isdir(path): return path
+
+    path = os.path.join(os.sep.join(__file__.split(os.sep)[:-5]), 
+                        'share','matplotlib')
+    if os.path.isdir(path): return path
+
+    if os.environ.has_key('MATPLOTLIBDATA'):
+        path = os.environ['MATPLOTLIBDATA']
+        if os.path.isdir(path): return path
+    raise RuntimeError('Could not find the matplotlib data files')
+    

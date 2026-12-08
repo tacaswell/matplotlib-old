@@ -104,15 +104,21 @@ class AxisText(Artist):
             if not drawn: return 
         else:
             inkRect, logicalRect = self._layout.get_pixel_extents()
-            w, h = logicalRect[2], logicalRect[3]
-            if y+oy<0 or x+ox<0:
-                return 
+            w, h = int(logicalRect[2]), int(logicalRect[3])
+            if y+oy<0:
+                print 'Warning: text label "%s" is outside window extent' % self._text
+            if x+ox<0:
+                print 'Warning: text label "%s" is outside window extent' % self._text
+                
+            #if y+oy<0 or x+ox<0:
+            #    return 
             img = drawable.get_image(x+ox, y+oy, w, h)
             self._eraseImg = ( (x+ox, y+oy, w, h), img)
 
             gc = drawable.new_gc()
             self.clip_gc(gc)
             gc.foreground = fg
+            #print self._text, x+ox, y+oy
             drawable.draw_layout(
                 gc, x=x+ox, y=y+oy,
                 layout=self._layout)
@@ -125,9 +131,9 @@ class AxisText(Artist):
         """
 
         inkRect, logicalRect = self._layout.get_pixel_extents()
-        x, y, w, h = logicalRect
+        w, h = int(logicalRect[2]), int(logicalRect[3])
 
-        # get the bacground image
+        # get the background image
         ox, oy = self._compute_offsets()
         x, y = self.transform_points_to_win(self._x, self._y)
 
@@ -209,11 +215,12 @@ class AxisText(Artist):
         except AttributeError: self._set_font()
         ox, oy = self._compute_offsets()
         inkRect, logicalRect = self._layout.get_pixel_extents()
+        w, h = int(logicalRect[2]), int(logicalRect[3])
         x, y = self._x, self._y
         if self._rotation=='vertical':
-            return (x+ox, y+oy+logicalRect[2], logicalRect[3], logicalRect[2])
+            return (x+ox, y+oy+w, h, w)
         else:    
-            return (x+ox, y+oy+logicalRect[3], logicalRect[2], logicalRect[3])
+            return (x+ox, y+oy+h, w, h)
         
     def get_fontname(self):
         "Return the font name as string"
@@ -312,8 +319,8 @@ class AxisText(Artist):
 
         inkRect, logicalRect = self._layout.get_pixel_extents()
         
-        self._width = logicalRect[2]
-        self._height = logicalRect[3]
+        self._width = int(logicalRect[2])
+        self._height = int(logicalRect[3])
 
 
     def set_fontname(self, fontname):

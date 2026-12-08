@@ -569,6 +569,20 @@ class YAxis(Axis):
         self._label.set_position(tickLeft-3, (self._top+self._bottom)/2)
         self._updateLabel = 0
 
+
+def _process_text_args(override, *args, **kwargs):
+    "Return an override dict.  See 'text' docstring for info"
+
+    if len(args)>1:
+        raise ValueError, 'Only a single optional arg can be supplied to text'
+    if len(args)==1:
+        if not isinstance(args[0], dict):
+            msg = 'The optional nonkeyword argument to text must be a dict'
+            raise TypeError, msg
+
+        override.update(args[0])
+    override.update(kwargs)
+    return override
         
 def _process_plot_format(fmt):
     """
@@ -1028,7 +1042,7 @@ class Axes(Artist):
         """
         
         self._title.set_text(label)
-        override = self._process_text_args({}, *args, **kwargs)
+        override = _process_text_args({}, *args, **kwargs)
         self._title.update_properties(override)
         return self._title
 
@@ -1044,7 +1058,7 @@ class Axes(Artist):
 
         label = self._xaxis.get_label()
         label.set_text(xlabel)
-        override = self._process_text_args({}, *args, **kwargs)
+        override = _process_text_args({}, *args, **kwargs)
         label.update_properties(override)
         return label
 
@@ -1080,7 +1094,7 @@ class Axes(Artist):
         """
         label = self._yaxis.get_label()
         label.set_text(ylabel)
-        override = self._process_text_args({}, *args, **kwargs)
+        override = _process_text_args({}, *args, **kwargs)
         label.update_properties(override)
         return label
 
@@ -1112,19 +1126,6 @@ class Axes(Artist):
         "Set the y ticks with list of ticks"
         self._yaxis.set_ticks(ticks)
 
-    def _process_text_args(self, override, *args, **kwargs):
-        "Return an override dict.  See 'text' docstring for info"
-        
-        if len(args)>1:
-            raise ValueError, 'Only a single optional arg can be supplied to text'
-        if len(args)==1:
-            override = deepcopy(args[0])
-            if not isinstance(override, dict):
-                msg = 'The optional nonkeyword argument to text must be a dict'
-                raise TypeError, msg
-
-        override.update(kwargs)
-        return override
     
     def text(self, x, y, text, *args, **kwargs):
         """
@@ -1165,7 +1166,7 @@ class Axes(Artist):
             'horizontalalignment' : 'left'
             }
 
-        override = self._process_text_args(override, *args, **kwargs)
+        override = _process_text_args(override, *args, **kwargs)
         t = AxisText(
             x=x, y=y, text=text,
             **override)
@@ -1852,6 +1853,7 @@ class Figure(gtk.DrawingArea):
         """
         Add text to figure at location x,y (relative 0-1 coords) See
         the help for Axis text for the meaning of the other arguments
+
         """
 
 
@@ -1863,9 +1865,21 @@ class Figure(gtk.DrawingArea):
 
         def identity(x,y):
             return x,y
-        t = AxisText(x,y,text,*args,**kwargs)
+
+        def noclip(gc):
+            #print 'doing nothing'
+            pass
+            
+
+
+        override = _process_text_args({}, *args, **kwargs)
+        t = AxisText(
+            x=x, y=y, text=text,
+            **override)
         t.transform_points_to_win = to_win
         t.transform_scale_to_win = identity
+        t.clip_gc = noclip
+
         self._text.append(t)
         return t
 

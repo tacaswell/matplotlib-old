@@ -6,8 +6,10 @@ class Artist:
         self._drawingArea = None
         self._drawable = None
         self._lod = 0
+
     def clip_gc(self, gc):
         "The gc clipping function; no clip by default"        
+        #print 'artist do nothing'
         pass
 
     def get_child_artists(self):

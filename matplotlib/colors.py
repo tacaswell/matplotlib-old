@@ -61,6 +61,7 @@ class ColorDispatcher:
 
         if isinstance(arg,gtk.gdk.Color):
             return arg
+
         if is_string_like(arg):
             if len(arg)==7 and arg[0]=='#':
                 #hex string:
@@ -79,6 +80,7 @@ class ColorDispatcher:
             color = cmap.alloc_color(r,g,b)
             #print r,g,b, color
             return color
+
         try: ind = arg % self._N
         except TypeError:
             raise TypeError, 'arg must be a string or int'

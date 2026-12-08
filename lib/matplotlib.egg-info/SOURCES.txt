@@ -1019,7 +1019,6 @@ lib/matplotlib/widgets.py
 lib/matplotlib.egg-info/PKG-INFO
 lib/matplotlib.egg-info/SOURCES.txt
 lib/matplotlib.egg-info/dependency_links.txt
-lib/matplotlib.egg-info/entry_points.txt
 lib/matplotlib.egg-info/not-zip-safe
 lib/matplotlib.egg-info/requires.txt
 lib/matplotlib.egg-info/top_level.txt

@@ -42,6 +42,7 @@ Matrix commands
   fliplr    - flip the rows of a matrix up/down
   flipud    - flip the columns of a matrix left/right
   linspace  - a linear spaced vector of N values from min to max inclusive
+  meshgrid  - repeat x and y to make regular matrices
   ones      - an array of ones
   rand      - an array from the uniform distribution [0,1]
   randn     - an array from the normal distribution
@@ -118,7 +119,9 @@ import mlab  #so I can override hist, psd, etc...
 
 from backends import Figure, Gcf, AxisText,  \
      error_msg, draw_if_interactive, show
-
+from patches import Rectangle
+from colormap import ColormapJet
+from cbook import flatten
 
 def colors():
     """
@@ -387,7 +390,7 @@ def errorbar(x, y, e, u=None, fmt='b-'):
     if u is None: u = e
     upper = y+u
     lower = y-e
-    width = (max(x)-min(x))*0.005
+    width = (max(x)-min(x))*0.001
     a = gca()
     try: 
         l1 = a.vlines(x, y, lower)
@@ -819,3 +822,82 @@ def loglog(*args, **kwargs):
     a.set_yscale('log')
     l = plot(*args, **kwargs)
     return l
+
+
+def pcolor(*args, **kwargs):
+    """
+    pcolor(C) - make a pseudocolor plot of matrix C
+
+    pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+
+    Shading:
+
+      The optional keyword arg shading ('flat' or 'faceted') will
+      determine whether the black grid is drawn around each pcolor
+      square.  Defaul 'faceteted'
+         e.g.,   
+         pcolor(C, shading='flat')  
+         pcolor(X, Y, C, shading='faceted')
+
+    returns a list of patch objects    
+    """
+    return gca().pcolor(*args, **kwargs)
+
+def xerrorbar(x, y, e, u=None, fmt='b-'):
+    """
+    Plot x versus y with error bars in e.  if u is not None, then u
+    gives the left error bars and e gives the right error bars.
+    Otherwise the error bars are symmetric about x and given in the
+    array e.
+
+    fmt is the plot format symbol for y
+
+    Return value is a length 2 tuple.  The first element is a list of
+    y symbol lines.  The second element is a list of error bar lines.
+
+    """
+    l0 = plot(x,y,fmt)
+
+    e = asarray(e)
+    if u is None: u = e
+    right = x+u
+    left = x-e
+    height = (max(y)-min(y))*0.001
+    a = gca()
+    try:
+        l1 = a.hlines(y, x, left)
+        l2 = a.hlines(y, x, right)
+        l3 = a.vlines(right, y-height, y+height)
+        l4 = a.vlines(left, y-height, y+height)
+    except ValueError, msg:
+        msg = raise_msg_to_str(msg)
+        error_msg(msg)
+        raise RuntimeError, msg
+
+    l1.extend(l2)
+    l3.extend(l4)
+    l1.extend(l3)
+    draw_if_interactive()
+    return (l0, l1)
+
+def xyerrorbar(x, y, e, f, u=None, v=None, fmt='b-'):
+    """
+    Plot x versus y with x-error bars in e and y-error bars in f.
+    If u is not None, then u gives the upper x-error bars and e gives the lower
+    x-error bars.
+    Otherwise the error bars are symmetric about y and given in the array e.
+    If v is not None, then v gives the upper y-error bars and f gives the lower
+    y-error bars.
+    Otherwise the error bars are symmetric about x and given in the array f.
+
+    fmt is the plot format symbol for the x,y point
+
+    Return value is a length 2 tuple.  The first element is a list of
+    y symbol lines.  The second element is a list of error bar lines.
+
+    """
+    errorbar(x, y, e, u, fmt)
+    xerrorbar(x, y, f, v, fmt)
+
+
+

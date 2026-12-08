@@ -13,5 +13,8 @@ elif backend=='PS':
 elif backend=='GD':
     from backend_gd import AxisText, Figure, FigureManager, Gcf, \
          error_msg, draw_if_interactive, show, _process_text_args
+elif backend=='WX':
+    from backend_wx import AxisText, Figure, FigureManager, Gcf, \
+         error_msg, draw_if_interactive, show, _process_text_args
 else:
     raise ValueError, 'Unrecognized backend %s' % backend

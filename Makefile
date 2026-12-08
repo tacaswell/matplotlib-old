@@ -1,7 +1,10 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.7 2003/10/18 17:54:26 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.8 2003/10/23 15:42:43 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.8  2003/10/23 15:42:43  jdh2358
+# fixed figure text clip bug
+#
 # Revision 1.7  2003/10/18 17:54:26  jdh2358
 # fixed interactive2 and several small bugs
 #
@@ -53,17 +56,9 @@ htmldocs:
 	cd htdocs;\
 	${PYTHON} process_docs.py;\
 	${PYTHON} convert.py;\
-	tar cvfz site.tar.gz *.html screenshots tut examples
+	tar cfz site.tar.gz *.html screenshots tut examples
 
 release: ${DISTFILES}
-	rm -rf ${RELEASE};\
-	mkdir ${RELEASE};\
-	cp -a ${DISTFILES}  ${RELEASE}/;\
-	rm -rf ${RELEASE}/CVS ${RELEASE}/matplotlib/CVS ${RELEASE}/examples/CVS ${RELEASE}/examples/figures/* ${RELEASE}/examples/*.png ${RELEASE}/examples/*.pyc ${RELEASE}/matplotlib/*.png ${RELEASE}/matplotlib/*.pyc ;\
-	tar cvfz releases/${RELEASE}.tar.gz  ${RELEASE}/ --dereference;\
-	python setup.py bdist_wininst;\
-	cp dist/${RELEASE}.win32.exe releases/;\
-	zip -r ${RELEASE}.zip ${RELEASE};\
-	mv ${RELEASE}.zip releases/;\
-	rm -rf ${RELEASE};
+	python setup.py sdist --formats=gztar,zip;\
+	python setup.py bdist_wininst;
 

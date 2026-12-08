@@ -137,3 +137,19 @@
    specific
 
 -- ticks too short with log scaling
+
+-- arbitrary patches for scatter
+
+-- DONE zoom x and y controls in wrong direction.  tick labels not updating
+   with interactive zoom
+
+-- add TM for matlab on website and in docs
+
+-- Why are the pcolor PS files so large (45MB!).  How to do interp
+   shapding with GTK.  Look at the effect of linewidth on GTK plots --
+   what happens when linewidth < 1.  Fix pcolor problem arising from
+   integer location error on the pcolor borders
+
+-- DONE 2003-11-02 - Do a nearest neighbor color pick on GD when
+   allocate fails
+   

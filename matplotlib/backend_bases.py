@@ -8,7 +8,16 @@ from __future__ import division
 import sys
 from artist import Artist
 from patches import Rectangle
-from cbook import is_string_like
+from cbook import is_string_like, enumerate
+
+
+# emulate booleans for python<2.3
+major, minor1, minor2, s, tmp = sys.version_info
+if major<2 or (major==2 and minor1<3):
+    True = 1
+    False = 0
+
+
 class RendererBase:
 
     def draw_arc(self, gc, filled, x, y, width, height, angle1, angle2):
@@ -447,7 +456,7 @@ class AxisTextBase(Artist):
         self._text = text
         
     def _state_change(self):
-        self._resets = 1
+        self._reset = 1
     
 
     def update_properties(self, d):

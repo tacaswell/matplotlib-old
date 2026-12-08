@@ -414,16 +414,12 @@ class FontManager:
         paths = [os.path.join(distutils.sysconfig.PREFIX, 'share', 'matplotlib')]
         if os.environ.has_key('AFMPATH'):
             afmpath = os.environ['AFMPATH']
-            if afmpath.find(';')>0: #win32 style
-                paths.extend(afmpath.split(';'))
-            elif afmpath.find(':')>0: # unix style
-                paths.extend(afmpath.split(':'))
-            else:
-                paths.append(afmpath)
-        fnames = []
+            paths.extend(afmpath.split(os.pathsep))
+
         fnames = [fname for fname in get_recursive_filelist(paths) 
                   if fname.lower().find('.afm')>0 and
-                     os.path.exists(fname)]
+                  os.path.exists(fname)]
+
         return fnames
 
     def _build_afm_dict(self):

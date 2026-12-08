@@ -29,6 +29,8 @@ commands with the same names.
     
     * psd - Power spectral density uing Welch's average periodogram
 
+    * rk4 - A 4th order runge kutta integrator for 1D or ND systems
+ 
     * vander - the Vandermonde matrix
 
     * trapz - trapeziodal integration
@@ -899,18 +901,22 @@ def prctile(x, p = (0.0, 25.0, 50.0, 75.0, 100.0)):
     return take(x, ind)
 
 
-def center_matrix(M):
+def center_matrix(M, dim=0):
     """
     Return the matrix M with each row having zero mean and unit std
+
+    if dim=1, center columns rather than rows
     """
     # todo: implement this w/o loop.  Allow optional arg to specify
     # dimension to remove the mean from
+    if dim==1: M = transpose(M)
     M = array(M, Float)
     if len(M.shape)==1 or M.shape[0]==1 or M.shape[1]==1:
        M = M-mean(M)
        sigma = std(M)
        if sigma>0:
           M = divide(M, sigma)
+       if dim==1: M=transpose(M)
        return M
      
     for i in range(M.shape[0]):
@@ -918,5 +924,100 @@ def center_matrix(M):
         sigma = std(M[i])
         if sigma>0:
            M[i] = divide(M[i], sigma)
-
+    if dim==1: M=transpose(M)
     return M
+
+def meshgrid(x,y):
+    """
+    For vectors x, y with lengths Nx=len(x) and Ny=len(y), return X=Nx
+    x Ny and Y=Nx x Ny matrices with the elements of x and y repeated
+    to fill the matrix
+
+    EG,
+
+      [X, Y] = meshgrid([1,2,3], [4,5,6,7])
+
+       X =
+         1   2   3
+         1   2   3
+         1   2   3
+         1   2   3
+
+
+       Y =
+         4   4   4
+         5   5   5
+         6   6   6
+         7   7   7
+  """
+  
+    x = asarray(x)
+    y = asarray(y)
+    numRows, numCols = len(y), len(x)  # yes, reversed
+    x.shape = 1, numCols
+    X = repeat(x, numRows)
+
+    y.shape = numRows,1
+    Y = repeat(y, numCols, 1)
+    return X, Y
+ 
+
+def rk4(derivs, y0, t):
+    """
+    Integrate 1D or ND system of ODEs from initial state y0 at sample
+    times t.  derivs returns the derivative of the system and has the
+    signature
+
+     dy = derivs(yi, ti)
+
+    Example 1 :
+
+        ## 2D system
+        # Numeric solution
+        def derivs6(x,t):
+            d1 =  x[0] + 2*x[1]
+            d2 =  -3*x[0] + 4*x[1]
+            return (d1, d2)
+        dt = 0.0005
+        t = arange(0.0, 2.0, dt)
+        y0 = (1,2)
+        yout = rk4(derivs6, y0, t)
+
+    Example 2:
+
+        ## 1D system
+        alpha = 2
+        def derivs(x,t):
+            return -alpha*x + exp(-t)
+
+        y0 = 1
+        yout = rk4(derivs, y0, t)
+
+
+    """
+   
+    try: Ny = len(y0)
+    except TypeError:
+        yout = zeros( (len(t),), Float)
+    else:
+        yout = zeros( (len(t), Ny), Float)
+        
+        
+    yout[0] = y0
+    i = 0
+    
+    for i in arange(len(t)-1):
+
+        thist = t[i]
+        dt = t[i+1] - thist
+        dt2 = dt/2.0
+        y0 = yout[i]
+
+        k1 = asarray(derivs(y0, thist))
+        k2 = asarray(derivs(y0 + dt2*k1, thist+dt2))
+        k3 = asarray(derivs(y0 + dt2*k2, thist+dt2))
+        k4 = asarray(derivs(y0 + dt*k3, thist+dt))
+        yout[i+1] = y0 + dt/6.0*(k1 + 2*k2 + 2*k3 + k4)
+    return yout
+
+

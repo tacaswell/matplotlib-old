@@ -17,9 +17,12 @@ Plotting commands
   gcf      - return the current figure
   get      - get a handle graphics property
   hist     - make a histogram
+  loglog   - a log log plot
   plot     - make a line plot
   savefig  - save the current figure
   scatter  - make a scatter plot
+  semilogx - log x axis
+  semilogy - log y axis
   set      - set a handle graphics property
   show     - show the figures
   subplot  - make a subplot (numrows, numcols, axesnum)
@@ -116,7 +119,7 @@ for s in sys.argv[1:]:
 else:  # default to the old standby
     _backend = 'GTK'
 
-_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1,}
+_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1, 'WX':1,}
 
 def use(arg):
     """

@@ -1,4 +1,5 @@
 from __future__ import division
+from cbook import iterable
 
 class ColormapJet:
    def __init__(self, N):
@@ -57,9 +58,10 @@ class ColormapJet:
 
    def get_color(self, val, valmin, valmax):
        # map val to a range from 0 to 1
-       if len(val)>1:
+       if iterable(val):
           s = "val must be a scalar.  Perhaps you meant to call get_colors?"
           raise ValueError, s
+       #print valmin, valmax
        ind = self.indmax*(val-valmin)/(valmax-valmin)
        return self.rgbs[self._bound_ind(ind)]
 

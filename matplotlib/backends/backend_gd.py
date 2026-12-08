@@ -1,8 +1,5 @@
 """
 A gd backend http://newcenturycomputers.net/projects/gdmodule.html
-
-Right now this does nothing and is just a place holder for backend to
-come!
 """
 
 import sys, os, math
@@ -11,7 +8,6 @@ import distutils.sysconfig
 try: import gd
 except ImportError:
     print >>sys.stderr, 'You must first install the gd module http://newcenturycomputers.net/projects/gdmodule.html'
-
 
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureBase, AxisTextBase, _process_text_args, error_msg
@@ -28,6 +24,7 @@ def error_msg_template(msg, *args):
     """
     print >>sys.stderr, 'Error:', msg
     sys.exit()
+
     
 class RendererGD(RendererBase):
     """
@@ -134,12 +131,23 @@ class RendererGD(RendererBase):
         RGB is a unit RGB tuple, return a gd color
         """
 
+
         rgb = gc.get_rgb()
         try: return self._cached[rgb]
         except KeyError: pass
         
         r,g,b = rgb
         color = self.im.colorAllocate( (int(r*255),int(g*255),int(b*255)) )
+
+        def dist(p1, p2):
+            return math.sqrt( (p1[0]-p2[0])**2 + (p1[1]-p2[1])**2 + (p1[2]-p2[2])**2)
+        if color==-1:
+            
+            print >>sys.stderr, 'Unable to allocate color %1.3f, %1.3f, %1.3f; using nearest neighbor' % (r, g, b)
+            items = self._cached.items()
+            distances = [ (dist(rgb, tup), color) for tup, color  in items]
+            distances.sort()
+            distance, color = distances[0]
         self._cached[rgb] = color
         return color
 
@@ -175,19 +183,22 @@ class FigureGD(FigureBase):
     The figure is the main object -- it contains the Axes and Text,
     which in turn contain lines, patches, and more text
     """
-    def __init__(self, figsize=defaultFigSize, dpi=defaultDPI):
-        FigureBase.__init__(self, figsize, dpi)
+    def __init__(self, figsize, dpi, facecolor='w', edgecolor='w'):
+        FigureBase.__init__(self, figsize, dpi, facecolor, edgecolor)
         self._isRealized = False
         self._width = int(self._width)
         self._height = int(self._height)
 
-
+        white = 1,1,1
+        self._figurePatch.set_facecolor( white )
+        self._figurePatch.set_edgecolor( white)
     def draw(self, drawable, *args, **kwargs):
         """
         Render the figure using RendererGD instance drawable
         """
         # draw the figure bounding box, perhaps none for white figure
-        #self._figurePatch.draw(drawable)
+
+        self._figurePatch.draw(drawable)
 
         # render the axes
         for a in self.axes:

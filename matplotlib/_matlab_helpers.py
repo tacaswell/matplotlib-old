@@ -40,7 +40,7 @@ class GcfBase(object):
             if f != figwin: GcfBase._activeQue.append(f)
 
         del GcfBase.figs[num]
-        figwin.window.destroy()
+        #figwin.window.destroy()
     destroy = staticmethod(destroy)
     
     def has_fignum(num):

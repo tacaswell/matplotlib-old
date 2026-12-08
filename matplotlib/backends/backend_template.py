@@ -15,16 +15,40 @@ any results.
 
 Copy this to backend_xxx.py and replace all instances of 'template'
 with 'xxx'.  Then implement the class methods and functions below, and
-add 'xxx' to the switchyard in backends.__init__.py and 'xxx' to the
-_knownBackends dict in matplotlib.__init__.py and you're off.  You can
-use your backend with
+add 'xxx' to the switchyard in matplotlib/backends/__init__.py and
+'xxx' to the _knownBackends dict in matplotlib/__init__.py and you're
+off.  You can use your backend with
 
   import matplotlib
   matplotlib.use('xxx')
   from matplotlib.matlab import *
   plot([1,2,3])
   show()
+
+The files that are most relevant to backend_writers are
+
+  matplotlib/backends/backend_your_backend.py
+  matplotlib/backend_bases.py
+  matplotlib/backends/__init__.py
+  matplotlib/__init__.py
+  matplotlib/_matlab_helpers.py
   
+Naming Conventions
+
+  * classes MixedUpperCase
+
+  * varables lowerUpper
+
+  * functions underscore_separated
+
+REQUIREMENTS
+
+  matplotlib requires python2.2 and Numeric, and I don't yet want to
+  make python2.3 a requirement.  I provide the Python Cookbook version
+  of enumerate in cbook.py and define the constants True and False if
+  version <=2.3.  Of course as a backend writer, you are free to make
+  additional requirements, but the less required the better.
+
 """
 
 import sys
@@ -107,14 +131,14 @@ class GraphicsContextTemplate(GraphicsContextBase):
     graphics context attributes (cap styles, join styles, line widths,
     colors) to a particular backend.  In GTK this is done by wrapping
     a gtk.gdk.GC object and forwarding the appropriate calls to it
-    using a dictionary mapping styles to gdk contants.  In Postscript,
-    all the work is done by the renderer, mapping line styles to
-    postscript calls.
+    using a dictionary mapping styles to gdk constants.  In
+    Postscript, all the work is done by the renderer, mapping line
+    styles to postscript calls.
 
     The base GraphicsContext stores colors as a RGB tuple on the unit
     interval, eg, (0.5, 0.0, 1.0).  You will probably need to map this
     to colors appropriate for your backend.  Eg, see the ColorManager
-    class for the GTK backend.  If it's more appropritate to do the
+    class for the GTK backend.  If it's more appropriate to do the
     mapping at the renderer level (as in the postscript backend), you
     don't need to override any of the GC methods.  If it's more
     approritate to wrap an instance (as in the GTK backend) and do the
@@ -127,6 +151,10 @@ class FigureTemplate(FigureBase):
     """
     The figure is the main object -- it contains the Axes and Text,
     which in turn contain lines, patches, and more text
+
+    GUI implementers will probably want to look at FigureGTK in
+    backend_gtk.py for examples of handling events with respect to
+    matplotlib.
     """
     def __init__(self, figsize=defaultFigSize, dpi=defaultDPI):
         FigureBase.__init__(self, figsize, dpi)
@@ -169,8 +197,7 @@ class FigureTemplate(FigureBase):
         This method will be called when the system is ready to draw,
         eg when a GUI window is realized
         """
-        self._isRealized = True
-        pass  
+        self._isRealized = True  
             
     def text(self, x, y, s, *args, **kwargs):
         """
@@ -233,7 +260,8 @@ class AxisTextTemplate(AxisTextBase):
 ########################################################################
 #    
 # The following functions and classes are for matlab compatibility
-# mode (matplotlib.matlab) and implement figure managers, etc...
+# mode (matplotlib.matlab) and implement window/figure managers,
+# etc...
 #
 ########################################################################
 
@@ -257,8 +285,10 @@ def show():
 
 class GcfTemplate(GcfBase):
     """
+    GCF = Get Current Figure
+
     This class wraps the current figure instance and instantiates new
-    figures if noe are current
+    figures if none are current
     """
     def __init__(self, num=None, pagesize=(7,5), dpi=300):
         GcfBase.__init__(
@@ -284,7 +314,12 @@ class GcfTemplate(GcfBase):
 
 class FigureManagerTemplate(FigureManagerBase):
     """
-    This class manages all the figures for matlab mode
+    This class manages all the figures for matlab mode.
+
+    For a GUI, you will want this to contain the the Figure class, as
+    well as the GUI window and any toolbars associated with the
+    figure.  See backends/backend_gtk.py FigureManagerGTk for an
+    example.
     """
     pass
 

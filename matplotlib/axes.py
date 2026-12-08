@@ -9,6 +9,7 @@ from __future__ import division
 
 import math, re, sys
 
+import MLab
 from Numeric import arange, array, asarray, ones, zeros, logical_and, \
      nonzero, take, Float, transpose, log10
 
@@ -21,9 +22,10 @@ from colormap import ColormapJet
 import backends
 
 
-#todo: check for python2.3 before reassigning
-True = 1
-False = 0
+major, minor1, minor2, s, tmp = sys.version_info
+if major<2 or (major==2 and minor1<3):
+    True = 1
+    False = 0
 
         
 class Axis(Artist):
@@ -116,8 +118,11 @@ class Axis(Artist):
             if vmin==vmax:
                 vmin-=1
                 vmax+=1
-
-            (exponent, remainder) = divmod(math.log10(vmax - vmin), 1)
+            try:
+                (exponent, remainder) = divmod(math.log10(vmax - vmin), 1)
+            except OverflowError:
+                print >>sys.stderr, 'Overflow error in autoscale', vmin, vmax
+                return
             if remainder < 0.84:
                 exponent -= 1
             scale = 10**(-exponent)
@@ -150,12 +155,13 @@ class Axis(Artist):
 
         lines.extend(self.get_ticklines())
         lines.extend(self.get_gridlines())
-        
+
+
         for line in lines:
             line.draw(drawable)
 
         for t in self.get_ticklabels():
-            t.erase()
+            #print type(t)
             t.draw(drawable)
 
         self.update_label_position()
@@ -203,7 +209,6 @@ class Axis(Artist):
         'Return the tuple min(datalim), max(datalim)'
         if self._dataLim is None:
             raise RuntimeError, 'No data in range'
-        #print 'datalim', self._dataLim
         return self._dataLim
 
     def get_label(self):
@@ -218,7 +223,7 @@ class Axis(Artist):
 
     def get_view_distance(self):
         """Return the distance max(viewlim) - min(viewlim)"""
-        vmax, vmin = self.get_view_lim()
+        vmin, vmax = self.get_view_lim()
         scaleFunc = self._scalemap[self._scale]
         vmax = scaleFunc(vmax)
         vmin = scaleFunc(vmin)
@@ -317,6 +322,7 @@ class Axis(Artist):
 
     def get_ticklabels(self):
         'Return a list of tick labels as AxisText instances'
+
         numticks = self.get_numticks()
         self._grow_tick_lines_locs_labels(numticks)
         return self._ticklabels[:numticks]
@@ -398,21 +404,22 @@ class Axis(Artist):
     def set_ticklabels(self, ticklabels, *args, **kwargs):
         """
         Set the text values of the tick labels.  ticklabels is a
-        sequence of strings
+        sequence of strings.  Return a list of AxisText instances
         """
         ticklabels = ['%s'%l for l in ticklabels]
         
         self._ticklabelStrings = ticklabels
-        # init all the tick labels with ''
-        #for i in range(self.get_numticks()):
-        #    self._ticklabels[i].set_text('')
-        # fill with the custom tick labels
         override = {}
         override = backends._process_text_args(override, *args, **kwargs)
-        for s, label in zip(self._ticklabelStrings, self._ticklabels):
-            label.set_text(s)
+
+        Nnew = len(self._ticklabelStrings)
+        existingLabels = self.get_ticklabels()
+        for i, label in enumerate(existingLabels):
+            if i<Nnew: label.set_text(self._ticklabelStrings[i])
+            else: label.set_text('')
             label.update_properties(override)
-            
+        return existingLabels
+
     def set_view_lim(self, vmin, vmax):
         'Set the view limits (data coords) to vmin, vmax'
 
@@ -421,7 +428,7 @@ class Axis(Artist):
         if self._ticklabelStrings is None:
             for label, loc in zip(self._ticklabels, locs):
                 label.set_text(self.format_tickval(loc))
-
+                
         
     def update_data(self, d):
         """
@@ -464,7 +471,6 @@ class Axis(Artist):
         scaleFunc = self._scalemap[self._scale]
         vd = scaleFunc(vd)
 
-        #print wd, vd
         v = asarray(v)
         return abs(wd/vd)*v
 
@@ -494,7 +500,6 @@ class Axis(Artist):
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
         
-        #print wd, vd
         w = asarray(w)
         return abs(vd/wd)*w
 
@@ -545,9 +550,10 @@ class Axis(Artist):
         raise NotImplementedError, 'Derived must override'
 
     def zoom(self, direction):
-        "Zoom in/out on axis"
+        "Zoom in/out on axis; if direction is >0 zoom in, else zoom out"
         vmin, vmax = self.get_view_lim()
         d = self.get_view_distance()
+
         vmin += 0.1*d*direction
         vmax -= 0.1*d*direction        
         self.set_view_lim(vmin, vmax)
@@ -570,6 +576,7 @@ class XAxis(Axis):
             horizontalalignment='center')
 
     def get_numticks(self):
+        
         if self._ticklocs is None:
             if self._scale == 'log':
                 return len(self.get_ticklocs()) # XXX ADS: make faster
@@ -617,7 +624,6 @@ class XAxis(Axis):
                 [ticklocsWin[i], ticklocsWin[i]],
                 [self._bottom, self._top])
             self._gridlines[i].clip_gc = self.clip_gc
-            #print i, len(self._ticklabels), len(ticklocsWin)
             self._ticklabels[i].set_position(
                 (ticklocsWin[i], self._bottom-0.02*self._height))
             if self._ticklabelStrings is None:
@@ -633,8 +639,17 @@ class XAxis(Axis):
         if self._left is None:
             raise RuntimeError, 'You must first call set_window_extent on the xaxis'
         if not self._updateLabel: return 
+
+        numticks = self.get_numticks()
+        if numticks==0:
+            self._label.set_position(
+                (0.5*(self._left+self._right), self._bottom-1))
+            
+            self._updateLabel = 0
+            return
+
         tickBottom = 0
-        for i in range(self.get_numticks()):
+        for i in range(numticks):
             l,b,w,h = self._ticklabels[i].get_window_extent()
             if b>tickBottom: tickBottom = b
 
@@ -665,6 +680,7 @@ class YAxis(Axis):
 
     def get_numticks(self):
         if self._ticklocs is None:
+
             if self._scale == 'log':
                 return len(self.get_ticklocs()) # XXX ADS: make faster
             if self._height is None: return 0
@@ -718,8 +734,17 @@ class YAxis(Axis):
         if self._left is None:
             raise RuntimeError, 'You must first call set_window_extent on the yaxis'
         if not self._updateLabel: return 
+
+        numticks = self.get_numticks()
+        if numticks==0:
+            self._label.set_position( (self._left-3, (self._top+self._bottom)/2) )
+            self._updateLabel = 0
+            return
+            
         tickLeft = self._right  # compare false on first comparison
-        for i in range(self.get_numticks()):
+
+        
+        for i in range(numticks):
             l,b,w,h = self._ticklabels[i].get_window_extent()
             if l < tickLeft: tickLeft = l
         self._label.set_position( (tickLeft-3, (self._top+self._bottom)/2) )
@@ -843,11 +868,9 @@ class _process_plot_var_args:
                 remaining=[]
                 continue
             if is_string_like(remaining[2]):
-                #print 'is', remaining[2]
                 yield self._plot_3_args(remaining[:3])
                 remaining=remaining[3:]
             else:
-                #print 'not', remaining[2]
                 yield self._plot_2_args(remaining[:2])
                 remaining=remaining[2:]
             #yield self._plot_2_args(remaining[:2])
@@ -1285,10 +1308,68 @@ class Axes(Artist):
         patches = []
         for thisX, thisY, thisS, thisC in zip(x,y,s,c):
             circ = Circle( (thisX, thisY), radius=thisS)
-            #print thisC
+
             circ.set_facecolor(thisC)
             self.add_patch(circ)
             patches.append(circ)
+        return patches
+
+
+    def pcolor(self, *args, **kwargs):
+        """
+        pcolor(C) - make a pseudocolor plot of matrix C
+
+        pcolor(X, Y, C) - a pseudo color plot of C on the matrices X and Y  
+
+        Shading:
+
+          The optional keyword arg shading ('flat' or 'faceted') will
+          determine whether a black grid is drawn around each pcolor
+          square.  Default 'faceteted'
+             e.g.,   
+             pcolor(C, shading='flat')  
+             pcolor(X, Y, C, shading='faceted')
+
+        returns a list of patch objects
+        """
+
+
+        shading = kwargs.get('shading', 'faceted')
+
+        if len(args)==1:
+            C = args[0]
+            numRows, numCols = C.shape
+            X, Y = mlab.meshgrid(range(numRows), range(numCols))
+        elif len(args)==3:
+            X, Y, C = args
+        else:
+            raise RuntimeError('Illegal arguments to pcolor; see help(pcolor)')
+
+        Nx, Ny = X.shape
+        cmap = ColormapJet(256)
+
+        cmin = MLab.min(MLab.min(C))
+        cmax = MLab.max(MLab.max(C))
+
+        patches = []
+        for i in range(Nx-1):
+            for j in range(Ny-1):
+                c = C[i,j]
+                color = cmap.get_color(c, cmin, cmax)
+                left = X[i,j]
+                bottom = Y[i,j]
+                width = X[i,j+1]-left
+                height = Y[i+1,j]-bottom
+                rect = Rectangle( (left, bottom), width, height) 
+                rect.set_facecolor(color)
+                if shading == 'faceted':
+                    rect.set_linewidth(0.25)
+                    rect.set_edgecolor('k')
+                else:
+                    rect.set_edgecolor(color)
+                self.add_patch(rect)
+                patches.append(rect)
+        self.grid(0)
         return patches
 
 
@@ -1367,8 +1448,11 @@ class Axes(Artist):
         map(lambda l: l.set_xclip(xmin, xmax), self._lines)
         
     def set_xticklabels(self, labels, *args, **kwargs):
-        "Set the xtick labels with list of strings labels"
-        self._xaxis.set_ticklabels(labels, *args, **kwargs)
+        """
+        Set the xtick labels with list of strings labels
+        Return a list of axis text instances
+        """
+        return self._xaxis.set_ticklabels(labels, *args, **kwargs)
 
     def set_xticks(self, ticks):
         "Set the x ticks with list of ticks"
@@ -1417,8 +1501,11 @@ class Axes(Artist):
 
 
     def set_yticklabels(self, labels, *args, **kwargs):
-        "Set the ytick labels with list of strings labels"
-        self._yaxis.set_ticklabels(labels, *args, **kwargs)
+        """
+        Set the ytick labels with list of strings labels.
+        Return a list of AxisText instances
+        """
+        return self._yaxis.set_ticklabels(labels, *args, **kwargs)
         
     def set_yticks(self, ticks):
         "Set the y ticks with list of ticks"
@@ -1515,7 +1602,7 @@ class Axes(Artist):
         if len(ymax)==1:
             ymax = ymax*ones(x.shape, x.typecode())
 
-        #print len(ymin), len(ymax), len(x)
+
         if len(ymin)!=len(x):
             raise ValueError, 'ymin and x are unequal sized sequences'
         if len(ymax)!=len(x):

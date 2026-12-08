@@ -7,7 +7,7 @@ from __future__ import generators
 from __future__ import division
 
 from Numeric import Float, alltrue, arange, array, logical_and,\
-     nonzero, reshape, resize, searchsorted, take, Int, asarray
+     nonzero, reshape, resize, searchsorted, take, Int, asarray, ones
 
 from artist import Artist
 
@@ -75,7 +75,8 @@ class Line2D(Artist):
 
         self._x = asarray(x, Float)
         self._y = asarray(y, Float)
-
+        if len(self._y)==1 and len(self._x)>1:
+            self._y = self._y*ones(self._x.shape, Float)
 
         N = max(self._x.shape)
         self._xsorted = self._is_sorted(self._x)

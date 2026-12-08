@@ -1,41 +1,76 @@
 """
-This module contains all the 2D line primititive classes, including
-the dispatcher class that returns line instances from a format string.
+This module contains all the 2D line class which can draw with a
+variety of line styles, markers and colors
 """
-
+#TODO readd vline
 from __future__ import generators
 from __future__ import division
-
-import pygtk
-pygtk.require('2.0')
-import gtk
-from gtk import gdk
 
 from Numeric import Float, alltrue, arange, array, logical_and,\
      nonzero, reshape, resize, searchsorted, take, Int
 
-from cbook import is_string_like
-from colors import ColorDispatcher
 from artist import Artist
 
+True = 1
+False = 0
+
+lineStyles = {'-':1, '--':1, '-.':1, ':':1}
+lineMarkers =    {'.':1, ',':1, 'o':1, '^':1,
+                  'v':1, '<':1, '>':1, 's':1, '+':1}
 
 class Line2D(Artist):
-    
-    def __init__(self, x, y,
-                 lineWidth=1, 
-                 color=ColorDispatcher().get('b')):
+
+    def __init__(self, xdata, ydata,
+                 linewidth=0.5, linestyle='-',
+                 color='b', 
+                 marker=None, markersize=6,
+                 markeredgecolor=None, markerfacecolor=None):
         Artist.__init__(self)
         #convert sequences to numeric arrays
 
-
-        self._linewidth = lineWidth
-        if is_string_like(color):
-            color = ColorDispatcher().get(color)
+        self._linestyle = linestyle
+        self._linewidth = linewidth
         self._color = color
-        self.verticalOffset = None
+        self._markersize = markersize
+        if markeredgecolor is None: markeredgecolor=color
         
-        self.set_data(x, y)
+        self._markerfacecolor = markerfacecolor
+        self._markeredgecolor = markeredgecolor
 
+        self.verticalOffset = None        
+        self.set_data(xdata, ydata)
+
+
+        self._lineStyles =  {
+            '-'  : self._draw_solid,
+            '--' : self._draw_dashed, 
+            '-.' : self._draw_dash_dot, 
+            ':'  : self._draw_dotted,
+            None : self._draw_nothing}
+
+        self._markers =  {
+            '.'  : self._draw_point,
+            ','  : self._draw_pixel, 
+            'o'  : self._draw_circle, 
+            'v'  : self._draw_triangle_down, 
+            '^'  : self._draw_triangle_up, 
+            '<'  : self._draw_triangle_left, 
+            '>'  : self._draw_triangle_right, 
+            's'  : self._draw_square,
+            '+'  : self._draw_plus,
+            None : self._draw_nothing
+            }
+
+        if not self._lineStyles.has_key(linestyle):
+            print 'oops style', linestyle
+            pass # todo: warn
+        if not self._markers.has_key(marker):
+            print 'oops marker', marker
+            pass # todo: warn
+        
+        self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
+        self._markerFunc = self._markers.get(marker, self._draw_nothing)
+        
     def set_data(self, x, y):
         try: x.shape
         except AttributeError: self._x = array(x, Float)
@@ -74,16 +109,24 @@ class Line2D(Artist):
         return x, y
 
     def _draw(self, drawable, *args, **kwargs):
-        gc = drawable.new_gc()
-        gc.foreground = self._color
-        gc.line_width = self._linewidth
-        self.clip_gc(gc)
         
         x, y = self._get_numeric_clipped_data_in_range()
         if len(x)==0: return 
 
-        xt, yt = self.transform_points_to_win(x, y)
-        self._derived_draw(drawable, gc, xt, yt)
+        xt, yt = self.transform_xy_to_display(x, y)
+
+        gc = drawable.new_gc()
+        gc.set_foreground(self._color)
+        gc.set_linewidth(self._linewidth)
+        self.clip_gc(gc)
+        self._lineFunc(drawable, gc, xt, yt)
+
+        gc = drawable.new_gc()
+        gc.set_foreground(self._color)
+        gc.set_linewidth(self._linewidth)
+        self.clip_gc(gc)
+
+        self._markerFunc(drawable, gc, xt, yt)
 
     def _derived_draw(self, drawable, gc, x, y):
         raise NotImplementedError, 'Line2D is a pure base class.  ' + \
@@ -95,18 +138,14 @@ class Line2D(Artist):
             try: del self.__dict__[item]
             except KeyError: pass
 
-    def get_x(self):
-        return self._x
-
-    def get_y(self):
-        return self._y
-
-
-    def get_linewidth(self):
-        return self._linewidth
-
-    def get_color(self):
-        return self._color
+    def get_xdata(self): return self._x
+    def get_ydata(self):  return self._y
+    def get_linewidth(self): return self._linewidth
+    def get_linestyle(self): return self._linestyle
+    def get_markersize(self): return self._markersize
+    def get_markerfacecolor(self): return self._markerfacecolor
+    def get_markeredgecolor(self): return self._markeredgecolor
+    def get_color(self): return self._color
 
     def get_data_extent(self):
         """
@@ -156,7 +195,7 @@ class Line2D(Artist):
         # with the artifacts for high gain y clipping, , do 'if 1'
         # instead of isinstance.
         if ( self._yc.shape==self._xc.shape and 
-             not isinstance(self, ConnectedLine2D) ):
+             self._linestyle is None):
             try: self._ymin, self._ymax
             except AttributeError: indy = arange(len(self._yc))
             else: indy = nonzero(
@@ -169,13 +208,30 @@ class Line2D(Artist):
         self._yc = take(self._yc, indy)
 
     def set_color(self, color):
-        if is_string_like(color):
-            color = ColorDispatcher().get(color)
         self._color = color
 
     def set_linewidth(self, w):
         self._linewidth = w
 
+    def set_linestyle(self, s):
+        self._linestyle = s
+        self._drawFunc = self._lineStyles.get(self._linestyle, '-')
+
+    def set_markeredgecolor(self, ec):
+        self._markeredgecolor = ec
+
+    def set_markerfacecolor(self, fc):
+        self._markerfacecolor = fc
+
+    def set_markersize(self, sz):
+        self._markersize = sz
+
+    def set_xdata(self, x):
+        self.set_data(x, self._y)
+
+    def set_ydata(self, y):
+        self.set_data(self._x, y)
+        
     def set_xclip(self, xmin, xmax):
         self._xmin, self._xmax = xmin, xmax
         self._set_clip()
@@ -184,236 +240,124 @@ class Line2D(Artist):
         self._ymin, self._ymax = ymin, ymax
         self._set_clip()
 
-
-class ConnectedLine2D(Line2D):
-    """
-    ConnectedLine2D is just a type info holder, so you can, for
-    example, ask an axes for all the connected lines it contains
-    """
-    pass
-
-class SolidLine2D(ConnectedLine2D):
-    def __init__(self, x, y, *args, **kargs):
-        Line2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        drawable.draw_lines(gc, zip(xt,yt))
-
-
-class DashedLine2D(ConnectedLine2D):
-    def __init__(self, x, y, *args, **kargs):
-        Line2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        gc.line_style = gdk.LINE_ON_OFF_DASH
-        gc.cap_style =  gdk.CAP_BUTT
-        gc.join_style = gdk.JOIN_MITER
-        drawable.draw_lines(gc, zip(xt, yt) )
-
-class DashDotLine2D(ConnectedLine2D):
-    def __init__(self, x, y, *args, **kargs):
-        Line2D.__init__(self, x, y, *args, **kargs)
-        raise RuntimeError, 'DashDotLine2D i not yet implemented.  (sorry)'        
-
-
-class DottedLine2D(ConnectedLine2D):
-    "this is connected because there can be dots between the x,y points"
-    def __init__(self, x, y, *args, **kargs):
-        Line2D.__init__(self, x, y, *args, **kargs)
-        self._spacing = 2
-        
-    def _derived_draw(self, drawable, gc, xt, yt):
-        gc.line_style = gdk.LINE_ON_OFF_DASH
-        gc.cap_style =  gdk.CAP_BUTT
-        gc.join_style = gdk.JOIN_ROUND
-        gc.set_dashes(0,[1,self._spacing])
-        drawable.draw_lines(gc, zip(xt, yt) )
-
-    def set_spacing(self, spacing):
-        self._spacing = spacing
-
-class SymbolLine2D(Line2D):
-    def __init__(self, x, y,
-                 symbolSize=5, symbolFill=0,
-                 *args, **kargs):
-        Line2D.__init__(self, x, y, *args, **kargs)
-        self._symbolSize = symbolSize
-        self._symbolFill = symbolFill
+    def _draw_nothing(self, drawable, gc, xt, yt):
+        pass
     
-    def set_fill(self, fill):
-        self._symbolFill = fill
+    def _draw_solid(self, drawable, gc, xt, yt):
+        drawable.draw_lines(gc, xt,yt)
 
-    def set_size(self, size):
-        self._symbolSize = size
+    def _draw_dashed(self, drawable, gc, xt, yt):
+        dashes = self._dpi/72.0*array([6.0, 6.0])
+        gc.set_dashes(0, dashes)  #  gdk.LINE_ON_OFF_DASH
+        gc.set_capstyle('butt')   #  gdk.CAP_BUTT
+        gc.set_joinstyle('miter')  #  gdk.JOIN_MITER
+        drawable.draw_lines(gc, xt, yt)
 
-    def get_fill(self):
-        return self._symbolFill
+    def _draw_dash_dot(self, drawable, gc, xt, yt):
+        dashes = self._dpi/72.0*array([3.0, 5.0, 1.0, 5.0])
+        gc.set_dashes(0, dashes)  #3 on, 5 off, 1 on, 5 off
+        gc.set_capstyle('butt')   
+        gc.set_joinstyle('miter') 
+        drawable.draw_lines(gc, xt, yt)
 
-    def get_size(self):
-        return self._symbolSize
+    def _draw_dotted(self, drawable, gc, xt, yt):
+        dashes = self._dpi/72.0*array([1.0, 2.0])
+        gc.set_dashes(0, dashes)  
+        gc.set_capstyle('butt')   
+        gc.set_joinstyle('miter') 
+        drawable.draw_lines(gc, xt, yt)
 
-class Vline2D(SymbolLine2D):
-    """
-    A special vertical line symbol.  The y values are len(x) x 2 and
-    give ymin, ymax for the vertical line
-    """
-    def __init__(self, x, y,
-                 *args, **kargs):
-        SymbolLine2D.__init__(self, x, y,
-                              *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
+    def _draw_point(self, drawable, gc, xt, yt):
+        offset = 1
         for (x,y) in zip(xt, yt):
-            drawable.draw_line(gc, x, y[0], x, y[1])
-
-    def get_y(self):
-        return reshape(self._y, (2*len(self._x),))
+            drawable.draw_arc(gc, True, x, y, 1, 1, 0.0, 360.0)
 
 
-class CircleLine2D(SymbolLine2D):
-    def __init__(self, x, y,
-                 *args, **kargs):
-        SymbolLine2D.__init__(self, x, y,
-                              *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2
-        for (x,y) in zip(xt, yt):
-            drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
-                            self._symbolSize, self._symbolSize,
-                            0, 360*64)
-
-
-
-class PointLine2D(SymbolLine2D):
-    def __init__(self, x, y,
-                 symbolSize=3, symbolFill=1,
-                 *args, **kargs):
-        SymbolLine2D.__init__(self, x, y,
-                              symbolSize=symbolSize,
-                              symbolFill=symbolFill,
-                              *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2
-        for (x,y) in zip(xt, yt):
-            drawable.draw_arc(gc, self._symbolFill, x-offset, y-offset, 
-                            self._symbolSize, self._symbolSize,
-                            0, 360*64)
-
-class PixelLine2D(SymbolLine2D):
-    def __init__(self, x, y,
-                 *args, **kargs):
-        "Draw the points with the smallest point available: a pixel"
-        SymbolLine2D.__init__(self, x, y,
-                              *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
+    def _draw_pixel(self, drawable, gc, xt, yt):
         for (x,y) in zip(xt, yt):
             drawable.draw_point(gc, x, y)
 
 
-#Note I am not making triangles are squares with patches because I
-#want the symbol sizes to be scale invariant, unlike patches
-class SquareLine2D(SymbolLine2D):
-    def __init__(self, x, y, *args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
+    def _draw_circle(self, drawable, gc, xt, yt):
+        radx = rady = 0.5*self._markersize*self._dpi/72.0
+        for (x,y) in zip(xt, yt):
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_arc(gc, False, x, y, radx, rady, 0.0, 360.0)
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_arc(gc, True, x, y, radx, rady, 0.0, 360.0)
 
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2        
-        for (x,y) in zip(xt, yt):            
-            drawable.draw_rectangle(gc, self._symbolFill,
-                                         x-offset, y-offset,
-                                         self._symbolSize, self._symbolSize) 
-
-
-class TriangleUpLine2D(SymbolLine2D):
-    def __init__(self, x, y, *args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2        
-        for (x,y) in zip(xt, yt):            
-            drawable.draw_polygon(gc, self._symbolFill,
-                                ( (x, y-offset),
-                                  (x-offset, y+offset),
-                                  (x+offset, y+offset)
-                                ))
+    def _draw_triangle_up(self, drawable, gc, xt, yt):
+        offset = 0.5*self._markersize*self._dpi/72.0
         
+        for (x,y) in zip(xt, yt):
+            verts = ( (x, y+offset),
+                      (x-offset, y-offset),
+                      (x+offset, y-offset) )
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_polygon(gc, False, verts)
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_polygon(gc, True, verts)
 
 
-class TriangleDownLine2D(SymbolLine2D):
-    def __init__(self, x, y,*args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2        
+    def _draw_triangle_down(self, drawable, gc, xt, yt):
+        offset = 0.5*self._markersize*self._dpi/72.0
         for (x,y) in zip(xt, yt):            
-            drawable.draw_polygon(gc, self._symbolFill,
-                                ( (x, y+offset),
-                                  (x-offset, y-offset),
-                                  (x+offset, y-offset)
-                                ))
-    
+            verts = ( (x-offset, y+offset),
+                      (x+offset, y+offset),
+                      (x, y-offset))
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_polygon(gc, False, verts)
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_polygon(gc, True, verts)
 
-class TriangleLeftLine2D(SymbolLine2D):
-    def __init__(self, x, y,*args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2        
+    def _draw_triangle_left(self, drawable, gc, xt, yt):
+        offset = 0.5*self._markersize*self._dpi/72.0
         for (x,y) in zip(xt, yt):            
-            drawable.draw_polygon(gc, self._symbolFill,
-                                ( (x-offset, y),
-                                  (x+offset, y-offset),
-                                  (x+offset, y+offset)
-                                ))
+            verts = ( (x-offset, y),
+                      (x+offset, y-offset),
+                      (x+offset, y+offset))
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_polygon(gc, False, verts)
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_polygon(gc, True, verts)
 
 
-class TriangleRightLine2D(SymbolLine2D):
-    def __init__(self, x, y,*args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
-
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2        
+    def _draw_triangle_right(self, drawable, gc, xt, yt):
+        offset = 0.5*self._markersize*self._dpi/72.0        
         for (x,y) in zip(xt, yt):            
-            drawable.draw_polygon(gc, self._symbolFill,
-                                ( (x+offset, y),
-                                  (x-offset, y-offset),
-                                  (x-offset, y+offset)
-                                ))
+            verts = ( (x+offset, y),
+                      (x-offset, y-offset),
+                      (x-offset, y+offset))
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_polygon(gc, False, verts)
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_polygon(gc, True, verts)
 
-class PlusLine2D(SymbolLine2D):
-    def __init__(self, x, y,*args, **kargs):
-        SymbolLine2D.__init__(self, x, y, *args, **kargs)
+            
 
-    def _derived_draw(self, drawable, gc, xt, yt):
-        offset = self._symbolSize//2
+    def _draw_square(self, drawable, gc, xt, yt):
+        offset = 0.5*self._markersize*self._dpi/72.0        
+        for (x,y) in zip(xt, yt):            
+            gc.set_foreground(self._markeredgecolor)
+            drawable.draw_rectangle(gc, False,
+                                    x-offset, y-offset,
+                                    self._markersize, self._markersize) 
+            if self._markerfacecolor is not None:
+                gc.set_foreground(self._markerfacecolor)
+                drawable.draw_rectangle(gc, True,
+                                        x-offset, y-offset,
+                                        self._markersize, self._markersize) 
+
+    def _draw_plus(self, drawable, gc, xt, yt):
+        offset = self._markersize*self._dpi/72.0
+        # todo: unify marker size args; use default vals for line
+        # sytles in dict?
         for (x,y) in zip(xt, yt):
             drawable.draw_line(gc, x-offset, y, x+offset, y)
             drawable.draw_line(gc, x, y-offset, x, y+offset)
-    
 
-
-class Line2D_Dispatcher(dict):
-    _dispatcher =  {'-' : SolidLine2D,
-                    '--' : DashedLine2D, 
-                    '-.' : DashDotLine2D, 
-                    ':' : DottedLine2D,
-                    '|' : Vline2D,
-                    '.' : PointLine2D,
-                    ',' : PixelLine2D, 
-                    'o' : CircleLine2D, 
-                    '^' : TriangleUpLine2D, 
-                    'v' : TriangleDownLine2D, 
-                    '<' : TriangleLeftLine2D, 
-                    '>' : TriangleRightLine2D, 
-                    's' : SquareLine2D,
-                    '+' : PlusLine2D,
-                    }
-    _sharedState = {}
-
-    def __init__(self):
-        self.__dict__ = self._sharedState
-        self.update(self._dispatcher)    
-4

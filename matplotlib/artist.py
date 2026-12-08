@@ -1,16 +1,24 @@
-from Numeric import Int16, array
+
 class Artist:
     "Abstract base class for someone who renders into a Figure"
 
     def __init__(self):
-        self._drawingArea = None
         self._drawable = None
         self._lod = 0
-
+        self._dpi = 72
+        
     def clip_gc(self, gc):
         "The gc clipping function; no clip by default"        
         #print 'artist do nothing'
         pass
+
+    def set_child_attr(self, attr, val):
+        """
+        Set attribute attr for self, and all child artists
+        """
+        setattr(self, attr, val)
+        for c in self.get_child_artists():
+            c.set_child_attr(attr, val)
 
     def get_child_artists(self):
         'Return all artists contained in self'
@@ -23,10 +31,10 @@ class Artist:
         window coords
         """
         l, b, w, h = self.get_data_extent()
-        w, h = self.transform_scale_to_win(w, h)
-        l, b = self.transform_points_to_win(l, b)
+        w, h = self.transform_xyscale_to_display(w, h)
+        l, b = self.transform_xy_to_display(l, b)
         return l, b, w, h
-        
+         
 
     def get_data_extent(self):
         """
@@ -35,23 +43,47 @@ class Artist:
         """
         raise NotImplementedError, "Derived must override"
 
-    def transform_points_to_win(self, x, y):
+    def transform_xy_to_display(self, x, y):
         """
         Transform the points x, y to window coords. Default is convert
         to int
         """
-        x = array(x)
-        y = array(y)
-        return x.astype(Int16), y.astype(Int16)
+        return x,y
 
-    def transform_scale_to_win(self, xscale, yscale):
+    def transform_xyscale_to_display(self, xscale, yscale):
         """
         Transform the xscale, yscale to window coords. Default is
         convert to int
         """
-        x = array(xscale)
-        y = array(yscale)
-        return x.astype(Int16), y.astype(Int16)
+        return xscale, yscale
+
+    def transform_xy_to_user(self, x, y):
+        """
+        Transform the points x, y to user coords from window. Default
+        is convert to int
+        """
+        return x,y
+
+    def transform_xyscale_to_user(self, xscale, yscale):
+        """
+        Transform the xscale, yscale to user coords from window
+        coords. Default is convert to int
+        """
+        return xscale, yscale
+
+    def get_dpi(self):
+        """
+        Get the DPI of the display
+        """
+        return self._dpi
+
+    def set_dpi(self, dpi):
+        """
+        Set the DPI of the display
+        """
+        self._dpi = dpi
+        for a in self.get_child_artists():
+            a.set_dpi(dpi)
 
     def draw(self, drawable=None, *args, **kwargs):
         'Derived classes drawing method'
@@ -63,12 +95,11 @@ class Artist:
         'Derived classes drawing method'
         raise NotImplementedError, 'Derived must override'
 
-    def set_drawing_area(self, da):
-        'Set the drawing area that you render into'
-        self._drawingArea = da
-        self._drawable = da.window
-        for artist in self.get_child_artists():
-            artist.set_drawing_area(da)
+    def set_renderer(self, renderer):
+        'Set the renderer'
+        self._drawable = renderer
+        for a in self.get_child_artists():
+            a.set_renderer(renderer)
 
     def set_lod(self, on):
         """

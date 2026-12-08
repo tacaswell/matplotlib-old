@@ -14,8 +14,9 @@ subplot(121)
 plot(t1, f(t1), 'bo', t2, f(t2), 'k')
 title('subplot 1')
 ylabel('Damped oscillation')
-t = gcf().text(0.5, 0.95, 'Figure Title',
-               fontsize=20, horizontalalignment='center')
+figtitle = 'Figure Title: this is really, really, silly, and really, really long'
+t = gcf().text(0.9, 0.95, figtitle,
+               horizontalalignment='center', fontsize=20,)
 
 
 subplot(122)
@@ -24,5 +25,6 @@ xlabel('time (s)')
 title('subplot 2')
 ylabel('Undamped')
 
+savefig('figtext', dpi=150)
 show()
 

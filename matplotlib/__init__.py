@@ -103,3 +103,33 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
+
+import sys
+
+# Allow command line access to the backend with -d (matlab compatible
+# flag)
+import sys
+for s in sys.argv[1:]:
+    if s.startswith('-d'):
+        _backend = s[2:].strip()
+        break
+else:  # default to the old standby
+    _backend = 'GTK'
+
+_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1,}
+
+def use(arg):
+    """
+    Set the matplotlib backend to one of the _knownBackends
+    """
+    global _backend
+    
+    if not _knownBackends.has_key(arg):
+        print >>sys.stderr, 'unrecognized backend %s.\n' % arg +\
+              'Use one of %s' % ', '.join( _knownBackends.keys() )
+        sys.exit()
+    _backend = arg
+
+def get_backend():
+    return _backend
+

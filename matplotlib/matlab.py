@@ -109,43 +109,12 @@ from MLab import *
 from mlab import *
 from FFT import fft
 
-import pygtk
-pygtk.require('2.0')
-import gtk
-from gtk import gdk
-
-from gtkutils import error_msg, raise_msg_to_str
 from cbook import is_string_like, flatten
-from figure import Figure, Subplot, Axes, to_arrays, NavigationToolbar
+from axes import Subplot, Axes, to_arrays
 import mlab  #so I can override hist, psd, etc...
 
-class ShowOn:
-    show = 0
-    _mainloopOn = 0
-    __sharedState = {}
-    def __init__(self):
-        self.__dict__= self.__sharedState
-
-    def set(self, on):
-        # show all the fig wins
-        
-        if not self.show:
-            for figwin in Gcf.get_all_figwins():
-                figwin.window.show()
-                figwin.figure.draw()
-            
-        if on: self.show = 1
-        else: self.show = 0
-    def get(self):
-        return self.show
-
-    def enter_mainloop(self):
-        self.set(1)
-        self._mainloopOn = 1
-        gtk.mainloop()
-
-    def is_mainloop_on(self):
-        return self._mainloopOn
+from backends import Figure, Gcf, AxisText,  \
+     error_msg, draw_if_interactive, show
 
 
 def colors():
@@ -212,186 +181,45 @@ def plotting():
     """
     pass
 
+
+
 def get_plot_commands():
     return ['axis', 'axes', 'subplot', 'plot', 'set', 'get', 'title',
      'xlabel', 'ylabel', 'text', 'scatter', 'errorbar', 'bar', 'hist',
      'figure', 'gca', 'gcf', 'close' ]
 
-def draw_if_interactive():
-    if ShowOn().get():
-        gcf().draw()
-        
-class FigureWin:
-    def __init__(self, figure, num, window, vbox, toolbar):
-        self.figure = figure
-        self.window = window
-        self.vbox = vbox
-        self.toolbar = toolbar
-        self.num = num
-        self.axes = {}
 
-    def add_subplot(self, *args, **kwargs):
-        if self.axes.has_key(args):
-            self.currentAxis = self.axes[args]
-        else:
-            a = Subplot(*args, **kwargs)
-            self.figure.add_axis(a)
-            self.toolbar.update()
-            self.axes[args] = a
-            self.currentAxis = a
-            return a
-        
-    def add_axes(self, rect, axisbg):
-        rect = tuple(rect)
-        if self.axes.has_key(rect):
-            self.currentAxis = self.axes[rect]
-        else:
-            a = Axes(position=rect, axisbg=axisbg)
-            self.figure.add_axis(a)
-            self.toolbar.update()
-            self.axes[rect] = a
-            self.currentAxis = a
-            return a
+def raise_msg_to_str(msg):
+    """msg is a return arg from a raise.  Join with new lines"""
+    if not is_string_like(msg):
+        msg = '\n'.join(map(str, msg))
+    return msg
 
-    def get_current_axis(self):
-        try: return self.currentAxis
-        except AttributeError:
-            self.add_subplot(111)
-            return self.currentAxis
-
-    def set_current_axes(self, a):
-        if a not in self.axes.values():
-            error_msg('Axes is not in current figure')
-        self.currentAxis = a
-
-
-        
-        
-
-class Gcf(object):
-    __shared_state = {}
-    _activeQue = []
-    figs = {}
-    defaultSize = (600,400)
-    def __init__(self, num=None, size=None):
-
-        self.__dict__ = self.__shared_state
-
-        if num is None and self._get_active() is not None:
-            # nothing to do
-            return
-
-        if self.figs.has_key(num):
-            fig = self.figs[num]
-            if fig.figure.is_realized():
-                fig.window.window.raise_()
-        else:
-            fig = self.newfig(num, size)
-        self._set_active(fig)
-
-
-    def destroy(num):
-        if not Gcf.has_fignum(num): return
-        fig = Gcf.figs[num]
-
-        oldQue = Gcf._activeQue
-        Gcf._activeQue = []
-        for f in oldQue:
-            if f != fig: Gcf._activeQue.append(f)
-
-        del Gcf.figs[num]
-        fig.window.destroy()
-        if Gcf.get_num_figwins()==0 and ShowOn().is_mainloop_on():
-            gtk.mainquit()
-    destroy = staticmethod(destroy)
-    
-    def has_fignum(num):
-        return Gcf.figs.has_key(num)
-    has_fignum = staticmethod(has_fignum)
-
-    def get_current_figwin(self):
-        fig = self._get_active()
-        if fig is None:
-            fig = self.newfig()
-            self._set_active(fig)
-        return fig
-            
-    def get_all_figwins():
-        return Gcf.figs.values()
-    get_all_figwins = staticmethod(get_all_figwins)
-
-    def get_num_figwins():
-        return len(Gcf.figs.values())
-    get_num_figwins = staticmethod(get_num_figwins)
-    
-    def newfig(self, num=None, size=None):
-        if num is None:
-            if len(self.figs)>0:
-                num = max(self.figs.keys())+1
-            else:
-                num = 1
-        if size is None:
-            size = self.defaultSize
-        thisFig = Figure(size=size)
-        thisFig.show()
-        win = gtk.Window()
-        win.set_title("Figure %d" % num)
-        win.set_border_width(5)
-
-        vbox = gtk.VBox(spacing=3)
-        win.add(vbox)
-        vbox.show()
-        vbox.pack_start(thisFig)
-
-        def destroy(*args):
-            Gcf.destroy(num)
-        win.connect("destroy", lambda *args: destroy())
-        toolbar = NavigationToolbar( thisFig, win)
-        toolbar.show()
-        vbox.pack_start(toolbar, gtk.FALSE, gtk.FALSE )
-        figwin = FigureWin(thisFig, num, win, vbox, toolbar)
-        self.figs[num] = figwin
-        if ShowOn().get():
-            win.show()
-        return figwin
-
-    def _get_active(self):
-        if len(self._activeQue)==0: return None
-        else: return self._activeQue[-1]
-
-    def _set_active(self, fig):
-        oldQue = self._activeQue
-        self._activeQue = []
-        for f in oldQue:
-            if f != fig: self._activeQue.append(f)
-        self._activeQue.append(fig)
+#----- Now we get started with the matlab commands  ----#
         
 def gcf():
     "Return a handle to the current figure"
     return Gcf().get_current_figwin().figure
 
-def figure(num=1, size=None):
+def figure(num=1):
     """
     Create a new figure and return a handle to it
 
     If figure(num) already exists, make it active and return the
     handle to it.
 
-    optional argument size specifies the figure size as a (width,
-    height) tuple in pixels, eg
-
-      figure(1, size=(500,400))
+      figure(1)
 
     """
     if num==0:
         error_msg('Figure number can not be 0.\n' + \
                   'Hey, give me a break, this is matlab compatability')
 
-    return Gcf(num, size).get_current_figwin().figure
+    return Gcf(num).get_current_figwin().figure
     
 def close(*args):
     """
-    Close a figure window
+y    Close a figure window
 
     close() by itself closes the current figure
 
@@ -499,8 +327,10 @@ def axes(*args, **kwargs):
         return arg
     else:
         rect = arg
-        return Gcf().get_current_figwin().add_axes(
+        ret =  Gcf().get_current_figwin().add_axes(
             rect=rect, **kwargs)
+        return ret
+
 
 def bar(*args, **kwargs):
     """
@@ -588,7 +418,7 @@ def plot(*args, **kwargs):
 
     An arbitrary number of x, y, fmt groups can be specified, as in 
 
-      a.plot(x1, y1, 'g^', x2, y2, 'l-')  
+      plot(x1, y1, 'g^', x2, y2, 'l-')  
 
     Return value is a list of lines that were added
 
@@ -598,7 +428,6 @@ def plot(*args, **kwargs):
       -- : dashed line
       -. : dash-dot line
       :  : dotted line
-      |  : verical lines
       .  : points
       ,  : pixels
       o  : circle symbols
@@ -629,8 +458,9 @@ def plot(*args, **kwargs):
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-    draw_if_interactive()
-    return lines
+    else:
+        draw_if_interactive()
+        return lines
 
 def hist(x, bins=10, noplot=0, normed=0):
     """
@@ -649,7 +479,7 @@ def hist(x, bins=10, noplot=0, normed=0):
     
     """
     n,bins = mlab.hist(x, bins, normed)
-    width = bins[1]-bins[0]
+    width = 0.9*(bins[1]-bins[0])
     if noplot: return n, bins
     else:
         try:
@@ -683,17 +513,18 @@ def hlines(*args, **kwargs):
     draw_if_interactive()
     return lines
 
-def savefig(fname, size=(800,600)):
+def savefig(fname, dpi=300):
     """
-    Save the current figure to filename fname.  size is a (width, height)
-    tuple giving the figure resolution in pixels.
+    Save the current figure to filename fname.  dpi is the resolution
+    in dots per inch.
 
     Output file types currently supported are jpeg and png and will be
     deduced by the extension to fname
     
     """
     # print_figure does it's own error handling because of queing
-    gcf().print_figure(fname, size)
+    #todo: allow default backend dependent extensions
+    gcf().print_figure(fname, dpi)
 
 def scatter(*args, **kwargs):
     """
@@ -733,8 +564,8 @@ def set(h, s, val):
     if not iterable(h): h = [h]
     else: h = flatten(h)
     for o in h:
+        func = 'o.set_%s(val)' % s
         try: 
-            func = 'o.set_%s(val)' % s
             eval(func, {}, {'o': o, 'val' : val})
         except ValueError, msg:
             msg = raise_msg_to_str(msg)
@@ -742,13 +573,6 @@ def set(h, s, val):
             raise RuntimeError, msg
     draw_if_interactive()
 
-def show():
-    """
-    Show all the figures and enter the gtk mainloop
-
-    This should be the last line of your script
-    """
-    ShowOn().enter_mainloop()
 
 
 def subplot(*args, **kwargs):

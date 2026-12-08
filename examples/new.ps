@@ -1,0 +1,25 @@
+%!
+%% Hi mom
+newpath
+100 100 moveto
+200 200 lineto
+stroke
+
+/Times-Roman findfont
+14 scalefont
+setfont
+200 200 moveto
+%left, bottom
+%(this is a test) show   
+
+% center, bottom
+%(this is a test) dup stringwidth pop 2 div neg 0 rmoveto show 
+
+% right, bottom
+%(this is a test) dup stringwidth pop neg 0 rmoveto show 
+
+%left, top
+(this is a test) dup stringwidth neg 0 exch rmoveto pop show   
+
+showpage
+

@@ -1,8 +1,6 @@
 from __future__ import division
 
 from Numeric import array, arange, sin, cos, pi, Float
-from colors import ColorDispatcher
-from cbook import is_string_like
 from artist import Artist
 
 
@@ -11,19 +9,20 @@ class Patch(Artist):
     A patch is a 2D thingy with a face color and an edge color
     """
     
-    def __init__(self,
-                 edgeColor=ColorDispatcher().get('k'),
-                 faceColor=ColorDispatcher().get('b'),
+    def __init__(self, edgecolor='k', facecolor='b',
                  fill=1,
                  ):
 
         Artist.__init__(self)
-        self._edgecolor = edgeColor
-        self._facecolor = faceColor
+        self._edgecolor = edgecolor
+        self._facecolor = facecolor
         self.fill = fill
         self._linewidth=1
 
 
+    def get_linewidth(self):
+        return self._linewidth
+  
     def get_data_extent(self):
         """
         Return the bounding box as left, bottom, width, height in
@@ -32,14 +31,9 @@ class Patch(Artist):
         raise NotImplementedError, "Derived must override"
 
     def set_edgecolor(self, color):
-        if is_string_like(color):
-            color = ColorDispatcher().get(color)
-
         self._edgecolor = color
 
     def set_facecolor(self, color):
-        if is_string_like(color):
-            color = ColorDispatcher().get(color)
         self._facecolor = color
 
     def set_linewidth(self, w):
@@ -50,12 +44,13 @@ class Patch(Artist):
 
     def _draw(self, drawable, *args, **kwargs):
         gcFace = drawable.new_gc()
-        gcFace.foreground = self._facecolor
-        gcFace.line_width = self._linewidth
+        gcFace.set_foreground(self._facecolor)
+        gcFace.set_linewidth(self._linewidth)
+
         self.clip_gc(gcFace)
         gcEdge = drawable.new_gc()
-        gcEdge.foreground = self._edgecolor
-        gcEdge.line_width = self._linewidth
+        gcEdge.set_foreground(self._edgecolor)
+        gcEdge.set_linewidth(self._linewidth)
         self.clip_gc(gcEdge)
         self._derived_draw(drawable, gcFace, gcEdge)
 
@@ -78,15 +73,12 @@ class Rectangle(Patch):
         # x,y for the Rectangle specifies the lower left, but for
         # draw_rectange it is the upper left.  So add height to
         # get upper left
-        l, t  = self.transform_points_to_win(self.xy[0],
-                                             self.xy[1]+self.height)
-        w, h = self.transform_scale_to_win(self.width, self.height)
+        l, b  = self.transform_xy_to_display(self.xy[0], self.xy[1])
+        w, h = self.transform_xyscale_to_display(self.width, self.height)
 
         if self.fill:
-            drawable.draw_rectangle(gcFace, filled=1,
-                                    x=l, y=t, width=w, height=h)
-        drawable.draw_rectangle(gcEdge, filled=0,
-                                x=l, y=t, width=w, height=h)
+            drawable.draw_rectangle(gcFace, True, l, b, w, h)
+        drawable.draw_rectangle(gcEdge, False, l, b, w, h)
 
     def get_data_extent(self):
         """
@@ -159,7 +151,7 @@ class RegularPolygon(Patch):
 
     def _derived_draw(self, drawable, gcFace, gcEdge):
 
-        xs, ys = self.transform_points_to_win(self.xs, self.ys)
+        xs, ys = self.transform_xy_to_display(self.xs, self.ys)
         vertices = zip(xs, ys)
         if self.fill:
             drawable.draw_polygon(gcFace, filled=1,
@@ -193,8 +185,8 @@ class Circle(Patch):
 
     def _derived_draw(self, drawable, gcFace, gcEdge):
         
-        x, y = self.transform_points_to_win(self.xy[0], self.xy[1])
-        w, h = self.transform_scale_to_win(self.radius, self.radius)
+        x, y = self.transform_xy_to_display(self.xy[0], self.xy[1])
+        w, h = self.transform_xyscale_to_display(self.radius, self.radius)
         
         if self.fill:
             drawable.draw_arc(gcFace, 1, x-w/2, y-h/2, w, h, 0, 360*64)

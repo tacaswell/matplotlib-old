@@ -10,10 +10,6 @@ matplotlibrc.template
 setup.cfg.template
 setup.py
 setupext.py
-/usr/src/CXX/IndirectPythonInterface.cxx
-/usr/src/CXX/cxx_extensions.cxx
-/usr/src/CXX/cxxextensions.c
-/usr/src/CXX/cxxsupport.cxx
 CXX/Config.hxx
 CXX/Exception.hxx
 CXX/Extensions.hxx

@@ -31,8 +31,10 @@ Finally, legal html names for colors, like 'red', 'burlywood' and
 
 from numerix import MLab, array, arange, take, put, Float, Int, where, \
      zeros, asarray, sort, searchsorted, sometrue, ravel, divide
+from numerix import min as nxmin
+from numerix import max as nxmax
 from types import IntType, FloatType
-from cbook import True, False, enumerate, is_string_like, iterable
+from cbook import enumerate, is_string_like, iterable
 
 cnames = {
     'aliceblue'            : '#F0F8FF',  	 
@@ -444,7 +446,7 @@ def makeMappingArray(N, data):
     
     lut[1:-1] = ( divide(xind[1:-1] - take(x,ind-1),
                          take(x,ind)-take(x,ind-1) )
-                *(take(y0,ind)-take(y1,ind-1)) + take(y1,ind-1))
+                  *(take(y0,ind)-take(y1,ind-1)) + take(y1,ind-1))
     lut[0] = y1[0]
     lut[-1] = y0[-1]
     # ensure that the lut is confined to values between 0 and 1 by clipping it
@@ -482,9 +484,13 @@ class LinearSegmentedColormap(Colormap):
         """
         self.N = N
         self.name=name
-        self._red_lut   = makeMappingArray(N, segmentdata['red'])
-        self._green_lut = makeMappingArray(N, segmentdata['green'])
-        self._blue_lut  = makeMappingArray(N, segmentdata['blue'])
+        self._isinit = False
+        self._segmentdata = segmentdata
+    def _init(self):   
+        self._red_lut   = makeMappingArray(self.N, self._segmentdata['red'])
+        self._green_lut = makeMappingArray(self.N, self._segmentdata['green'])
+        self._blue_lut  = makeMappingArray(self.N, self._segmentdata['blue'])
+        self._isinit = True
         
     def __call__(self, X, alpha=1.0):
         """
@@ -495,6 +501,7 @@ class LinearSegmentedColormap(Colormap):
         interval before generating rgb values.  
         Alpha must be a scalar
         """
+        if not self._isinit: self._init()
         alpha = min(alpha, 1.0) # alpha must be between 0 and 1
         alpha = max(alpha, 0.0)
         if type(X) in [IntType, FloatType]:
@@ -502,10 +509,13 @@ class LinearSegmentedColormap(Colormap):
             xa = array([X])
         else:
             vtype = 'array'
-            xa = array(X)
+            xa = asarray(X)
 
-        xa = where(xa>1.,1.,xa)
-        xa = where(xa<0.,0.,xa)
+        # assume the data is properly normalized
+        #xa = where(xa>1.,1.,xa)
+        #xa = where(xa<0.,0.,xa)
+
+
         xa = (xa *(self.N-1)).astype(Int)
         rgba = zeros(xa.shape+(4,), Float)
         rgba[...,0] = take(self._red_lut, xa)
@@ -541,21 +551,20 @@ class normalize:
             val = array([value])
         else:
             vtype = 'array'
-            val = array(value)
+            val = asarray(value)
         if vmin is None or vmax is None:
             rval = ravel(val)
-            if vmin is None:
-                vmin = min(rval)
-            if vmax is None:
-                vmax = max(rval)
+            if vmin is None: vmin = nxmin(rval)
+            if vmax is None: vmax = nxmax(rval)
         if vmin > vmax:
             raise ValueError("minvalue must be less than or equal to maxvalue")
         elif vmin==vmax:
             return 0.*value
         else:
+            
             val = where(val<vmin, vmin, val)
             val = where(val>vmax, vmax, val)
-            result = divide(val-vmin, vmax-vmin)
+            result = (1.0/(vmax-vmin))*(val-vmin)
         if vtype == 'scalar':
             result = result[0]
         return result
@@ -563,18 +572,15 @@ class normalize:
     def autoscale(self, A):
         if not self.scaled():
             rval = ravel(A)
-
-            if self.vmin is None:
-                self.vmin = min(rval)
-            if self.vmax is None:
-                self.vmax = max(rval)
+            if self.vmin is None: self.vmin = nxmin(rval)
+            if self.vmax is None: self.vmax = nxmax(rval)
 
     def scaled(self):
         'return true if vmin and vmax set'
         return (self.vmin is not None and self.vmax is not None)
 
     def is_mappable(self):
-        return self._A is not None and self._A.shape<=2
+        return hasattr(self, '_A') and self._A is not None and self._A.shape<=2
 
 
 

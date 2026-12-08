@@ -10,7 +10,7 @@ from matplotlib.numerix import asarray, fromstring, UInt8, zeros, \
      where, transpose, nonzero, indices, ones, nx
 
 import matplotlib.numerix as numerix
-from matplotlib.cbook import is_string_like, enumerate, True, False, onetrue
+from matplotlib.cbook import is_string_like, enumerate, onetrue
 from matplotlib.font_manager import fontManager
 
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
@@ -19,12 +19,7 @@ from matplotlib._pylab_helpers import Gcf
 from matplotlib.figure import Figure
 
 from backend_gdk import RendererGDK
-
-try: from matplotlib.mathtext import math_parse_s_ft2font
-except ImportError:
-    verbose.report_error('backend_gtk could not import mathtext (build with ft2font)')
-    useMathText = False
-else: useMathText = True
+from matplotlib.mathtext import math_parse_s_ft2font
 
 pygtk_version_required = (1,99,16)
 try:
@@ -77,7 +72,6 @@ def draw_if_interactive():
         figManager =  Gcf.get_active()
         if figManager != None:
             figManager.canvas.draw()
-
 
 def show(mainloop=True):
     """
@@ -292,6 +286,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
 
     def print_figure(self, filename, dpi=150, facecolor='w', edgecolor='w',
                      orientation='portrait'):
+        # TODO - use gdk print figure?
         root, ext = os.path.splitext(filename)       
         ext = ext[1:]
         if ext == '':
@@ -411,18 +406,11 @@ class FigureManagerGTK(FigureManagerBase):
         if matplotlib.is_interactive():
             self.window.show()
 
+        def notify_axes_change(fig):
+            'this will be called whenever the current axes is changed'        
+            if self.toolbar != None: self.toolbar.update()
+        self.canvas.figure.add_axobserver(notify_axes_change)
 
-    def add_subplot(self, *args, **kwargs):
-        if DEBUG: print 'FigureManagerGTK.%s' % fn_name()
-        a = FigureManagerBase.add_subplot(self, *args, **kwargs)
-        if self.toolbar != None: self.toolbar.update()
-        return a
-    
-    def add_axes(self, rect, **kwargs):
-        if DEBUG: print 'FigureManagerGTK.%s' % fn_name()
-        a = FigureManagerBase.add_axes(self, rect, **kwargs)
-        if self.toolbar != None: self.toolbar.update()
-        return a
     
     def destroy(self, *args):
         if DEBUG: print 'FigureManagerGTK.%s' % fn_name()

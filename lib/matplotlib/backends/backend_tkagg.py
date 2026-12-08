@@ -11,7 +11,7 @@ from backend_agg import FigureCanvasAgg
 import os.path
 
 import matplotlib
-from matplotlib.cbook import is_string_like,  enumerate, True, False
+from matplotlib.cbook import is_string_like,  enumerate
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase, \
      FigureManagerBase, FigureCanvasBase, NavigationToolbar2, cursors, \
      MplEvent
@@ -57,6 +57,7 @@ def draw_if_interactive():
         figManager =  Gcf.get_active()
         if figManager is not None:
             figManager.show()
+        
 
 def show():
     """
@@ -260,45 +261,39 @@ class FigureManagerTkAgg(FigureManagerBase):
         w, h = int(w), int(h)
         self.window.minsize(int(w*3/4),int(h*3/4))
         if matplotlib.rcParams['toolbar']=='classic':
-            self.toolbar = NavigationToolbar( canvas, self )
+            self.toolbar = NavigationToolbar( canvas, self.window )
         elif matplotlib.rcParams['toolbar']=='toolbar2':
-            self.toolbar = NavigationToolbar2TkAgg( canvas, self )
+            self.toolbar = NavigationToolbar2TkAgg( canvas, self.window )
         else:
             self.toolbar = None
         if self.toolbar is not None:
             self.toolbar.update()
         self.canvas._tkcanvas.pack(side=Tk.TOP, fill=Tk.BOTH, expand=1)
+        self._shown = False
 
-        def destroy(*args):
-            self.window = None
-            Gcf.destroy(num)
-        self.window.bind("<Destroy>", destroy)
+        def notify_axes_change(fig):
+            'this will be called whenever the current axes is changed'        
+            if self.toolbar != None: self.toolbar.update()
+        self.canvas.figure.add_axobserver(notify_axes_change)
 
+        
     def resize(self, event):
         width, height = event.width, event.height
         self.toolbar.configure(width=width) # , height=height)
 
     def show(self):
         _focus = windowing.FocusManager()
-        self.window.deiconify()
-        self.canvas.draw()
-        
-    def add_subplot(self, *args, **kwargs):
-        a = FigureManagerBase.add_subplot(self, *args, **kwargs)
-        if self.toolbar is not None:
-            self.toolbar.update()
-        return a
-    
-    def add_axes(self, rect, **kwargs):
-        a = FigureManagerBase.add_axes(self, rect, **kwargs)
-        if self.toolbar is not None:
-            self.toolbar.update()
-        return a
-    
-    def set_current_axes(self, a):
-        if a not in self.axes.values():
-            error_msg_tkpaint('Axes is not in current figure')
-        FigureManagerBase.set_current_axes(self, a)
+        if not self._shown:
+            self.window.deiconify()
+            # anim.py requires this
+            if sys.platform=='win32' : self.window.update()            
+        else: self.canvas.draw()
+        self._shown = True
+        def destroy(*args):
+            self.window = None
+            Gcf.destroy(self._num)
+        if not self._shown: self.window.bind("<Destroy>", destroy)
+
 
     def destroy(self, *args):
         if Gcf.get_num_fig_managers()==0 and not matplotlib.is_interactive():
@@ -387,14 +382,15 @@ class NavigationToolbar(Tk.Frame):
         b.pack(side=Tk.LEFT)
         return b
             
-    def __init__(self, canvas, figman):
+    def __init__(self, canvas, window):
+        self.canvas = canvas
+        self.window = window
+        
         xmin, xmax = canvas.figure.bbox.intervalx().get_bounds()
         height, width = 50, xmax-xmin
-        Tk.Frame.__init__(self, master=figman.window,
+        Tk.Frame.__init__(self, master=self.window,
                           width=width, height=height,
                           borderwidth=2)
-        self.canvas = canvas
-        self.figman = figman
 
         self.update()  # Make axes menu
 
@@ -436,8 +432,6 @@ class NavigationToolbar(Tk.Frame):
 
         self.pack(side=Tk.BOTTOM, fill=Tk.X)
         
-    def close(self):
-        Gcf.destroy(self.figman._num)
         
     def set_active(self, ind):
         self._ind = ind
@@ -451,7 +445,7 @@ class NavigationToolbar(Tk.Frame):
             else: direction=-1
         for a in self._active:
             a.panx(direction)
-        self.figman.show()
+        self.canvas.draw()
 
     def pany(self, arg):
         try: arg.direction
@@ -461,7 +455,7 @@ class NavigationToolbar(Tk.Frame):
             else: direction=-1
         for a in self._active:
             a.pany(direction)
-        self.figman.show()
+        self.canvas.draw()
 
     def zoomx(self, arg):
         try: arg.direction
@@ -472,7 +466,7 @@ class NavigationToolbar(Tk.Frame):
 
         for a in self._active:
             a.zoomx(direction)
-        self.figman.show()
+        self.canvas.draw()
 
     def zoomy(self, arg):
         try: arg.direction
@@ -483,10 +477,10 @@ class NavigationToolbar(Tk.Frame):
 
         for a in self._active:
             a.zoomy(direction)
-        self.figman.show()
+        self.canvas.draw()
 
     def save_figure(self):
-        fs = FileDialog.SaveFileDialog(master=self.figman.window,
+        fs = FileDialog.SaveFileDialog(master=self.window,
                                        title='Save the figure')
         try:
             self.lastDir
@@ -523,9 +517,9 @@ class NavigationToolbar2TkAgg(NavigationToolbar2, Tk.Frame):
       canvas   - the FigureCanvas  (gtk.DrawingArea)
       win   - the gtk.Window
     """
-    def __init__(self, canvas, figman):
+    def __init__(self, canvas, window):
         self.canvas = canvas
-        self.figman = figman
+        self.window = window
         self._idle = True
         Tk.Frame.__init__(self, master=self.canvas._tkcanvas)
         NavigationToolbar2.__init__(self, canvas)
@@ -552,7 +546,7 @@ class NavigationToolbar2TkAgg(NavigationToolbar2, Tk.Frame):
             del self.lastrect
 
     def set_cursor(self, cursor):
-        self.figman.window.configure(cursor=cursord[cursor])
+        self.window.configure(cursor=cursord[cursor])
     
     def _Button(self, text, file, command):
         file = os.path.join(rcParams['datapath'], file)
@@ -566,7 +560,7 @@ class NavigationToolbar2TkAgg(NavigationToolbar2, Tk.Frame):
     def _init_toolbar(self):
         xmin, xmax = self.canvas.figure.bbox.intervalx().get_bounds()
         height, width = 50, xmax-xmin
-        Tk.Frame.__init__(self, master=self.figman.window,
+        Tk.Frame.__init__(self, master=self.window,
                           width=width, height=height,
                           borderwidth=2)
         
@@ -596,7 +590,7 @@ class NavigationToolbar2TkAgg(NavigationToolbar2, Tk.Frame):
         self.pack(side=Tk.BOTTOM, fill=Tk.X)
         
     def save_figure(self):
-        fs = FileDialog.SaveFileDialog(master=self.figman.window,
+        fs = FileDialog.SaveFileDialog(master=self.window,
                                        title='Save the figure')
         try:
             self.lastDir

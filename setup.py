@@ -1,4 +1,8 @@
 """
+Note! If you are building for python2.2, you must comment out the
+py_modules line below and manually copy lib/pylab.py to
+site-packages/pylab.py
+
 You will need to have freetype, libpng and zlib installed to compile
 matplotlib, inlcuding the *-devel versions of these libraries if you
 are using a package manager like RPM or debian.
@@ -23,18 +27,18 @@ BUILD_IMAGE = 1
 BUILD_AGG = 1
 
 # Render Agg to the GTK canvas
-BUILD_GTKAGG       = 1
-#BUILD_GTKAGG       = 'auto'
+#BUILD_GTKAGG       = 0
+BUILD_GTKAGG       = 'auto'
 
 # build TK GUI with Agg renderer ; requires Tkinter Python extension
 # and Tk includes
 # Use False or 0 if you don't want to build
-BUILD_TKAGG        = 1
-#BUILD_TKAGG        = 'auto'
+#BUILD_TKAGG        = 0
+BUILD_TKAGG        = 'auto'
 
 # build a small extension to manage the focus on win32 platforms.
-BUILD_WINDOWING        = 1
-#BUILD_WINDOWING        = 'auto'
+#BUILD_WINDOWING        = 0
+BUILD_WINDOWING        = 'auto'
 
 
 VERBOSE = False  # insert lots of diagnostic prints in extension code
@@ -53,6 +57,11 @@ from setupext import build_agg, build_gtkagg, build_tkagg, \
      build_ft2font, build_image, build_windowing, build_transforms, build_contour
 import distutils.sysconfig
 
+major, minor1, minor2, s, tmp = sys.version_info
+
+if major==2 and minor1==2:
+    print >> sys.stderr, "***\n\nWARNING, see build info for python2.2 in the header of setup.py\n\n***"
+    
 for line in file('lib/matplotlib/__init__.py').readlines():
     if line[:11] == '__version__':
         exec(line)

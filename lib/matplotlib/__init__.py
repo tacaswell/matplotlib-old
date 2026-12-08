@@ -140,13 +140,15 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from the Numeric, MLab and FFT, with
 the exception of those in mlab.py provided by matplotlib.
 """
-__version__  = '0.65'
-__revision__ = '$Revision: 1.23 $'
-__date__     = '$Date: 2004/12/13 16:29:53 $'
+__version__  = '0.65.1'
+__revision__ = '$Revision: 1.26 $'
+__date__     = '$Date: 2004/12/22 19:28:45 $'
 
 import sys, os
 import distutils.sysconfig
 
+if not hasattr(sys, 'argv'):  # for modpython
+    sys.argv = ['modpython']
 
 """
 Manage user customizations through a rc file.
@@ -193,9 +195,12 @@ class Verbose:
     # parse the verbosity from the command line; flags look like
     # --verbose-error or --verbose-helpful
     _commandLineVerbose = None
+
+
     for arg in sys.argv[1:]:
         if not arg.startswith('--verbose-'): continue
         _commandLineVerbose = arg[10:]
+
         
         
     def __init__(self, level):
@@ -762,16 +767,16 @@ _knownBackends = {
     'GTKCairo':1, 'Paint':1, 'PS':1, 'SVG':1, 'Template':1, 'TkAgg':1, 'WX':1,
     'WXAgg':1, }
 
-if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
-    known = _knownBackends.keys()
-    for s in sys.argv[1:]:
-        if s.startswith('-d'):  # look for a -d flag
-            name = s[2:].strip()
-            # we don't want to assume all -d flags are backends, eg -debug
-            if name in  known:
-                rcParams['backend'] = name            
-                break
-            
+
+known = _knownBackends.keys()
+for s in sys.argv[1:]:
+    if s.startswith('-d'):  # look for a -d flag
+        name = s[2:].strip()
+        # we don't want to assume all -d flags are backends, eg -debug
+        if name in  known:
+            rcParams['backend'] = name            
+            break
+
 
 
 def use(arg):

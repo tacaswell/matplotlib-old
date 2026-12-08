@@ -7,23 +7,26 @@ from __future__ import division
 import sys
 
 from matplotlib import verbose
-from cbook import is_string_like, enumerate, True, False, strip_math
+from cbook import is_string_like, enumerate, strip_math, Stack
 from colors import colorConverter
 from numerix import array, sqrt, pi, log, asarray, ones, Float
 from patches import Rectangle
 from transforms import lbwh_to_bbox
-from matplotlib import verbose
 
 class RendererBase:
     """An abstract base class to handle drawing/rendering operations
     """
 
     def open_group(self, s):
-        'open a grouping element with label s'
+        """open a grouping element with label s
+        Is only currently used by backend_svg
+        """
         pass
 
     def close_group(self, s):
-        'close a grouping element with label s'
+        """close a grouping element with label s
+        Is only currently used by backend_svg
+        """
         pass
     
     def get_canvas_width_height(self):
@@ -203,7 +206,7 @@ class RendererBase:
         
 
     def draw_line_collection(self, segments, transform, clipbox,
-                             colors, linewidths, antialiaseds,
+                             colors, linewidths, linestyle, antialiaseds,
                              offsets, transOffset):
         """
         This is a function for optimized line drawing.  If you need to
@@ -226,6 +229,8 @@ class RendererBase:
 
         linewidths is a tuple of linewidths
 
+        linestyle is an (offset, onoffseq) tuple or None,None for solid
+
         antialiseds is a tuple of ones or zeros indicating whether the
         segment should be aa or not
 
@@ -244,6 +249,7 @@ class RendererBase:
         i = 0
         Nc = len(colors)
         Nlw = len(linewidths)
+
         Naa = len(antialiaseds)
 
         usingOffsets = offsets is not None
@@ -256,6 +262,9 @@ class RendererBase:
             
         gc.set_clip_rectangle(clipbox.get_bounds())
 
+        if linestyle[0] is not None:
+            offset, seq = linestyle
+            gc.set_dashes( offset, seq )
 
         for i in xrange(N):
             x, y = zip(*segments[i % Nsegments])
@@ -268,6 +277,7 @@ class RendererBase:
             gc.set_foreground( rgb, isRGB=True)
             gc.set_alpha( alpha )
             gc.set_linewidth( linewidths[i % Nlw] )
+    
             gc.set_antialiased( antialiaseds[i % Naa] )
             if usingOffsets:
                 xo, yo = transOffset.xy_tup(offsets[i % Noffsets])
@@ -331,11 +341,11 @@ class GraphicsContextBase:
     """
 
     # a mapping from dash styles to suggested offset, dash pairs
-    _dashd = {
+    dashd = {
         'solid'   : (None, None),
-        'dashed'  : (0, array([6.0, 6.0])),
-        'dashdot' : (0, array([3.0, 5.0, 1.0, 5.0])),
-        'dotted'  : (0, array([1.0, 3.0]))
+        'dashed'  : (0, (6.0, 6.0)),
+        'dashdot' : (0, (3.0, 5.0, 1.0, 5.0)),
+        'dotted'  : (0, (1.0, 3.0)),
               }
 
     def __init__(self):
@@ -502,7 +512,7 @@ class GraphicsContextBase:
         """
         if style in ('solid', 'dashed', 'dashdot', 'dotted'):
             self._linestyle = style
-            offset, dashes = self._dashd[style]
+            offset, dashes = self.dashd[style]
             self.set_dashes(offset, dashes)
         else:
             error_msg('Unrecognized linestyle:  Found %s' % style)
@@ -621,67 +631,15 @@ class FigureManagerBase:
     def __init__(self, canvas, num):
         self.canvas = canvas
         self.num = num
-        self.clf()
-        
+
     def clf(self):
         'clear the figure'
-        self.axes = {}
-        self.currentAxis = None
+        verbose.report_error('Deprectated; use fig.clf() instead')
         self.canvas.figure.clf()
         
-    def add_subplot(self, *args, **kwargs):
-        """
-        Add a subplot to the current figure
-        """
-        key = (args, tuple(kwargs.items()))
-        if self.axes.has_key(key):
-            self.currentAxis = self.axes[key]
-        else:
-            a = self.canvas.figure.add_subplot(*args, **kwargs)
-            self.axes[key] = a
-            self.currentAxis = a
-            return a
-        
-    def add_axes(self, rect, **kwargs):
-        """
-        Add an axes to the current figure
-        """
-        rect = tuple(rect)
-        key = (rect, tuple(kwargs.items()))
-        if self.axes.has_key(key):
-            self.currentAxis = self.axes[key]
-            return self.currentAxis
-        else:
-            a = self.canvas.figure.add_axes(rect, **kwargs)
-            self.axes[key] = a
-            self.currentAxis = a
-            return a
-
-    def get_current_axis(self, **kwargs):
-        """
-        Return the current axes
-        """
-        if self.currentAxis is not None:
-            return self.currentAxis
-        else:
-            self.add_subplot(111, **kwargs)
-            return self.currentAxis
-
-
-    def set_current_axes(self, a):
-        """
-        Set the current axes to be a
-        """
-        if a is None:
-            self.currentAxis = None
-            return
-        if a not in self.axes.values():
-            error_msg('Axes is not in current figure')
-        self.currentAxis = a
 
     def destroy(self):
         pass
-
 
 # cursors
 class Cursors:  #namespace
@@ -689,55 +647,6 @@ class Cursors:  #namespace
 cursors = Cursors()
 
 
-class Stack:
-    """
-    Implement a stack where elements can be pushed on and you can move
-    back and forth.  But no pop.  Should mimib home / back / forward
-    in a browser
-    """
-
-    def __init__(self):
-        self.clear()
-        
-    def __call__(self):
-        'return the current element, or None'
-        if not len(self._elements): return None
-        else: return self._elements[self._pos]
-
-    def forward(self):
-        'move the position forward and return the current element'
-        N = len(self._elements)
-        if self._pos<N-1: self._pos += 1
-        return self()
-
-    def back(self):
-        'move the position back and return the current element'
-        if self._pos>0: self._pos -= 1
-        return self()
-
-    def push(self, o):
-        """
-        push object onto stack at current position - all elements
-        occurring later than the current position are discarded
-        """
-        self._elements = self._elements[:self._pos+1]
-        self._elements.append(o)
-        self._pos = len(self._elements)-1
-        return self()
-    
-    def home(self):
-        'push the first element onto the top of the stack'
-        if not len(self._elements): return
-        self.push(self._elements[0])
-        return self()
-
-    def empty(self):
-        return len(self._elements)==0
-
-    def clear(self):
-        'empty the stack'
-        self._pos = -1
-        self._elements = []
 
 class NavigationToolbar2:
     """

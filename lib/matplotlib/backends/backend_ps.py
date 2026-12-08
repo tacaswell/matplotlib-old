@@ -11,7 +11,7 @@ from matplotlib._pylab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
      FigureManagerBase, FigureCanvasBase, error_msg
 
-from matplotlib.cbook import is_string_like, True, False
+from matplotlib.cbook import is_string_like
 from matplotlib.figure import Figure
 
 from matplotlib.font_manager import fontManager
@@ -417,7 +417,7 @@ class GraphicsContextPS(GraphicsContextBase):
         'dotted').
         """
         GraphicsContextBase.set_linestyle(self, style)
-        offset, dashes = self._dashd[style]
+        offset, dashes = self.dashd[style]
         self.set_dashes(offset, dashes)
 
 def new_figure_manager(num, *args, **kwargs):

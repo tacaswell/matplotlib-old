@@ -78,6 +78,8 @@ class AxesImage(Artist, cm.ScalarMappable):
         self.set_aspect( aspect)
         self.axes = ax
 
+
+        self._imcache = None
         
     def get_size(self):
         'Get the numrows, numcols of the input image'
@@ -86,11 +88,32 @@ class AxesImage(Artist, cm.ScalarMappable):
 
         return self._A.shape[:2]
 
-    def make_image(self, flipy):        
+    def set_alpha(self, alpha):
+        """
+Set the alpha value used for blending - not supported on
+all backends
 
+ACCEPTS: float
+        """
+        Artist.set_alpha(self, alpha)
+        self._imcache = None
+
+    def changed(self):
+        """
+        Call this whenever the mappable is changed so observers can
+        update state
+        """
+        self._imcache = None
+        cm.ScalarMappable.changed(self)
+
+    def make_image(self, flipy):        
         if self._A is not None:
-            x = self.to_rgba(self._A, self._alpha)
-            im = _image.fromarray(x, 0)
+            if self._imcache is None:
+                x = self.to_rgba(self._A, self._alpha)
+                im = _image.fromarray(x, 0)
+                self._imcache = im
+            else:
+                im = self._imcache
         else:
             raise RuntimeError('You must first set the image array or the image attribute')
 
@@ -168,14 +191,24 @@ class AxesImage(Artist, cm.ScalarMappable):
         
 
     def set_data(self, A):
-        'Set the image array from numeric/numarray/PIL Image A'
+        """
+Set the image array
+
+ACCEPTS: numeric/numarray/PIL Image A"""
         # check if data is PIL Image without importing Image
         if hasattr(A,'getpixel'): X = pil_to_array(A)
         else: X = A # assume array
         cm.ScalarMappable.set_array(self, X)
+        self._imcache =None
+
 
     def set_array(self, A):
-        'retained for backwards compatibility - use set_data instead'
+        """
+retained for backwards compatibility - use set_data instead
+
+ACCEPTS: numeric/numarray/PIL Image A"""
+
+
         self.set_data(A)
 
     def get_aspect(self):
@@ -203,14 +236,10 @@ class AxesImage(Artist, cm.ScalarMappable):
 
     def set_aspect(self, s):
         """
-        Set the method used to constrain the aspoect ratio of the
-        image ehen resizing,
+Set the method used to constrain the aspoect ratio of the
+image ehen resizing,
 
-        One of
-        
-        'free'     : aspect ratio not constrained
-        'preserve' : preserve aspect ratio when resizing
-        """
+ACCEPTS ['free' | 'preserve']"""
 
         s = s.lower()
         if not self._aspectd.has_key(s):
@@ -220,13 +249,9 @@ class AxesImage(Artist, cm.ScalarMappable):
 
     def set_interpolation(self, s):
         """
-        Set the interpolation method the image uses when resizing.
+Set the interpolation method the image uses when resizing.
 
-        One of
-        
-        'bicubic', 'bilinear', 'blackman100', 'blackman256', 'blackman64',
-        'nearest', 'sinc144', 'sinc256', 'sinc64', 'spline16', 'spline36'
-        """
+ACCEPTS: ['bicubic' | 'bilinear' | 'blackman100' | 'blackman256' | 'blackman64', 'nearest' | 'sinc144' | 'sinc256' | 'sinc64' | 'spline16' | 'spline36']"""
         
         s = s.lower()
         if not self._interpd.has_key(s):
@@ -235,13 +260,6 @@ class AxesImage(Artist, cm.ScalarMappable):
 
 
 
-    def set_data_extent(self, xmin, xmax, ymin, ymax):
-        """
-        Set the data extent that the image pixels represent.  If you
-        are using the matlab interface, use Axes.set_image_extent
-        instead
-        """
-        raise SystemExit('set_data_extent deprecated; please pass extent in imshow constructor')
 
         
     def get_extent(self):

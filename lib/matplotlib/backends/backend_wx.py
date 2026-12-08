@@ -92,7 +92,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.4 2004/12/09 22:29:31 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.7 2004/12/22 18:18:38 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -1281,6 +1281,11 @@ class FigureManagerWx(FigureManagerBase):
     responsible for managing multiple instances of FigureManagerWx.
     
     NB: FigureManagerBase is found in _pylab_helpers
+
+    public attrs
+
+    canvas - a FigureCanvasWx(wxPanel) instance
+    window - a wxFrame instance - http://www.lpthe.jussieu.fr/~zeitlin/wxWindows/docs/wxwin_wxframe.html#wxframe
     """
     def __init__(self, canvas, num, frame):
         DEBUG_MSG("__init__()", 1, self)
@@ -1289,23 +1294,10 @@ class FigureManagerWx(FigureManagerBase):
         self.window = frame
         self.tb = frame.GetToolBar()
 
-    def add_subplot(self, *args, **kwargs):
-        DEBUG_MSG("add_subplot()", 1, self)
-        a = FigureManagerBase.add_subplot(self, *args, **kwargs)
-        if self.tb is not None: self.tb.update()
-        return a
-        
-    def add_axes(self, rect, **kwargs):
-        DEBUG_MSG("add_axes()", 1, self)
-        a = FigureManagerBase.add_axes(self, rect, **kwargs)
-        if self.tb is not None: self.tb.update()
-        return a
-    
-    def set_current_axes(self, a):
-        DEBUG_MSG("set_current_axes()", 1, self)
-        if a not in self.axes.values():
-            error_msg_wx('Axes is not in current figure')
-        FigureManagerBase.set_current_axes(self, a)
+        def notify_axes_change(fig):
+            'this will be called whenever the current axes is changed'        
+            if self.tb != None: self.tb.update()
+        self.canvas.figure.add_axobserver(notify_axes_change)
         
     def destroy(self, *args):
         DEBUG_MSG("destroy()", 1, self)

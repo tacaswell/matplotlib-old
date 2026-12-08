@@ -17,11 +17,13 @@ _Plotting commands
   barh     - a horizontal bar chart  
   cla      - clear current axes
   clf      - clear a figure window
+  clim     - adjust the color limits of the current image
   close    - close a figure window
   colorbar - add a colorbar to the current figure
   cohere   - make a plot of coherence
   contour  - make a contour plot
   csd      - make a plot of cross spectral density  
+  delaxes  - delete an axes from the current figure
   draw     - Force a redraw of the current figure
   errorbar - make an errorbar graph
   figlegend - make legend on the figure rather than the axes
@@ -33,18 +35,23 @@ _Plotting commands
   gcf      - return the current figure
   gci      - get the current image, or None
   get      - get a handle graphics property
+  grid     - set whether gridding is on
   hist     - make a histogram
   hold     - set the axes hold state
-  legend   - make an axes legend
-  loglog   - a log log plot
+  ioff     - turn interaction mode off
+  ion      - turn interaction mode on
+  isinteractive - return True if interaction mode is on
   imread   - load image file into array
   imshow   - plot image data
   ishold   - return the hold state of the current axes
+  legend   - make an axes legend
+  loglog   - a log log plot
   pcolor   - make a pseudocolor plot
   plot     - make a line plot
   polar    - make a polar plot on a PolarAxes
   psd      - make a plot of power spectral density
   rc       - control the default params
+  rgrids   - customize the radial grids and labels for polar 
   savefig  - save the current figure
   scatter  - make a scatter plot
   set      - set a handle graphics property
@@ -58,6 +65,7 @@ _Plotting commands
   subplot  - make a subplot (numrows, numcols, axesnum)
   table    - add a table to the plot
   text     - add some text at location x,y to the current axes
+  thetagrids - customize the radial theta grids and labels for polar 
   title    - add a title to the current axes
   xlim     - set/get the xlimits
   ylim     - set/get the ylimits
@@ -449,14 +457,28 @@ def axes(*args, **kwargs):
     arg = args[0]
 
     if isinstance(arg, Axes):
-        get_current_fig_manager().set_current_axes(arg)
-        ret = arg
+        a = gcf().sca(arg)
     else:
         rect = arg
-        ret = get_current_fig_manager().add_axes(rect, **kwargs)
+        a = gcf().add_axes(rect, **kwargs)
+    draw_if_interactive()
+    return a
+
+def delaxes(*args):
+    """
+    delaxes(ax) - remove ax from the current figure.  If ax doesn't
+    exist an error will be raised.
+
+    delaxes(): delete the current axes
+    """
+    if not len(args):
+        ax = gca()
+    else:
+        ax = args[0]
+    ret = gcf().delaxes(ax)
     draw_if_interactive()
     return ret
-
+    
 
 def _get_target_images(target=None):
     if target is None:
@@ -490,7 +512,7 @@ def clim(vmin=None, vmax=None):
     0.05)
     
     """  
-    im = gci._current
+    im = gci()
     if im is None:
         error_msg('You must first define an image, eg with imshow')
         return
@@ -526,21 +548,16 @@ def close(*args):
                 if manager.figure==arg:
                     _pylab_helpers.Gcf.destroy(manager.num)
         else:
-            msg = 'Unrecognized argument type to close'
-            popup_err(msg)
+            error_msg('Unrecognized argument type to close')
     else:
-        msg = 'close takes 0 or 1 arguments'
-        popup_err(msg)
-
-
+        error_msg('close takes 0 or 1 arguments')
 
 
 def clf():
     """
     Clear the current figure
     """
-    manager = get_current_fig_manager()
-    manager.clf()
+    gcf().clf()
     draw_if_interactive()
 
 def colorbar(tickfmt='%1.1f'):
@@ -588,7 +605,7 @@ def colorbar(tickfmt='%1.1f'):
     
     cax.set_xticks([])
     cax.yaxis.tick_right()
-
+    cax.yaxis.set_major_formatter(FormatStrFormatter(tickfmt))
     # restore the current axes
     axes(ax)
     return cax
@@ -612,25 +629,17 @@ figtext.__doc__ = Figure.text.__doc__
 
 def figimage(*args, **kwargs):    
     # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-
     try: ret =  gcf().figimage(*args, **kwargs)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-        hold(b)
         raise RuntimeError(msg)
     except RuntimeError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
-        hold(b)
         raise RuntimeError(msg)
     draw_if_interactive()
     gci._current = ret
-    hold(b)
     return ret
 figimage.__doc__ = Figure.figimage.__doc__ + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
@@ -639,7 +648,7 @@ def figlegend(handles, labels, loc, **kwargs):
     """
     Place a legend in the figure.  Labels are a sequence of
     strings, handles is a sequence of line or patch instances, and
-    loc can be a string or an integer specifying the legend
+    loc can be a string r an integer specifying the legend
     location
 
     USAGE: 
@@ -718,7 +727,7 @@ def gca(**kwargs):
       a.set_xlim([0,10])          # does the same
     """
 
-    return get_current_fig_manager().get_current_axis(**kwargs)
+    return gcf().gca(**kwargs)
         
 def gcf():
     "Return a handle to the current figure"
@@ -783,6 +792,7 @@ def hold(b=None):
     hold(True)  # hold is on
     hold(False) # hold is off
     """
+
     gcf().hold(b)    
     gca().hold(b)    
     rc('axes', hold=b)
@@ -852,7 +862,6 @@ def load(fname):
 
 def rc(*args, **kwargs):
     matplotlib.rc(*args, **kwargs)
-    draw_if_interactive()
 rc.__doc__ =   matplotlib.rc.__doc__
 
 def rcdefaults():
@@ -991,26 +1000,26 @@ class _ObjectInspector:
             return '%s or %s' % (s, self.aliasd[s])
         else: return s
 
-    def pprint_setters(self, property=None):
+    def pprint_setters(self, prop=None):
         """
-        if property is None, return a list of strings of all settable properies
+        if prop is None, return a list of strings of all settable properies
         and their valid values
 
-        if property is not None, it is a valid property name and that
+        if prop is not None, it is a valid property name and that
         property will be returned as a string of property : valid
         values
         """
-        if property is not None:
-            accepts = self.get_valid_values(attr)
-            return '    %s: %s' %(property, accepts)
+        if prop is not None:
+            accepts = self.get_valid_values(prop)
+            return '    %s: %s' %(prop, accepts)
 
         attrs = self.get_setters()
         attrs.sort()
         lines = []
 
-        for property in attrs:
-            accepts = self.get_valid_values(property)
-            name = self.aliased_name(property)
+        for prop in attrs:
+            accepts = self.get_valid_values(prop)
+            name = self.aliased_name(prop)
             lines.append('    %s: %s' %(name, accepts))
         return lines
 
@@ -1028,7 +1037,7 @@ class _ObjectInspector:
             if self.is_alias(func): continue
             try: val = func()
             except: continue
-            if iterable(val) and len(val)>6:
+            if hasattr(val, 'shape') and len(val)>6:
                 s = str(val[:6]) + '...'
             else:
                 s = str(val)                
@@ -1085,7 +1094,7 @@ kwargs.  For example, the following are equivalent
         return
     
     if len(kwargs)==0 and len(args)==1:
-        print insp.pprint_setters(property=args[0])
+        print insp.pprint_setters(prop=args[0])
         return
     
     if not iterable(h): h = [h]
@@ -1138,9 +1147,9 @@ def subplot(*args, **kwargs):
 
     subplot(211, axisbg='y')
     """
+    
     try:
-        get_current_fig_manager().add_subplot(*args, **kwargs)
-        a =  gca()
+        a = gcf().add_subplot(*args, **kwargs)        
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
         error_msg(msg)
@@ -1456,8 +1465,6 @@ def ion():
 ### The following functions were autogenerated by the boilerplate.py
 ### script.  They are simple wrappers around the Axes methods of the
 ### same name
-
-
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
 def axhline(*args, **kwargs):
@@ -1592,28 +1599,6 @@ Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
-def cla(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().cla(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        hold(b)
-    else:
-        draw_if_interactive()
-        
-        hold(b)
-        return ret
-cla.__doc__ = Axes.cla.__doc__ + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
 def cohere(*args, **kwargs):
     # allow callers to override the hold state by passing hold=True|False
     b = ishold()
@@ -1724,28 +1709,6 @@ Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
-def grid(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().grid(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        hold(b)
-    else:
-        draw_if_interactive()
-        
-        hold(b)
-        return ret
-grid.__doc__ = Axes.grid.__doc__ + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
 def hist(*args, **kwargs):
     # allow callers to override the hold state by passing hold=True|False
     b = ishold()
@@ -1808,28 +1771,6 @@ def imshow(*args, **kwargs):
         hold(b)
         return ret
 imshow.__doc__ = Axes.imshow.__doc__ + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
-def legend(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().legend(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        hold(b)
-    else:
-        draw_if_interactive()
-        
-        hold(b)
-        return ret
-legend.__doc__ = Axes.legend.__doc__ + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1914,7 +1855,6 @@ def plot(*args, **kwargs):
         hold(b)
     else:
         draw_if_interactive()
-        
         hold(b)
         return ret
 plot.__doc__ = Axes.plot.__doc__ + """
@@ -2138,50 +2078,6 @@ def stem(*args, **kwargs):
         hold(b)
         return ret
 stem.__doc__ = Axes.stem.__doc__ + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
-def table(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().table(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        hold(b)
-    else:
-        draw_if_interactive()
-        
-        hold(b)
-        return ret
-table.__doc__ = Axes.table.__doc__ + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
-def text(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().text(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        hold(b)
-    else:
-        draw_if_interactive()
-        
-        hold(b)
-        return ret
-text.__doc__ = Axes.text.__doc__ + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as

@@ -6,7 +6,7 @@ from matplotlib import verbose
 import matplotlib
 import math
 from artist import Artist
-from cbook import enumerate, popd
+from cbook import enumerate, popd, is_string_like
 from font_manager import FontProperties
 from matplotlib import rcParams
 from patches import bbox_artist
@@ -43,6 +43,8 @@ class Text(Artist):
                  ):
 
         Artist.__init__(self)
+        if not is_string_like(text):
+            raise TypeError('text must be a string type')
         self.cached = {}
         self._x, self._y = x, y
 
@@ -57,7 +59,7 @@ class Text(Artist):
         self._rotation = rotation
         self._fontproperties = fontproperties
         self._bbox = None
-        
+        self._renderer = None        
     def _get_multialignment(self):
         if self._multialignment is not None: return self._multialignment
         else: return self._horizontalalignment
@@ -205,7 +207,10 @@ ACCEPTS: rectangle prop dict plus key 'pad' which is a pad in points
         self._bbox = rectprops
 
     def draw(self, renderer):
+        if not self.get_visible(): return 
         if self._text=='': return
+        if renderer is not None:
+            self._renderer = renderer
 
         gc = renderer.new_gc()
         gc.set_foreground(self._color)
@@ -312,23 +317,27 @@ ACCEPTS: rectangle prop dict plus key 'pad' which is a pad in points
         "Return the vertical alignment as string"
         return self._verticalalignment
 
-    def get_window_extent(self, renderer):
-        bbox, info = self._get_layout(renderer)
+    def get_window_extent(self, renderer=None):
+        if renderer is not None:
+            self._renderer = renderer
+        if self._renderer is None:
+            raise RuntimeError('Cannot get window extent w/o renderer')
+        bbox, info = self._get_layout(self._renderer)
         return bbox
 
             
 
     def get_rotation_matrix(self, x0, y0):
 
-        theta = -pi/180.0*self.get_rotation()
+        theta = pi/180.0*self.get_rotation()
         # translate x0,y0 to origin
         Torigin = Matrix([ [1, 0, -x0],
                            [0, 1, -y0],
                            [0, 0, 1  ]]) 
         
         # rotate by theta
-        R = Matrix([ [cos(theta),  sin(theta), 0],
-                     [-sin(theta), cos(theta), 0],
+        R = Matrix([ [cos(theta),  -sin(theta), 0],
+                     [sin(theta), cos(theta), 0],
                      [0,           0,          1]]) 
 
         # translate origin back to x0,y0

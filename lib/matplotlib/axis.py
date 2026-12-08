@@ -127,7 +127,7 @@ ACCEPTS: float"""
         return self._loc
     
     def draw(self, renderer):
-
+        if not self.get_visible(): return 
         renderer.open_group(self.__name__)
         midPoint = self.get_view_interval().contains_open( self.get_loc() )
 
@@ -470,7 +470,7 @@ class Axis(Artist):
 
     def draw(self, renderer, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
-
+        if not self.get_visible(): return 
         renderer.open_group(__name__)
         ticklabelBoxes = []
         
@@ -700,13 +700,10 @@ ACCEPTS: sequence of strings"""
         self.set_major_formatter( FixedFormatter(ticklabels) )
 
     
-        override = {}
-        override = _process_text_args(override, *args, **kwargs)
-
         ret = []
         for i, tick in enumerate(self.get_major_ticks()):
             if i<len(ticklabels): ret.append(tick.label1)
-            tick.label1.update(override)
+            tick.label1.update(kwargs)
         return ret
     
     def set_ticks(self, ticks):

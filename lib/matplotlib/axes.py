@@ -3,9 +3,12 @@ from __future__ import division, generators
 import math, sys
 
 # do not import numerix max!  we are using python max.  
-from numerix import absolute, arange, array, asarray, ones, transpose, \
-     log, log10, Float, ravel, zeros, Int32, Float64, ceil, indices, \
-     shape, which, where
+
+from numerix import absolute, arange, array, asarray, ones, divide,\
+     transpose, log, log10, Float, Float32, ravel, zeros,\
+     Int32, Float64, ceil, indices, \
+     shape, which, where, sqrt
+
 from numerix import max as nxmax
 from numerix import min as nxmin
 import _contour
@@ -28,7 +31,7 @@ from lines import Line2D, lineStyles, lineMarkers
 
 from mlab import meshgrid
 from matplotlib import rcParams
-from patches import Rectangle, Circle, Polygon, bbox_artist
+from patches import Patch, Rectangle, Circle, Polygon, Wedge, Shadow, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bbox, Point, Value, Affine, NonseparableTransformation
@@ -319,7 +322,7 @@ class Axes(Artist):
         # funcs used to format x and y - fall back on major formatters
         self.fmt_xdata = None  
         self.fmt_ydata = None
-
+        
     def set_figure(self, fig):
         """
 Set the Axes figure
@@ -1114,6 +1117,7 @@ Refs:
 
     def draw(self, renderer):
         "Draw everything (plot lines, axes, labels)"
+        if not self.get_visible(): return 
         renderer.open_group('axes')
         self.transData.freeze()  # eval the lazy objects
         self.transAxes.freeze()  # eval the lazy objects
@@ -1131,7 +1135,7 @@ Refs:
                 raise ValueError('Composite images with different origins not supported')
             else:
                 origin = self.images[0].origin
-            ims = [(im.make_image(renderer),0,0) for im in self.images]
+            ims = [(im.make_image(renderer),0,0) for im in self.images if im.get_visible()]
 
                 
             im = _image.from_images(self.bbox.height(), self.bbox.width(), ims)
@@ -1422,7 +1426,7 @@ n/(len(x)*dbin)
         n,bins = mlab.hist(x, bins, normed)
         width = 0.9*(bins[1]-bins[0])
         patches = self.bar(bins, n, width=width, bottom=bottom)
-        return n, bins, patches
+        return n, bins, silent_list('Patch', patches)
 
     def hold(self, b=None):
         """\
@@ -1640,6 +1644,7 @@ and so on.  The following kwargs are supported
   handlelen = 0.05     # the length of the legend lines
   handletextsep = 0.02 # the space between the legend line and legend text
   axespad = 0.02       # the border between the axes and legend edge
+  shadow = False       # if True, draw a shadow behind legend
         """
 
         def get_handles():
@@ -1973,6 +1978,128 @@ Grid orientation
         self.autoscale_view()
         return patches
 
+
+    def pie(self, x, explode=None, labels=None,
+            colors=('b', 'g', 'r', 'c', 'm', 'y', 'k', 'w'),
+            autopct=None,
+            shadow=False
+            ):
+        """
+Make a pie chart of array x.  The fractional area of each wedge is
+given by x/sum(x).  If sum(x)<=1, then the values of x give the
+fractional area directly and the array will not be normalized.
+
+  - explode, if not None, is a len(x) array which specifies the
+    fraction of the radius to offset that wedge.
+
+  - colors is a sequence of matplotlib color args that the pie chart
+    will cycle.
+
+  - labels, if not None, is a len(x) list of labels.
+
+  - autopct, if not None, is a string or function used to label the
+    wedges with their numeric value.  The label will be placed inside
+    the wedge.  If it is a format string, the label will be fmt%pct.
+    If it is a function, it will be called
+
+  - shadow, if True, will draw a shadow beneath the pie.
+  
+The pie chart will probably look best if the figure and axes are
+square.  Eg,
+
+  figure(figsize=(8,8))
+  ax = axes([0.1, 0.1, 0.8, 0.8])
+
+Return value:
+
+  If autopct is None, return a list of (patches, texts), where patches
+  is a sequence of matplotlib.patches.Wedge instances and texts is a
+  list of the label Text instnaces
+
+  If autopct is not None, return (patches, texts, autotexts), where
+  patches and texts are as above, and autotexts is a list of text
+  instances for the numeric labels
+  """
+        self.set_frame_on(False)
+
+        x = asarray(x).astype(Float32)
+
+        sx = float(sum(x))
+        if sx>1: x = divide(x,sx)
+
+        if labels is None: labels = ['']*len(x)
+        if explode is None: explode = [0]*len(x)
+        assert(len(x)==len(labels))
+        assert(len(x)==len(explode))    
+
+
+        center = 0,0
+        radius = 1
+        theta1 = 0
+        i = 0
+        texts = []
+        slices = []
+        autotexts = []
+        for frac, label, expl in zip(x,labels, explode):
+            x, y = center
+            theta2 = theta1 + frac
+            thetam = 2*math.pi*0.5*(theta1+theta2)
+            x += expl*math.cos(thetam)
+            y += expl*math.sin(thetam)
+
+            w = Wedge((x,y), radius, 360.*theta1, 360.*theta2,
+                      facecolor=colors[i%len(colors)])
+            slices.append(w) 
+            self.add_patch(w)
+            self.set_label(label)
+
+            if shadow:
+                # make sure to add a shadow after the call to
+                # add_patch so the figure and transform props will be
+                # set
+                shad = Shadow(w, -0.02, -0.02,
+                              #props={'facecolor':w.get_facecolor()}
+                              )
+                shad.set_zorder(0.9*w.get_zorder())
+                self.add_patch(shad) 
+
+
+            xt = x + 1.1*radius*math.cos(thetam)
+            yt = y + 1.1*radius*math.sin(thetam)
+
+            t = self.text(xt, yt, label,
+                          size=rcParams['tick.labelsize'],
+                          horizontalalignment='center',
+                          verticalalignment='center')        
+
+            texts.append(t)
+
+            if autopct is not None:
+                xt = x + 0.6*radius*math.cos(thetam)
+                yt = y + 0.6*radius*math.sin(thetam)
+                if is_string_like(autopct):
+                    s = autopct%(100.*frac)
+                elif callable(autopct):
+                    s = autopct(100.*frac)
+                else:
+                    raise TypeError('autopct must be callable or a format string')
+
+                t = self.text(xt, yt, s,
+                              horizontalalignment='center',
+                              verticalalignment='center')
+                autotexts.append(t)
+
+
+            theta1 = theta2
+            i += 1
+
+        self.set_xlim((-1.25, 1.25))
+        self.set_ylim((-1.25, 1.25))
+        self.set_xticks([])
+        self.set_yticks([])    
+
+        if autopct is None: return slices, texts
+        else: return slices, texts, autotexts
 
     def plot(self, *args, **kwargs):
         """\
@@ -2486,15 +2613,16 @@ of how override and the optional args work
 
 ACCEPTS: str
         """
-        override = {
+        default = {
             'fontsize':rcParams['axes.titlesize'],
             'verticalalignment' : 'bottom',
-            'horizontalalignment' : 'left'
+            'horizontalalignment' : 'center'
             }
 
         self.title.set_text(label)
-        override = _process_text_args({}, fontdict, **kwargs)
-        self.title.update(override)
+        self.title.update(default)
+        if fontdict is not None: self.title.update(fontdict)
+        self.title.update(kwargs)
         return self.title
 
 
@@ -2510,8 +2638,8 @@ ACCEPTS: str
 
         label = self.xaxis.get_label()
         label.set_text(xlabel)
-        override = _process_text_args({}, fontdict, **kwargs)
-        label.update(override)
+        if fontdict is not None: label.update(fontdict)
+        label.update(kwargs)
         return label
 
     def _send_xlim_event(self):
@@ -2591,13 +2719,6 @@ SET_YLABEL(ylabel, fontdict=None, **kwargs)
 
 Set the label for the yaxis
 
-Defaults override is
-
-  override = {
-     'verticalalignment'   : 'center',
-     'horizontalalignment' : 'right',
-     'rotation'='vertical' : }
-
 See the text doctstring for information of how override and
 the optional args work
 
@@ -2605,8 +2726,9 @@ ACCEPTS: str
         """
         label = self.yaxis.get_label()
         label.set_text(ylabel)
-        override = _process_text_args({}, fontdict, **kwargs)
-        label.update(override)
+    
+        if fontdict is not None: self.title.update(fontdict)
+        label.update(kwargs)
         return label
 
     def set_ylim(self, v, emit=True):
@@ -2885,20 +3007,21 @@ axes
                 
 
         """
-        override = {
+        default = {
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left',
             #'verticalalignment' : 'top',            
             'transform' : self.transData,
             }
 
-        override = _process_text_args(override, fontdict, **kwargs)
         t = Text(
             x=x, y=y, text=s,
             )
         self._set_artist_props(t)
 
-        t.update(override)
+        t.update(default)
+        if fontdict is not None: t.update(fontdict)
+        t.update(kwargs)
         self.texts.append(t)
 
         if t.get_clip_on():  t.set_clip_box(self.bbox)
@@ -2989,6 +3112,55 @@ disconnect to disconnect from the axes event
                 if item[0] == cid:
                     self._connected[key].remove(item)
                     return
+
+    def pick(self, x, y, trans=None):
+        """
+Return the artist under point that is closest to the x, y.  if trans
+is None, x, and y are in window coords, 0,0 = lower left.  Otherwise,
+trans is a matplotlib transform that specifies the coordinate system
+of x, y.
+
+Note this algorithm calculates distance to the vertices of the
+polygon, so if you want to pick a patch, click on the edge!
+"""
+        if trans is not None:
+            xywin = trans.xy_tup((x,y))
+        else:
+            xywin = x,y
+
+        def dist_points(p1, p2):
+            'return the distance between two points'
+            x1, y1 = p1
+            x2, y2 = p2
+            return math.sqrt((x1-x2)**2+(y1-y2)**2)
+
+        def dist_x_y(p1, x, y):
+            'x and y are arrays; return the distance to the closest point'
+            x1, y1 = p1
+            return min(sqrt((x-x1)**2+(y-y1)**2))
+        
+        def dist(a):
+            if isinstance(a, Text):
+                bbox = a.get_window_extent()
+                l,b,w,h = bbox.get_bounds()
+                verts = (l,b), (l,b+h), (l+w,b+h), (l+w, b)
+                xt, yt = zip(*verts)                
+            elif isinstance(a, Patch):
+                verts = a.get_verts()
+                tverts = a.get_transform().seq_xy_tups(verts)
+                xt, yt = zip(*tverts)                
+            elif isinstance(a, Line2D):
+                xdata = a.get_xdata()
+                ydata = a.get_ydata()
+                xt, yt = a.get_transform().numerix_x_y(xdata, ydata)
+
+            return dist_x_y(xywin, asarray(xt), asarray(yt))
+            
+        artists = self.lines + self.patches + self.texts
+        if not len(artists): return None
+        ds = [ (dist(a),a) for a in artists]
+        ds.sort()
+        return ds[0][1]
 
 
 class SubplotBase:
@@ -3323,7 +3495,7 @@ ACCEPTS: sequence of floats
             self.thetagridlabels.append(t)
         return self.thetagridlines, self.thetagridlabels
 
-
+        
 
 
     def get_rmax(self):
@@ -3332,6 +3504,7 @@ ACCEPTS: sequence of floats
         return max(vmin, vmax)
 
     def draw(self, renderer):
+        if not self.get_visible(): return
         renderer.open_group('polar_axes')
         self.transData.freeze()  # eval the lazy objects
         self.transAxes.freeze()  # eval the lazy objects

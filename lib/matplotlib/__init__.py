@@ -141,7 +141,7 @@ the exception of those in mlab.py provided by matplotlib.
 """
 from __future__ import generators
 
-__version__  = '0.73'
+__version__  = '0.73.1'
 __revision__ = '$Revision: 1.45 $'
 __date__     = '$Date: 2005/03/16 19:37:19 $'
 

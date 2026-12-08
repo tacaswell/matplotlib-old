@@ -9,13 +9,14 @@ import matplotlib.cbook as cbook
 import matplotlib.artist as artist
 from matplotlib.artist import allow_rasterization
 import matplotlib.colors as colors
+from matplotlib import docstring
 import matplotlib.transforms as transforms
 from matplotlib.path import Path
 
 # these are not available for the object inspector until after the
 # class is built so we define an initial set here for the init
 # function and they will be overridden after object definition
-artist.kwdocd['Patch'] = """
+docstring.interpd.update(Patch = """
 
           =================   ==============================================
           Property            Description
@@ -38,7 +39,7 @@ artist.kwdocd['Patch'] = """
           zorder              any number
           =================   ==============================================
 
-          """
+          """)
 
 class Patch(artist.Artist):
     """
@@ -50,6 +51,48 @@ class Patch(artist.Artist):
     zorder = 1
     def __str__(self):
         return str(self.__class__).split('.')[-1]
+
+    def __init__(self,
+                 edgecolor=None,
+                 facecolor=None,
+                 linewidth=None,
+                 linestyle=None,
+                 antialiased = None,
+                 hatch = None,
+                 fill=True,
+                 path_effects = None,
+                 **kwargs
+                 ):
+        """
+        The following kwarg properties are supported
+
+        %(Patch)s
+        """
+        artist.Artist.__init__(self)
+
+        if linewidth is None: linewidth = mpl.rcParams['patch.linewidth']
+        if linestyle is None: linestyle = "solid"
+        if antialiased is None: antialiased = mpl.rcParams['patch.antialiased']
+
+        if 'color' in kwargs:
+            if (edgecolor is not None or
+                facecolor is not None):
+                import warnings
+                warnings.warn("Setting the 'color' property will override"
+                              "the edgecolor or facecolor properties. ")
+
+        self.set_edgecolor(edgecolor)
+        self.set_facecolor(facecolor)
+        self.set_linewidth(linewidth)
+        self.set_linestyle(linestyle)
+        self.set_antialiased(antialiased)
+        self.set_hatch(hatch)
+        self.fill = fill
+        self._combined_transform = transforms.IdentityTransform()
+
+        self.set_path_effects(path_effects)
+
+        if len(kwargs): artist.setp(self, **kwargs)
 
     def get_verts(self):
         """
@@ -284,6 +327,16 @@ class Patch(artist.Artist):
         'Return the current hatching pattern'
         return self._hatch
 
+    def set_path_effects(self, path_effects):
+        """
+        set path_effects, which should be a list of instances of
+        matplotlib.patheffect._Base class or its derivatives.
+        """
+        self._path_effects = path_effects
+
+    def get_path_effects(self):
+        return self._path_effects
+
     @allow_rasterization
     def draw(self, renderer):
         'Draw the :class:`Patch` to the given *renderer*.'
@@ -303,7 +356,7 @@ class Patch(artist.Artist):
         self._set_gc_clip(gc)
         gc.set_capstyle('projecting')
         gc.set_url(self._url)
-        gc.set_snap(self._snap)
+        gc.set_snap(self.get_snap())
 
         if (not self.fill or self._facecolor is None or
             (cbook.is_string_like(self._facecolor) and self._facecolor.lower()=='none')):
@@ -323,7 +376,11 @@ class Patch(artist.Artist):
         tpath = transform.transform_path_non_affine(path)
         affine = transform.get_affine()
 
-        renderer.draw_path(gc, tpath, affine, rgbFace)
+        if self.get_path_effects():
+            for path_effect in self.get_path_effects():
+                path_effect.draw_path(renderer, gc, tpath, affine, rgbFace)
+        else:
+            renderer.draw_path(gc, tpath, affine, rgbFace)
 
         gc.restore()
         renderer.close_group('patch')
@@ -337,53 +394,20 @@ class Patch(artist.Artist):
     def get_window_extent(self, renderer=None):
         return self.get_path().get_extents(self.get_transform())
 
-artist.kwdocd['Patch'] = patchdoc = artist.kwdoc(Patch)
+patchdoc = artist.kwdoc(Patch)
 for k in ('Rectangle', 'Circle', 'RegularPolygon', 'Polygon', 'Wedge', 'Arrow',
           'FancyArrow', 'YAArrow', 'CirclePolygon', 'Ellipse', 'Arc',
-          'FancyBboxPatch'):
-    artist.kwdocd[k] = patchdoc
+          'FancyBboxPatch', 'Patch'):
+    docstring.interpd.update({k:patchdoc})
 
-# define Patch.__init__ after the class so that the docstring can be
-# auto-generated.
-def __patch__init__(self,
-                    edgecolor=None,
-                    facecolor=None,
-                    linewidth=None,
-                    linestyle=None,
-                    antialiased = None,
-                    hatch = None,
-                    fill=True,
-                    **kwargs
-                    ):
-    """
-    The following kwarg properties are supported
-
-    %(Patch)s
-    """
-    artist.Artist.__init__(self)
-
-    if linewidth is None: linewidth = mpl.rcParams['patch.linewidth']
-    if linestyle is None: linestyle = "solid"
-    if antialiased is None: antialiased = mpl.rcParams['patch.antialiased']
-
-    self.set_edgecolor(edgecolor)
-    self.set_facecolor(facecolor)
-    self.set_linewidth(linewidth)
-    self.set_linestyle(linestyle)
-    self.set_antialiased(antialiased)
-    self.set_hatch(hatch)
-    self.fill = fill
-    self._combined_transform = transforms.IdentityTransform()
-
-    if len(kwargs): artist.setp(self, **kwargs)
-
-__patch__init__.__doc__ = cbook.dedent(__patch__init__.__doc__) % artist.kwdocd
-Patch.__init__ = __patch__init__
+# define Patch.__init__ docstring after the class has been added to interpd
+docstring.dedent_interpd(Patch.__init__.im_func)
 
 class Shadow(Patch):
     def __str__(self):
         return "Shadow(%s)"%(str(self.patch))
 
+    @docstring.dedent_interpd
     def __init__(self, patch, ox, oy, props=None, **kwargs):
         """
         Create a shadow of the given *patch* offset by *ox*, *oy*.
@@ -400,7 +424,6 @@ class Shadow(Patch):
         self._ox, self._oy = ox, oy
         self._shadow_transform = transforms.Affine2D()
         self._update()
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def _update(self):
         self.update_from(self.patch)
@@ -452,6 +475,7 @@ class Rectangle(Patch):
         return self.__class__.__name__ \
             + "(%g,%g;%gx%g)" % (self._x, self._y, self._width, self._height)
 
+    @docstring.dedent_interpd
     def __init__(self, xy, width, height, **kwargs):
         """
 
@@ -469,7 +493,6 @@ class Rectangle(Patch):
         self._height = height
         # Note: This cannot be calculated until this is added to an Axes
         self._rect_transform = transforms.IdentityTransform()
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         """
@@ -590,6 +613,7 @@ class RegularPolygon(Patch):
     def __str__(self):
         return "Poly%d(%g,%g)"%(self._numVertices,self._xy[0],self._xy[1])
 
+    @docstring.dedent_interpd
     def __init__(self, xy, numVertices, radius=5, orientation=0,
                  **kwargs):
         """
@@ -619,8 +643,6 @@ class RegularPolygon(Patch):
         self._update_transform()
 
         Patch.__init__(self, **kwargs)
-
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def _update_transform(self):
         self._poly_transform.clear() \
@@ -669,6 +691,7 @@ class PathPatch(Patch):
     def __str__(self):
         return "Poly((%g, %g) ...)" % tuple(self._path.vertices[0])
 
+    @docstring.dedent_interpd
     def __init__(self, path, **kwargs):
         """
         *path* is a :class:`matplotlib.path.Path` object.
@@ -684,7 +707,6 @@ class PathPatch(Patch):
         """
         Patch.__init__(self, **kwargs)
         self._path = path
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         return self._path
@@ -696,6 +718,7 @@ class Polygon(Patch):
     def __str__(self):
         return "Poly((%g, %g) ...)" % tuple(self._path.vertices[0])
 
+    @docstring.dedent_interpd
     def __init__(self, xy, closed=True, **kwargs):
         """
         *xy* is a numpy array with shape Nx2.
@@ -716,8 +739,6 @@ class Polygon(Patch):
         xy = np.asarray(xy, np.float_)
         self._path = Path(xy)
         self.set_closed(closed)
-
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         return self._path
@@ -757,6 +778,7 @@ class Wedge(Patch):
     def __str__(self):
         return "Wedge(%g,%g)"%(self.theta1,self.theta2)
 
+    @docstring.dedent_interpd
     def __init__(self, center, r, theta1, theta2, width=None, **kwargs):
         """
         Draw a wedge centered at *x*, *y* center with radius *r* that
@@ -802,7 +824,6 @@ class Wedge(Patch):
         v += np.asarray(center)
         self._path = Path(v,c)
         self._patch_transform = transforms.IdentityTransform()
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         return self._path
@@ -822,6 +843,7 @@ class Arrow(Patch):
             [ 1.0,  0.0 ], [ 0.8,  0.3],
             [ 0.8,  0.1 ], [ 0.0,  0.1] ] )
 
+    @docstring.dedent_interpd
     def __init__( self, x, y, dx, dy, width=1.0, **kwargs ):
         """
         Draws an arrow, starting at (*x*, *y*), direction and length
@@ -840,7 +862,6 @@ class Arrow(Patch):
         trans3 = transforms.Affine2D().translate(x, y)
         trans = trans1 + trans2 + trans3
         self._patch_transform = trans.frozen()
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         return self._path
@@ -856,6 +877,7 @@ class FancyArrow(Polygon):
     def __str__(self):
         return "FancyArrow()"
 
+    @docstring.dedent_interpd
     def __init__(self, x, y, dx, dy, width=0.001, length_includes_head=False, \
         head_width=None, head_length=None, shape='full', overhang=0, \
         head_starts_at_zero=False,**kwargs):
@@ -928,7 +950,6 @@ class FancyArrow(Polygon):
             verts = np.dot(coords, M) + (x+dx, y+dy)
 
         Polygon.__init__(self, map(tuple, verts), **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
 class YAArrow(Patch):
     """
@@ -940,6 +961,7 @@ class YAArrow(Patch):
     def __str__(self):
         return "YAArrow()"
 
+    @docstring.dedent_interpd
     def __init__(self, figure, xytip, xybase, width=4, frac=0.1, headwidth=12, **kwargs):
         """
         Constructor arguments:
@@ -974,7 +996,6 @@ class YAArrow(Patch):
         self.frac = frac
         self.headwidth = headwidth
         Patch.__init__(self, **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def get_path(self):
         # Since this is dpi dependent, we need to recompute the path
@@ -1038,6 +1059,7 @@ class CirclePolygon(RegularPolygon):
     def __str__(self):
         return "CirclePolygon(%d,%d)"%self.center
 
+    @docstring.dedent_interpd
     def __init__(self, xy, radius=5,
                  resolution=20,  # the number of vertices
                  **kwargs):
@@ -1056,7 +1078,6 @@ class CirclePolygon(RegularPolygon):
                                 radius,
                                 orientation=0,
                                 **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
 
 class Ellipse(Patch):
@@ -1066,16 +1087,17 @@ class Ellipse(Patch):
     def __str__(self):
         return "Ellipse(%s,%s;%sx%s)"%(self.center[0],self.center[1],self.width,self.height)
 
+    @docstring.dedent_interpd
     def __init__(self, xy, width, height, angle=0.0, **kwargs):
         """
         *xy*
           center of ellipse
 
         *width*
-          length of horizontal axis
+          total length (diameter) of horizontal axis
 
         *height*
-          length of vertical axis
+          total length (diameter) of vertical axis
 
         *angle*
           rotation in degrees (anti-clockwise)
@@ -1091,7 +1113,6 @@ class Ellipse(Patch):
         self._path = Path.unit_circle()
         # Note: This cannot be calculated until this is added to an Axes
         self._patch_transform = transforms.IdentityTransform()
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def _recompute_transform(self):
         """NOTE: This cannot be called until after this has been added
@@ -1131,6 +1152,7 @@ class Circle(Ellipse):
     def __str__(self):
         return "Circle((%g,%g),r=%g)"%(self.center[0],self.center[1],self.radius)
 
+    @docstring.dedent_interpd
     def __init__(self, xy, radius=5, **kwargs):
         """
         Create true circle at center *xy* = (*x*, *y*) with given
@@ -1149,7 +1171,6 @@ class Circle(Ellipse):
 
         self.radius = radius
         Ellipse.__init__(self, xy, radius*2, radius*2, **kwargs)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
     def set_radius(self, radius):
         """
@@ -1179,6 +1200,7 @@ class Arc(Ellipse):
     def __str__(self):
         return "Arc(%s,%s;%sx%s)"%(self.center[0],self.center[1],self.width,self.height)
 
+    @docstring.dedent_interpd
     def __init__(self, xy, width, height, angle=0.0, theta1=0.0, theta2=360.0, **kwargs):
         """
         The following args are supported:
@@ -1216,7 +1238,9 @@ class Arc(Ellipse):
 
         self.theta1 = theta1
         self.theta2 = theta2
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
+
+        self._path = Path.arc(self.theta1, self.theta2)
+
 
     @allow_rasterization
     def draw(self, renderer):
@@ -1277,7 +1301,7 @@ class Arc(Ellipse):
         inv_error = (1.0 / 1.89818e-6) * 0.5
 
         if width < inv_error and height < inv_error:
-            self._path = Path.arc(self.theta1, self.theta2)
+            #self._path = Path.arc(self.theta1, self.theta2)
             return Patch.draw(self, renderer)
 
         def iter_circle_intersect_on_line(x0, y0, x1, y1):
@@ -1359,14 +1383,21 @@ class Arc(Ellipse):
         last_theta = theta1
         theta1_rad = theta1 * DEG2RAD
         inside = box_path.contains_point((np.cos(theta1_rad), np.sin(theta1_rad)))
+
+        # save original path
+        path_original = self._path
         for theta in thetas:
             if inside:
-                self._path = Path.arc(last_theta, theta, 8)
+                _path = Path.arc(last_theta, theta, 8)
                 Patch.draw(self, renderer)
                 inside = False
             else:
                 inside = True
             last_theta = theta
+
+        # restore original path
+        self._path = path_original
+
 
 def bbox_artist(artist, renderer, props=None, fill=True):
     """
@@ -1991,9 +2022,11 @@ class BoxStyle(_Style):
 
     _style_list["roundtooth"] = Roundtooth
 
-    __doc__ = cbook.dedent(__doc__) % \
-           {"AvailableBoxstyles": _pprint_styles(_style_list)}
+    if __doc__: # __doc__ could be None if -OO optimization is enabled
+        __doc__ = cbook.dedent(__doc__) % \
+               {"AvailableBoxstyles": _pprint_styles(_style_list)}
 
+docstring.interpd.update(AvailableBoxstyles=_pprint_styles(BoxStyle._style_list))
 
 class FancyBboxPatch(Patch):
     """
@@ -2011,6 +2044,7 @@ class FancyBboxPatch(Patch):
         return self.__class__.__name__ \
             + "FancyBboxPatch(%g,%g;%gx%g)" % (self._x, self._y, self._width, self._height)
 
+    @docstring.dedent_interpd
     def __init__(self, xy, width, height,
                  boxstyle="round",
                  bbox_transmuter=None,
@@ -2058,13 +2092,7 @@ class FancyBboxPatch(Patch):
         self._mutation_aspect=mutation_aspect
 
 
-    kwdoc = dict()
-    kwdoc["AvailableBoxstyles"]=_pprint_styles(BoxStyle._style_list)
-    kwdoc.update(artist.kwdocd)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % kwdoc
-    del kwdoc
-
-
+    @docstring.dedent_interpd
     def set_boxstyle(self, boxstyle=None, **kw):
         """
         Set the box style.
@@ -2095,12 +2123,6 @@ class FancyBboxPatch(Patch):
         else:
             self._bbox_transmuter = BoxStyle(boxstyle, **kw)
 
-
-    kwdoc = dict()
-    kwdoc["AvailableBoxstyles"]=_pprint_styles(BoxStyle._style_list)
-    kwdoc.update(artist.kwdocd)
-    set_boxstyle.__doc__ = cbook.dedent(set_boxstyle.__doc__) % kwdoc
-    del kwdoc
 
     def set_mutation_scale(self, scale):
         """
@@ -2686,9 +2708,9 @@ class ConnectionStyle(_Style):
 
     _style_list["bar"] = Bar
 
-
-    __doc__ = cbook.dedent(__doc__) % \
-           {"AvailableConnectorstyles": _pprint_styles(_style_list)}
+    if __doc__:
+        __doc__ = cbook.dedent(__doc__) % \
+               {"AvailableConnectorstyles": _pprint_styles(_style_list)}
 
 
 
@@ -3199,6 +3221,63 @@ class ArrowStyle(_Style):
 
             return p, False
 
+    class BracketAB(_Bracket):
+        """
+        An arrow with a bracket(])  at both ends.
+        """
+
+        def __init__(self,
+                     widthA=1., lengthA=0.2, angleA=None,
+                     widthB=1., lengthB=0.2, angleB=None):
+            """
+            *widthA*
+              width of the bracket
+
+            *lengthA*
+              length of the bracket
+
+            *angleA*
+              angle between the bracket and the line
+
+            *widthB*
+              width of the bracket
+
+            *lengthB*
+              length of the bracket
+
+            *angleB*
+              angle between the bracket and the line
+            """
+
+            super(ArrowStyle.BracketAB, self).__init__(True, True, \
+                        widthA=widthA, lengthA=lengthA, angleA=angleA,
+                        widthB=widthB, lengthB=lengthB, angleB=angleB)
+
+    _style_list["]-["] = BracketAB
+
+
+    class BracketA(_Bracket):
+        """
+        An arrow with a bracket(])  at its end.
+        """
+
+        def __init__(self, widthA=1., lengthA=0.2, angleA=None):
+            """
+            *widthA*
+              width of the bracket
+
+            *lengthA*
+              length of the bracket
+
+            *angleA*
+              angle between the bracket and the line
+            """
+
+            super(ArrowStyle.BracketA, self).__init__(None, True,
+                     widthA=widthA, lengthA=lengthA, angleA=angleA )
+
+    _style_list["]-"] = BracketA
+
 
     class BracketB(_Bracket):
         """
@@ -3218,10 +3297,44 @@ class ArrowStyle(_Style):
             """
 
             super(ArrowStyle.BracketB, self).__init__(None, True,
-                     widthB=widthB, lengthB=lengthB, angleB=None )
+                     widthB=widthB, lengthB=lengthB, angleB=angleB )
 
-    #_style_list["-["] = BracketB
     _style_list["-["] = BracketB
+
+
+    class BarAB(_Bracket):
+        """
+        An arrow with a bracket(])  at both ends.
+        """
+
+        def __init__(self,
+                     widthA=1., angleA=None,
+                     widthB=1., angleB=None):
+            """
+            *widthA*
+              width of the bracket
+
+            *lengthA*
+              length of the bracket
+
+            *angleA*
+              angle between the bracket and the line
+
+            *widthB*
+              width of the bracket
+
+            *lengthB*
+              length of the bracket
+
+            *angleB*
+              angle between the bracket and the line
+            """
+
+            super(ArrowStyle.BarAB, self).__init__(True, True, \
+                        widthA=widthA, lengthA=0, angleA=angleA,
+                        widthB=widthB, lengthB=0, angleB=angleB)
+
+    _style_list["|-|"] = BarAB
 
 
     class Simple(_Base):
@@ -3442,11 +3555,16 @@ class ArrowStyle(_Style):
 
     _style_list["wedge"] = Wedge
 
-    __doc__ = cbook.dedent(__doc__) % \
-           {"AvailableArrowstyles": _pprint_styles(_style_list)}
+    if __doc__:
+        __doc__ = cbook.dedent(__doc__) % \
+               {"AvailableArrowstyles": _pprint_styles(_style_list)}
 
 
 
+docstring.interpd.update(
+    AvailableArrowstyles = _pprint_styles(ArrowStyle._style_list),
+    AvailableConnectorstyles = _pprint_styles(ConnectionStyle._style_list),
+)
 
 class FancyArrowPatch(Patch):
     """
@@ -3455,9 +3573,18 @@ class FancyArrowPatch(Patch):
 
 
     def __str__(self):
-        return self.__class__.__name__ \
-            + "FancyArrowPatch(%g,%g,%g,%g,%g,%g)" % tuple(self._q_bezier)
 
+
+        if self._posA_posB is not None:
+            (x1, y1), (x2, y2) = self._posA_posB
+            return self.__class__.__name__ \
+                   + "(%g,%g->%g,%g)" % (x1, y1, x2, y2)
+        else:
+            return self.__class__.__name__ \
+                   + "(%s)" % (str(self._path_original),)
+
+
+    @docstring.dedent_interpd
     def __init__(self, posA=None, posB=None,
                  path=None,
                  arrowstyle="simple",
@@ -3538,14 +3665,6 @@ class FancyArrowPatch(Patch):
         self._mutation_aspect=mutation_aspect
 
         #self._draw_in_display_coordinate = True
-
-    kwdoc = dict()
-    kwdoc["AvailableArrowstyles"]=_pprint_styles(ArrowStyle._style_list)
-    kwdoc["AvailableConnectorstyles"]=_pprint_styles(ConnectionStyle._style_list)
-
-    kwdoc.update(artist.kwdocd)
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % kwdoc
-    del kwdoc
 
     def set_positions(self, posA, posB):
         """ set the begin end end positions of the connecting
@@ -3726,6 +3845,7 @@ class FancyArrowPatch(Patch):
         gc.set_antialiased(self._antialiased)
         self._set_gc_clip(gc)
         gc.set_capstyle('round')
+        gc.set_snap(self.get_snap())
 
         if (not self.fill or self._facecolor is None or
             (cbook.is_string_like(self._facecolor) and self._facecolor.lower()=='none')):
@@ -3752,11 +3872,19 @@ class FancyArrowPatch(Patch):
 
         renderer.open_group('patch', self.get_gid())
 
-        for p, f in zip(path, fillable):
-            if f:
-                renderer.draw_path(gc, p, affine, rgbFace)
-            else:
-                renderer.draw_path(gc, p, affine, None)
+        if self.get_path_effects():
+            for path_effect in self.get_path_effects():
+                for p, f in zip(path, fillable):
+                    if f:
+                        path_effect.draw_path(renderer, gc, p, affine, rgbFace)
+                    else:
+                        path_effect.draw_path(renderer, gc, p, affine, None)
+        else:
+            for p, f in zip(path, fillable):
+                if f:
+                    renderer.draw_path(gc, p, affine, rgbFace)
+                else:
+                    renderer.draw_path(gc, p, affine, None)
 
 
         gc.restore()
@@ -3772,6 +3900,7 @@ class ConnectionPatch(FancyArrowPatch):
         return "ConnectionPatch((%g,%g),(%g,%g))" % \
                (self.xy1[0],self.xy1[1],self.xy2[0],self.xy2[1])
 
+    @docstring.dedent_interpd
     def __init__(self, xyA, xyB, coordsA, coordsB=None,
                  axesA=None, axesB=None,
                  arrowstyle="-",
@@ -3862,8 +3991,6 @@ class ConnectionPatch(FancyArrowPatch):
 
         # if True, draw annotation only if self.xy is inside the axes
         self._annotation_clip = None
-
-    __init__.__doc__ = cbook.dedent(__init__.__doc__) % artist.kwdocd
 
 
     def _get_xy(self, x, y, s, axes=None):

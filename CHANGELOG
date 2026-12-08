@@ -1,3 +1,22 @@
+2008-12-16 Fixed dpi-dependent behavior of Legend and fancybox in Text.
+           -JJL
+
+2008-12-15 Removed mpl_data symlink in docs.  On platforms that do not
+           support symlinks, these become copies, and the font files
+           are large, so the distro becomes unneccessarily bloaded.
+           Keeping the mpl_examples dir because relative links are
+           harder for the plot directive and the *.py files are not so
+           large. - JDH
+
+2008-12-15 Fix \$ in non-math text with usetex off.  Document
+differences between usetex on/off - MGD
+
+2008-12-15 Fix anti-aliasing when auto-snapping - MGD
+
+2008-12-15 Fix grid lines not moving correctly during pan and zoom - MGD
+
+2008-12-12 Fixed warning in hist() with numpy 1.2 - MM
+
 =================================================================
 2008-12-09 Released 0.98.5 at svn r6573
 

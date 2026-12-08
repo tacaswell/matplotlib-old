@@ -143,9 +143,9 @@ the exception of those in mlab.py provided by matplotlib.
 from __future__ import generators
 
 
-__version__  = '0.87.5'
-__revision__ = '$Revision: 2761 $'
-__date__     = '$Date: 2006-09-05 09:37:04 -0400 (Tue, 05 Sep 2006) $'
+__version__  = '0.87.6'
+__revision__ = '$Revision: 2813 $'
+__date__     = '$Date: 2006-10-12 12:26:33 -0400 (Thu, 12 Oct 2006) $'
 
 import md5, os, re, shutil, sys, warnings
 import distutils.sysconfig
@@ -734,8 +734,6 @@ defaultParams = {
     'lines.linestyle'   : ['-', str],                # solid line
     'lines.color'       : ['b', validate_color],     # blue
     'lines.marker'       : ['None', str],     # black
-    'lines.markeredgecolor'       : ['k', validate_color],     # black
-    'lines.markerfacecolor'       : ['b', validate_color],     # blue
     'lines.markeredgewidth'       : [0.5, validate_float],
     'lines.markersize'  : [6, validate_float],       # markersize, in points
     'lines.antialiased' : [True, validate_bool],     # antialised (no jaggies)
@@ -777,7 +775,7 @@ defaultParams = {
 
     'image.aspect' : ['equal', validate_aspect],  # equal, auto, a number
     'image.interpolation'  : ['bilinear', str],
-    'image.cmap'   : ['gray', str],        # one of gray, jet, etc
+    'image.cmap'   : ['jet', str],        # one of gray, jet, etc
     'image.lut'    : [256, validate_int],  # lookup table
     'image.origin'    : ['upper', str],  # lookup table
 
@@ -862,6 +860,8 @@ defaultParams = {
     'ps.usedistiller'   : [ False, validate_ps_distiller],  # use ghostscript or xpdf to distill ps output
     'ps.distiller.res'  : [6000, validate_int],       # dpi
     'pdf.compression'   : [6, validate_int],            # compression level from 0 to 9; 0 to disable
+    'svg.image_inline'  : [True, validate_bool],        # write raster image data directly into the svg file
+    'svg.image_noscale'  : [False, validate_bool],        # suppress scaling of raster data embedded in SVG
     'plugins.directory' : ['.matplotlib_plugins', str], # where plugin directory is locate
 
     # mathtext settings
@@ -1044,8 +1044,6 @@ def rc(group, **kwargs):
         'c'   : 'color'
         'fc'  : 'facecolor'
         'ec'  : 'edgecolor'
-        'mfc' : 'markerfacecolor'
-        'mec' : 'markeredgecolor'
         'mew' : 'markeredgewidth'
         'aa'  : 'antialiased'
 
@@ -1075,8 +1073,6 @@ def rc(group, **kwargs):
         'c'   : 'color',
         'fc'  : 'facecolor',
         'ec'  : 'edgecolor',
-        'mfc' : 'markerfacecolor',
-        'mec' : 'markeredgecolor',
         'mew' : 'markeredgewidth',
         'aa'  : 'antialiased',
         }

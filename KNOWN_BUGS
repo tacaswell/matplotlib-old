@@ -22,3 +22,14 @@ KNOWN BUGS
   - x and y ticklabels overlap at origin
 
   - parse error on lines like plot(bins, mu, bins, mu+sigma, '--')
+
+  - mri with eeg offsets whacked
+
+GD 
+
+  - FIXED right tickline is off
+ 
+  - dashes not scaling with dpi properly - rounding error or other?
+
+  - GD not allocating colors on high res figs 
+ 

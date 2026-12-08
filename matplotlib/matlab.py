@@ -120,13 +120,11 @@ from FFT import fft
 import _matlab_helpers
 import mlab  #so I can override hist, psd, etc...
 
-from axes import Subplot, Axes
-from backends import Figure, new_figure_manager, error_msg, \
+from axes import Axes
+from backends import new_figure_manager, error_msg, \
      draw_if_interactive, show
-from cbook import flatten, is_string_like
-from colormap import ColormapJet
-from lines import Line2D
-from patches import Rectangle
+from cbook import flatten, is_string_like, exception_to_str
+from figure import Figure
 
 def colors():
     """
@@ -302,26 +300,31 @@ def bar(*args, **kwargs):
       Make a bar plot with rectangles at x, x+width, 0, y x and y are
       Numeric arrays
 
-    bar(x, y, width=0.8, color='b', yerr=None, xerr=None, capsize=3)
+    bar(x, y, width=0.8, color='b',
+       yerr=None, xerr=None, capsize=3,
+       originY=0)
 
       xerr and yerr, if not None, will be used to generate errorbars
       on the bar chart for the x and y axes, respectively.  See
       errorbar for more info on the xerr and yerr optional arguments.
 
-      color can be a matplotlib color string or tuple, or it can be
-      a len(x) list of matplotlib color strings or tuples
-
+      color can be a matplotlib color string or tuple, or it can be a
+      min(len(x), len(y)) list of matplotlib color strings or tuples
+      
       capsize gives the length of the errorbar; see errorbar for more
       info.
+
+      originY sets the origin for the bars (default 0)
       
     Return value is a list of Rectangle patch instances
     """
 
+    
     try: patches =  gca().bar(*args, **kwargs)
-    except ValueError, msg:
-        msg = raise_msg_to_str(msg)
-        error_msg(msg)
-        raise RuntimeError, msg
+    except Exception, msg:
+        s = exception_to_str(msg)
+        error_msg(s)
+        raise RuntimeError('Could not exectute bar')
     draw_if_interactive()
     return patches
 
@@ -417,7 +420,6 @@ def csd(x, y, NFFT=256, Fs=2, detrend=mlab.detrend_none,
         Procedures, John Wiley & Sons (1986)
 
     """
-
     try: ret =  gca().csd(x, y, NFFT, Fs, detrend, window, noverlap)
     except ValueError, msg:
         msg = raise_msg_to_str(msg)
@@ -471,7 +473,7 @@ def figure(num=1, figsize=(8,6), dpi=72):
         figManager = new_figure_manager(num, figsize, dpi)
         _matlab_helpers.Gcf.set_active(figManager)
     
-    return figManager.figure
+    return figManager.canvas.figure
 
 
 def gca():
@@ -498,7 +500,7 @@ def gcf():
     
     figManager = _matlab_helpers.Gcf.get_active()
     if figManager is not None:
-        return figManager.figure
+        return figManager.canvas.figure
     else:
         return figure()
 
@@ -778,18 +780,19 @@ def psd(x, NFFT=256, Fs=2, detrend=mlab.detrend_none,
 
 
 
-def savefig(fname, dpi=150):
+def savefig(fname, dpi=150, facecolor='w', edgecolor='w'):
     """
     Save the current figure to filename fname.  dpi is the resolution
     in dots per inch.
 
     Output file types currently supported are jpeg and png and will be
     deduced by the extension to fname
+
+    facecolor and edgecolor are the colors os the figure rectangle
     
     """
-    # print_figure does it's own error handling because of queing
-    #todo: allow default backend dependent extensions
-    gcf().print_figure(fname, dpi)
+    manager = get_current_fig_manager()
+    manager.canvas.print_figure(fname, dpi, facecolor, edgecolor)
 
 def scatter(*args, **kwargs):
     """

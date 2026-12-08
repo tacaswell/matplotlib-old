@@ -1,7 +1,7 @@
 from __future__ import division
 import sys
 
-from cbook import True, False
+from cbook import True, False, enumerate
 from transforms import RWRef
 
 class DPI(RWRef):
@@ -17,11 +17,12 @@ class Artist:
       dpi  : a DPI instance
       bbox : a Bound2D instance in display coords
       transform : a Transform instance
+      renderer  : the last renderer used to draw, or None
     """
 
     aname = 'Artist'
-    def __init__(self, dpi, bbox, clipOn=True):        
-        self._drawable = None
+    def __init__(self, dpi, bbox):        
+        self.renderer = None
         self._lod = False
         self.dpi = dpi
         self.bbox = bbox
@@ -33,7 +34,7 @@ class Artist:
 
     def set_clip_on(self, b):
         'Set whether artist is clipped to bbox'        
-        self.set_child_attr('_clipOn', b)
+        self._clipOn = b
 
 
     def set_transform(self, transform):
@@ -67,13 +68,15 @@ class Artist:
         return self._dpi
 
 
-    def draw(self, drawable=None, *args, **kwargs):
+    def draw(self, renderer=None, *args, **kwargs):
         'Derived classes drawing method'
-        if drawable is None: drawable = self._drawable
-        if drawable is None: return
-        self._draw(drawable, *args, **kwargs)
+        if renderer is None: renderer = self.renderer
+        if renderer is None: return
+        self.renderer = renderer
+        
+        self._draw(renderer, *args, **kwargs)
 
-    def _draw(self, drawable, *args, **kwargs):
+    def _draw(self, renderer, *args, **kwargs):
         'Derived classes drawing method'
         raise NotImplementedError, 'Derived must override'
 

@@ -48,10 +48,10 @@ class Tick(Artist):
         Artist.__init__(self, axes.dpi, axes.bbox)
         self.axes = axes
 
-        self.tick1line = self._get_default_tick1line(loc, size)
-        self.tick2line = self._get_default_tick2line(loc, size)
-        self.gridline = self._get_default_gridline(loc)        
-        self.label = self._get_default_text(loc, label)
+        self.tick1line = self._get_tick1line(loc, size)
+        self.tick2line = self._get_tick2line(loc, size)
+        self.gridline = self._get_gridline(loc)        
+        self.label = self._get_text(loc, label)
         self.label.set_clip_on( False )
         self.gridOn = gridOn
         self.tick1On = tick1On
@@ -60,19 +60,19 @@ class Tick(Artist):
         self._loc = loc
         self._size = size
         
-    def _get_default_text(self, loc, label):
+    def _get_text(self, loc, label):
         'Get the default Text instance'
         raise NotImplementedError('Derived must override')
 
-    def _get_default_tick1line(self, loc, size):
+    def _get_tick1line(self, loc, size):
         'Get the default line2D instance for tick1'
         raise NotImplementedError('Derived must override')
 
-    def _get_default_tick2line(self, loc, size):
+    def _get_tick2line(self, loc, size):
         'Get the default line2D instance for tick2'
         raise NotImplementedError('Derived must override')
 
-    def _get_default_gridline(self, loc):
+    def _get_gridline(self, loc):
         'Get the default grid Line2d instance for this tick'
         raise NotImplementedError('Derived must override')
 
@@ -108,7 +108,7 @@ class XTick(Tick):
     the label text and the grid line
     """
 
-    def _get_default_text(self, loc, label):
+    def _get_text(self, loc, label):
         'Get the default Text instance'
         # the y loc is 3 points below the min of y axis
         top = self.bbox.y.get_refmin() - self.dpi*RRef(3/72.0)
@@ -116,46 +116,49 @@ class XTick(Tick):
             dpi=self.dpi, 
             bbox=self.bbox,
             x=loc,
-            y=top,  
+            y=top,
             fontsize=10,
             verticalalignment='top',
             horizontalalignment='center',
             transx = self.axes.xaxis.transData,
-            # transy is default, idenity transform
+            # transy is default, identity transform
             )
         return text
 
         
-    def _get_default_tick1line(self, loc, size):
+    def _get_tick1line(self, loc, size):
         'Get the default line2D instance'
 
         line = Line2D( self.dpi, self.bbox,
                        xdata=(loc, loc), ydata=(0, size),
                        color='k',
+                       antialiased=False, 
                        transx = self.axes.xaxis.transData,
                        transy = self.axes.yaxis.get_pts_transform(),
                        )
         line.set_data_clipping(False)
         return line
 
-    def _get_default_tick2line(self, loc, size):
+    def _get_tick2line(self, loc, size):
         'Get the default line2D instance'
         offset = self.axes.yaxis.displaylim.get_refmax()
         ytrans = self.axes.yaxis.get_pts_transform(offset)
         line = Line2D( self.dpi, self.bbox,
                        xdata=(loc, loc), ydata=(-size, 0),
                        color='k',
+                       antialiased=False, 
                        transx = self.axes.xaxis.transData,
                        transy = ytrans,
                        )
         line.set_data_clipping(False)
         return line
 
-    def _get_default_gridline(self, loc):
+    def _get_gridline(self, loc):
         'Get the default line2D instance'
         line = Line2D( self.dpi, self.bbox,
                        xdata=(loc, loc), ydata=(0, 1),
                        color='k', linestyle=':',
+                       antialiased=False, 
                        transx = self.axes.xaxis.transData,
                        transy = self.axes.yaxis.transAxis,
                        )
@@ -181,7 +184,7 @@ class YTick(Tick):
     the label text and the grid line
     """
     # how far from the y axis line the right of the ticklabel are
-    def _get_default_text(self, loc, label):
+    def _get_text(self, loc, label):
         'Get the default Text instance'
         right = self.bbox.x.get_refmin() - self.dpi*RRef(3/72.0)
         return Text(
@@ -198,33 +201,39 @@ class YTick(Tick):
             )
         return text
 
-    def _get_default_tick1line(self, loc, size):
+    def _get_tick1line(self, loc, size):
         'Get the default line2D instance'
         line = Line2D( self.dpi, self.bbox,
                        (0, size), (loc, loc), color='k',
+                       antialiased=False, 
                        transx = self.axes.xaxis.get_pts_transform(),
                        transy = self.axes.yaxis.transData,
                        )
         line.set_data_clipping(False)
         return line
 
-    def _get_default_tick2line(self, loc, size):
+    def _get_tick2line(self, loc, size):
         'Get the default line2D instance'
-        offset = self.axes.xaxis.displaylim.get_refmax()
+
+        # size points to the left of the xaxis max
+        offset = self.axes.xaxis.displaylim.get_refmax() - self.dpi*RRef(size/72.0)
         xtrans = self.axes.xaxis.get_pts_transform(offset)
 
         line = Line2D( self.dpi, self.bbox,
-                       (1-size,1), (loc, loc), color='k',
+                       (0, size), (loc, loc), color='k',
+                       antialiased=False, 
                        transx = xtrans,
                        transy = self.axes.yaxis.transData,
                        )
+        line.set_data_clipping(False)
         return line
 
-    def _get_default_gridline(self, loc):
+    def _get_gridline(self, loc):
         'Get the default line2D instance'
         line = Line2D( self.dpi, self.bbox,
                        xdata=(0,1), ydata=(loc,loc), 
                        color='k', linestyle=':',
+                       antialiased=False, 
                        transx = self.axes.xaxis.transAxis,
                        transy = self.axes.yaxis.transData,
                        )
@@ -308,9 +317,9 @@ class Axis(Artist):
         Call only after xaxis and yaxis have been initialized in axes
         since the trasnforms require both
         """
-        self._label = self._get_default_label()
+        self._label = self._get_label()
         self._label.set_clip_on( False )
-        self._ticks = [self._get_default_tick() for i in range(20)]
+        self._ticks = [self._get_tick() for i in range(20)]
 
     def _draw(self, renderer, *args, **kwargs):
         'Draw the axis lines, grid lines, tick lines and labels'
@@ -373,8 +382,10 @@ class Axis(Artist):
 
         # use exponential formatting for really big or small numbers,
         # else use float
-        if abs(x) < 1e-4: fmt = '%1.3e'
-        elif abs(x) > 1e5: fmt = '%1.3e'
+        if d < 1e-4: fmt = '%1.3e'
+        elif d > 1e5: fmt = '%1.3e'
+        elif d > 10 : fmt = '%1.1f'
+        elif d > 1 : fmt = '%1.2f'
         else: fmt = '%1.3f'
         s =  fmt % x
 
@@ -409,7 +420,7 @@ class Axis(Artist):
         dots =  Dots( self.dpi)
         return TransformSize(cm, dots, offset, transOffset)
 
-    def _get_default_label(self):
+    def _get_label(self):
         raise NotImplementedError('Derived must override')
 
     def _get_display_lim(self):
@@ -543,7 +554,7 @@ class Axis(Artist):
         """
         if len(self._ticks)<numticks:
             for i in range(numticks-len(self._ticks)):
-                tick = self._get_default_tick()
+                tick = self._get_tick()
                 if self._gridOn: tick.gridOn = True
                 for attr, val in self._setChildAttrs.items():
                     tick.set_child_attr(attr, val)
@@ -617,14 +628,14 @@ class Axis(Artist):
 class XAxis(Axis):
     __name__ = 'xaxis'
 
-    def _get_default_tick(self):
+    def _get_tick(self):
         return XTick(self.axes, 0, '')
 
-    def _get_default_label(self):
+    def _get_label(self):
         label = Text(
             self.dpi, 
             self.bbox, 
-            x = 0.5,       # centered
+            x = 0.5,               # centered
             y = self.LABELPAD,     # rel coords under axis line
             fontsize=12,
             verticalalignment='top',
@@ -655,11 +666,11 @@ class XAxis(Axis):
 class YAxis(Axis):
     __name__ = 'yaxis'
 
-    def _get_default_tick(self):
+    def _get_tick(self):
         return YTick(self.axes, 0, '')
 
 
-    def _get_default_label(self):
+    def _get_label(self):
         label = Text(
             dpi=self.dpi,
             bbox = self.bbox, 

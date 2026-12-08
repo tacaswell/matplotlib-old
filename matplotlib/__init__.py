@@ -112,15 +112,14 @@ import distutils.sysconfig
 
 # Allow command line access to the backend with -d (matlab compatible
 # flag)
+_backend = 'GTK'                # the default backend
+if hasattr(sys,'argv'):         # mod_python doesn't have argv attr
+    for s in sys.argv[1:]:
+        if s.startswith('-d'):  # look for a -d flag
+            _backend = s[2:].strip()
+            break
 
-for s in sys.argv[1:]:
-    if s.startswith('-d'):
-        _backend = s[2:].strip()
-        break
-else:  # default to the old standby
-    _backend = 'GTK'
-
-_knownBackends = {'PS':1, 'GTK':1, 'Template':1, 'GD':1, 'WX':1,}
+_knownBackends = {'PS':1, 'GTK':1, 'GTKGD':1, 'Template':1, 'GD':1, 'WX':1,}
 
 def use(arg):
     """
@@ -176,23 +175,4 @@ def is_interactive():
     return _interactive
     
 
-
-def switch_backends(fig, FigClass):
-    """
-    fig is a Figure instance; instantiate an instance of FigClass,
-    where FigClass is derived from matplotlib.backend_bases.FigureBase
-
-    This is used for backend switching, eg, to instantiate a FigurePS
-    from a FigureGTK.  Note, deep copying is not done, so any changes
-    to one of the instances (eg, setting figure size or line props),
-    will be reflected in the other
-    """
-    newfig = FigClass(fig.figsize, fig.dpi.get(), fig.facecolor, fig.edgecolor)
-    # override bbox and dpi to preserve refs in axes, etc
-    newfig.bbox = fig.bbox
-    newfig.dpi = fig.dpi
-    newfig.axes = fig.axes
-    newfig._text = fig._text
-
-    return newfig
 

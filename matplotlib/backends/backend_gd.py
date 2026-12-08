@@ -2,30 +2,48 @@
 A gd backend http://newcenturycomputers.net/projects/gdmodule.html
 """
 
+
 from __future__ import division
 import sys, os, math
 
 try: import gd
 except ImportError:
     print >>sys.stderr, 'You must first install the gd module http://newcenturycomputers.net/projects/gdmodule.html'
+    sys.exit()
 
+def gd_requirements_failed():
+    'Print a message about the required gd version and quit'
+
+    error_msg_gd( """\
+You must use gd 2.0.21 (or later) from http://www.boutell.com/gd and
+gdmodule-0.52 (or later) from
+http://newcenturycomputers.net/projects/gdmodule.html
+""")
+    sys.exit()
+        
+    
 from matplotlib.backend_bases import RendererBase, \
-     GraphicsContextBase, FigureBase, FigureManagerBase,\
+     GraphicsContextBase, FigureManagerBase, FigureCanvasBase,\
      error_msg, arg_to_rgb
 
 from matplotlib._matlab_helpers import Gcf
-from matplotlib.transforms import Bound1D, Bound2D, Transform
+from matplotlib.cbook import enumerate, True, False, pieces
+from matplotlib.figure import Figure
+from matplotlib.transforms import Bound2D
 from matplotlib import get_data_path
-SCREENDPI = 75  # constant GD uses for screen DPI
 
-def error_msg_template(msg, *args):
+PIXELS_PER_INCH = 96  # constant GD uses for screen DPI
+
+def error_msg_gd(msg, *args):
     """
     Signal an error condition -- in a GUI, popup a error dialog
     """
     print >>sys.stderr, 'Error:', msg
-    sys.exit()
 
-    
+def round(x):
+    return int(math.floor(x+0.5))
+
+
 class RendererGD(RendererBase):
     """
     The renderer handles all the drawing primitives using a graphics
@@ -56,13 +74,13 @@ class RendererGD(RendererBase):
         size = t.get_fontsize()
         font = fontManager.findfont(fontname, fontweight, fontangle)
 
-        scale = t.dpi.get()/72.0
+        scale = self.get_text_scale(t)
         try:
             llx, lly, lrx, lry, urx, ury, ulx, uly = \
                  self.im.get_bounding_rect(
                 font, scale*size, 0.0, (0,0), text)
         except ValueError:
-            error_msg('Could not load font %s.  Try setting GDFONTPATH to include this font' % fontname)
+            error_msg_gd('Could not load font %s.  Try setting GDFONTPATH to include this font' % fontname)
             
         w = lrx - llx
         h = lly - uly
@@ -94,13 +112,11 @@ class RendererGD(RendererBase):
 
 
 
-
     def draw_arc(self, gc, faceColor, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
         from 0.0 to 360.0
         """
-        # todo: are angles in degrees or radians?
         color = self.get_gd_color( gc.get_rgb() )
         center = int(x), self.height-int(y)
         wh = int(width), int(height)
@@ -111,26 +127,29 @@ class RendererGD(RendererBase):
         if faceColor is not None:
             color = self.get_gd_color( arg_to_rgb(faceColor) )
             self.im.fill( center, color )
+        self.flush_clip()
 
     def draw_line(self, gc, x1, y1, x2, y2):
         """
         Draw a single line from x1,y1 to x2,y2
         """
-        self._set_gd_style(gc)        
+        style = self._set_gd_style(gc)        
         self.im.line((int(x1),self.height-int(y1)),
                      (int(x2), self.height-int(y2)),
-                     gd.gdStyled)
-    
+                     style)
+        self.flush_clip()
+        
     def draw_lines(self, gc, x, y):
         """
         x and y are equal length arrays, draw lines connecting each
         point in x, y
         """
-        self._set_gd_style(gc)
+
+        style = self._set_gd_style(gc)
         points = [ (int(thisx),self.height-int(thisy))
                    for thisx,thisy in zip(x,y)]
-        self.im.lines(points, gd.gdStyled)
-
+        self.im.lines(points, style)
+        self.flush_clip()
 
 
 
@@ -140,7 +159,7 @@ class RendererGD(RendererBase):
         """
         self.im.setPixel((int(x),self.height-int(y)),
                          self.get_gd_color( gc.get_rgb() ))
-
+        self.flush_clip()
 
 
     
@@ -161,7 +180,8 @@ class RendererGD(RendererBase):
 
         if color != faceColor:
             self.im.polygon(points, color)
-            
+        self.flush_clip()
+        
     def draw_rectangle(self, gc, faceColor, x, y, width, height):
         """
         Draw a rectangle at lower left x,y with width and height
@@ -172,15 +192,16 @@ class RendererGD(RendererBase):
         lb = int(x), self.height-int(y)
         ur = int(x+width), self.height-int((y+height))
         color = self.get_gd_color( gc.get_rgb() )
-
         
         if faceColor is not None:
-            faceColor = self.get_gd_color( arg_to_rgb(faceColor) )
+            rgb = arg_to_rgb(faceColor)
+            faceColor = self.get_gd_color( rgb )
             self.im.filledRectangle(ur, lb, faceColor)
 
         if color != faceColor:
             self.im.rectangle(ur, lb, color)
-
+        self.flush_clip()
+            
     def draw_text(self, gc, x, y, t):
         """
         Render the text using the RendererGD instance
@@ -202,22 +223,32 @@ class RendererGD(RendererBase):
         if t.get_rotation()=='vertical': angle=math.pi/2.0
         else: angle = 0
 
-        scale = t.dpi.get()/SCREENDPI
+        scale = self.get_text_scale(t)
         self.im.string_ft(font, scale*size, angle,
                             (x, y), text, color)
+        self.flush_clip()
+
     def finish(self):
         pass
         #self.im.writePng( file('xx.png', 'w') )
 
     
+    def flush_clip(self):
+        imw, imh = self.im.size()
+        lb = 0, 0
+        ur = imw, imh
+        self.im.setClip(lb, ur)        
+
+
     def get_gd_color(self, rgb):
         """
         RGB is a unit RGB tuple, return a gd color
         """
 
+        
         try: return self._cached[rgb]
         except KeyError: pass
-        
+
         r,g,b = rgb
         color = self.im.colorAllocate( (int(r*255),int(g*255),int(b*255)) )
 
@@ -225,7 +256,7 @@ class RendererGD(RendererBase):
             return math.sqrt( (p1[0]-p2[0])**2 + (p1[1]-p2[1])**2 + (p1[2]-p2[2])**2)
         if color==-1:
             
-            print >>sys.stderr, 'Unable to allocate color %1.3f, %1.3f, %1.3f; using nearest neighbor' % (r, g, b)
+            error_msg_gd('Unable to allocate color %1.3f, %1.3f, %1.3f; using nearest neighbor' % (r, g, b))
             items = self._cached.items()
             distances = [ (dist(rgb, tup), color) for tup, color  in items]
             distances.sort()
@@ -252,7 +283,7 @@ class RendererGD(RendererBase):
         x = int(x+ox)
         y = int(y+oy)
 
-        scale = t.dpi.get()/SCREENDPI
+        scale = self.get_text_scale(t)
         llx, lly, lrx, lry, urx, ury, ulx, uly = self.im.get_bounding_rect(
             font, scale*size, 0, (int(x),int(y)), text) 
         w = lrx - llx
@@ -264,26 +295,50 @@ class RendererGD(RendererBase):
         return bbox
     
 
+    def get_text_scale(self, t):
+        """
+        Return the scale factor for fontsize taking screendpi and pixels per
+        inch into account
+        """
+        return t.dpi.get()/PIXELS_PER_INCH
+    
     def new_gc(self):
         """
         Return an instance of a GraphicsContextGD
         """
-        #size = self.im.size()
-        #return GraphicsContextGD( gd.image(size) )
-        return GraphicsContextGD( self.im )
+        return GraphicsContextGD( self.im, self.dpi )
 
     def _set_gd_style(self, gc):
         color = self.get_gd_color( gc.get_rgb() )
         offset, dashes = gc.get_dashes()
 
         if dashes is not None:
-            dashes = self.dpi.get()/72.0*dashes
+            pixels = gc.points_to_pixels(dashes)
+            #print dashes, pixels
             style = []
-            for on, off in zip(dashes[:-1], dashes[1:]):
-                style.extend([color]*int(on))
-                style.extend([gd.gdTransparent]*int(off))
-        else: style=[color]
-        self.im.setStyle(style)
+            for on, off in pieces(pixels):
+                #print 'before:', on, off
+                if on<1: on = 1
+                else: on = round(on)
+                if off<1: off = 1
+                else: off = round(off)
+                #print 'after:', on, off
+
+                style.extend([color]*on)
+                style.extend([gd.gdTransparent]*off)
+            #print style
+            #print
+            self.im.setStyle(style)
+            return gd.gdStyled
+        else:
+            if gc.get_antialiased():
+                self.im.setAntiAliased(color)
+                return gd.gdAntiAliased
+            else:
+                self.im.setStyle([color])
+                return gd.gdStyled
+
+
 
         
 class GraphicsContextGD(GraphicsContextBase):
@@ -292,88 +347,38 @@ class GraphicsContextGD(GraphicsContextBase):
     the gtk and postscript backends for examples of mapping the
     graphics context attributes (cap styles, join styles, line widths,
     colors) to a particular backend.      """
-    def __init__(self, im):
+    def __init__(self, im, dpi):
         """
         Initialize with a gd image
         """
         GraphicsContextBase.__init__(self)
         self.im = im
+        self.dpi = dpi
         
+    def points_to_pixels(self, points):
+        return points*PIXELS_PER_INCH/72.0*self.dpi.get()/72.0
+        
+
+    def set_clip_rectangle(self, rectangle):
+        GraphicsContextBase.set_clip_rectangle(self, rectangle)
+        x,y,w,h = rectangle
+        imw, imh = self.im.size()
+        lb = int(x), imh-int(y)
+        ur = int(x+w), imh-int(y+h)
+        self.im.setClip(lb, ur)        
+
     def set_linestyle(self, style):
         GraphicsContextBase.set_linestyle(self, style)
         offset, dashes = self._dashd[style]
         self.set_dashes(offset, dashes)
 
+    def set_linewidth(self, lw):
+        GraphicsContextBase.set_linewidth(self, lw)
+        pixels = self.points_to_pixels(lw)
+        if pixels<1: pixels = 1
+        else: pixels = round(pixels)
+        self.im.setThickness(pixels)
               
-class FigureGD(FigureBase):
-    """
-    The figure is the main object -- it contains the Axes and Text,
-    which in turn contain lines, patches, and more text
-    """
-    def __init__(self, figsize, dpi, facecolor='w', edgecolor='w'):
-        dpi = 72.0/SCREENDPI*dpi
-        FigureBase.__init__(self, figsize, dpi, facecolor, edgecolor)
-        self._isRealized = False
-
-        white = 1,1,1
-        self._figurePatch.set_facecolor( white )
-        self._figurePatch.set_edgecolor( white)
-
-    def draw(self, renderer, *args, **kwargs):
-        """
-        Render the figure using RendererGD instance renderer
-        """
-        # draw the figure bounding box, perhaps none for white figure
-
-        self._figurePatch.draw(renderer)
-
-        # render the axes
-        for a in self.axes:
-            a.draw(renderer)
-
-        # render the figure text
-        for t in self._text:
-            t.draw(renderer)
-    
-    def print_figure(self, filename, dpi):
-        """
-        Render the figure to hardcopy using self.renderer as the
-        renderer if neccessary
-
-        # todo -- how should we handle dpi?
-        """
-        dpi = 72.0/SCREENDPI*dpi
-        oldDPI = self.dpi.get()
-        scale = dpi/oldDPI
-        xmax = self.bbox.x.max()
-        ymax = self.bbox.y.max()
-        self.bbox.x.set_max(scale*xmax)
-        self.bbox.y.set_max(scale*ymax)
-        
-        self.dpi.set(dpi)
-        left, bottom, width, height = self.bbox.get_bounds()
-        im = gd.image((int(width), int(height)))
-        renderer = RendererGD(im, self.dpi)
-        for a in self.axes:
-            a.set_child_attr('_im', im)
-            a.resize()
-
-        for t in self._text:
-            t.set_child_attr('_im', im)
-            
-        self.draw(renderer)
-        renderer.finish()
-
-        basename, ext = os.path.splitext(filename)
-        if not len(ext): filename += '.png'
-        im.writePng( file(filename, 'wb') )
-        # todo allow write jpg based on identified extension
-        # allow write to ps based on extension
-
-
-
-
-        
 ########################################################################
 #    
 # The following functions and classes are for matlab compatibility
@@ -381,9 +386,6 @@ class FigureGD(FigureBase):
 #
 ########################################################################
 
-def draw_if_interactive():  pass
-
-def show(): pass
 
 def new_figure_manager(num, figsize, dpi):
     """
@@ -391,10 +393,65 @@ def new_figure_manager(num, figsize, dpi):
     backends, you'll need to instantiate a new window and embed
     the figure in it.
     """
-    thisFig = FigureGD(figsize, dpi)
-    figwin = FigureManagerGD(thisFig, num)
-    return figwin
+    thisFig = Figure(figsize, dpi)
+    canvas = FigureCanvasGD(thisFig)
+    manager = FigureManagerGD(canvas, num)
+    return manager
 
+
+class FigureCanvasGD(FigureCanvasBase):
+    
+    def print_figure(self, filename, dpi, facecolor='w', edgecolor='w'):
+        """
+        Render the figure to hardcopy using self.renderer as the
+        renderer if neccessary
+
+        """
+        origfacecolor = self.figure.get_facecolor()
+        origedgecolor = self.figure.get_edgecolor()
+        self.figure.set_facecolor(facecolor)
+        self.figure.set_edgecolor(edgecolor)
+
+        im = self.draw_image(dpi)
+
+        basename, ext = os.path.splitext(filename)
+        if not len(ext): filename += '.png'
+        im.writePng( file(filename, 'wb') )
+        self.figure.set_facecolor(origfacecolor)
+        self.figure.set_edgecolor(origedgecolor)
+
+    def draw(self): pass
+
+    def draw_image(self, dpi):
+        """
+        Draw to a gd image and return the image instance
+        
+        """
+
+        oldDPI = self.figure.dpi.get()
+        scale = dpi/oldDPI
+        xmin, xmax = self.figure.bbox.x.bounds()
+        ymin, ymax = self.figure.bbox.y.bounds()
+
+
+        self.figure.bbox.x.set_max(scale*xmax)
+        self.figure.bbox.y.set_max(scale*ymax)
+        
+        self.figure.dpi.set(dpi)
+        left, bottom, width, height = self.figure.bbox.get_bounds()
+        im = gd.image((int(width), int(height)))
+
+        if not hasattr(im, 'setAntiAliased'):
+            gd_requirements_failed()
+        renderer = RendererGD(im, self.figure.dpi)
+        for a in self.figure.axes:  a.resize()
+
+        self.figure.draw(renderer)
+        renderer.finish()
+        self.figure.bbox.x.set_max(xmax)
+        self.figure.bbox.y.set_max(ymax)
+
+        return im
 
 class FigureManagerGD(FigureManagerBase):
     """
@@ -456,13 +513,13 @@ class FontManager:
         return default
 
     def get_default_font(self, fontname):
-        print >>sys.stderr, 'Could not find requested font %s\n' % fontname + \
-        'Please set environment var GDFONTPATH to point to your true type fonts (*.ttf)'
+        error_msg_gd('Could not find requested font %s\n' % fontname + 
+                     'Please set environment var GDFONTPATH to point to your true type fonts (*.ttf)')
 
         if fontname.lower()=='vera':
-            error_msg('Could not find any fonts or the default Vera\n' +
+            error_msg_gd('Could not find any fonts or the default Vera\n' +
                       'Please check your GDFONTPATH')
-        print >>sys.stderr, 'Could not find %s; falling back on Vera' % fontname
+        error_msg_gd('Could not find %s; falling back on Vera' % fontname)
         return os.path.join(get_data_path(),  'Vera.ttf')
 
 
@@ -475,6 +532,5 @@ fontManager = FontManager()
 ########################################################################
 
 FigureManager = FigureManagerGD
-Figure = FigureGD
-error_msg = error_msg_template
+error_msg = error_msg_gd
          

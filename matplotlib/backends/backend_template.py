@@ -54,11 +54,14 @@ REQUIREMENTS
 import sys
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, FigureManagerBase, error_msg
+     FigureManagerBase, FigureCanvasBase, error_msg
 
-from matplotlib.cbook import True, False
-from matplotlib.transforms import Bound1D, Bound2D, Transform
 from matplotlib.artist import DPI
+from matplotlib.cbook import enumerate, True, False
+from matplotlib.figure import Figure
+from matplotlib.transforms import Bound1D, Bound2D, Transform
+
+
 
 def error_msg_template(msg, *args):
     """
@@ -173,59 +176,8 @@ class GraphicsContextTemplate(GraphicsContextBase):
     """
     pass
               
-class FigureTemplate(FigureBase):
-    """
-    The figure is the main object -- it contains the Axes and Text,
-    which in turn contain lines, patches, and more text
 
-    GUI implementers will probably want to look at FigureGTK in
-    backend_gtk.py for examples of handling events with respect to
-    matplotlib.
-    """
-    def __init__(self, figsize, dpi):
-        FigureBase.__init__(self, figsize, dpi)
-        self._isRealized = False
         
-    def draw(self, renderer=None, *args, **kwargs):
-        """
-        Render the figure using RendererTemplate instance renderer
-        """
-        # at the least, you'll want to do some version of the following
-
-        # the renderer instance is saved so that redraws can be qued
-        # and the print_figure instance has access to the last
-        # renderer
-
-        if renderer is not None: self.renderer = renderer
-        else: renderer=self.renderer
-        if renderer is None: return
-
-        # draw the figure bounding box, perhaps none for white figure
-        self._figurePatch.draw(renderer)
-
-        # render the axes
-        for a in self.axes:
-            a.draw(renderer)
-
-        # render the figure text
-        for t in self._text:
-            t.draw(renderer)
-    
-    def print_figure(self, filename, dpi=300):
-        """
-        Render the figure to hardcopy using self.renderer as the
-        renderer if neccessary
-        """
-        pass
-
-    def realize(self, *args):
-        """
-        This method will be called when the system is ready to draw,
-        eg when a GUI window is realized
-        """
-        self._isRealized = True  
-        renderer = RendererTemplate()
-        self.draw(renderer)
         
 ########################################################################
 #    
@@ -250,22 +202,80 @@ def show():
     handle interactive versus batch mode
     """
     for manager in Gcf.get_all_fig_managers():
-        manager.figure.realize()
+        manager.canvas.realize()
 
 
 def new_figure_manager(num, figsize, dpi):
     """
     Create a new figure manager instance
     """
-    thisFig = FigureTemplate(figsize, dpi)
-    manager = FigureManagerTemplate(thisFig, num)
+    thisFig = Figure(figsize, dpi)
+    canvas = FigureCanvasTemplate(thisFig)
+    manager = FigureManagerTemplate(canvas, num)
     return manager
 
 
-class FigureManagerTemplate(FigureManagerBase):
-    'GUIs need to override'
-    pass
+class FigureCanvasTemplate(FigureCanvasBase):
+    """
+    The canvas the figure renders into.  Calls the draw and print fig
+    methods, creates the renderers, etc...
 
+    Public attribute
+
+      figure - A Figure instance
+    """
+
+    def draw(self):
+        """
+        Draw the figure using the renderer
+        """
+        renderer = RendererTemplate()
+        self.figure.draw(renderer)
+        
+    def print_figure(self, filename, dpi=300, facecolor='w', edgecolor='w'):
+        """
+        Render the figure to hardcopy.  Set the figure patch face and
+        edge colors.  This is useful because some of the GUIs have a
+        gray figure face color background and you'll probably want to
+        override this on hardcopy
+        """
+        # set the new parameters
+        origDPI = self.figure.dpi.get()
+        origfacecolor = self.figure.get_facecolor()
+        origedgecolor = self.figure.get_edgecolor()
+        self.figure.dpi.set(dpi)
+        self.figure.set_facecolor(facecolor)
+        self.figure.set_edgecolor(edgecolor)        
+
+        # draw it
+        for a in self.figure.axes: a.resize()
+        renderer = RendererTemplate()
+        self.figure.draw(renderer)
+        # do something to save to hardcopy
+
+        # restore the new params and redraw the screen if necessary
+        self.figure.dpi.set(origDPI)
+        self.figure.set_facecolor(origfacecolor)
+        self.figure.set_edgecolor(origedgecolor)
+        for a in self.figure.axes: a.resize()
+        self.draw()
+        
+    def realize(self, *args):
+        """
+        This method will be called when the system is ready to draw,
+        eg when a GUI window is realized
+        """
+        self._isRealized = True  
+        renderer = RendererTemplate()
+        self.draw(renderer)
+    
+class FigureManagerTemplate(FigureManagerBase):
+    """
+    Wrap everything up into a window for the matlab interface
+
+    For non interactive backends, the base class does all the work
+    """
+    pass
 
 ########################################################################
 #    
@@ -275,6 +285,5 @@ class FigureManagerTemplate(FigureManagerBase):
 
 
 FigureManager = FigureManagerTemplate
-Figure = FigureTemplate
 error_msg = error_msg_template
          

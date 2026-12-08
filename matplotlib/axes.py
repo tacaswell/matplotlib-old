@@ -3,8 +3,8 @@ from __future__ import division, generators
 import math, sys
 
 import MLab
-from Numeric import arange, array, asarray, ones, zeros, \
-     nonzero, take, Float, transpose, log10, reshape, PyObject
+from Numeric import absolute, arange, array, asarray, ones, transpose, \
+     log10, Float
 
 import mlab
 from artist import Artist
@@ -13,11 +13,10 @@ from cbook import iterable, is_string_like, flatten, enumerate, True, False
 from colormap import ColormapJet
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
-from mlab import linspace, meshgrid
+from mlab import meshgrid
 from patches import Rectangle, Circle
 from text import Text, _process_text_args
-from transforms import Bound1D, Bound2D, Transform, bound2d_all,\
-     transform_bound2d, inverse_transform_bound2d
+from transforms import Bound2D, Transform
 
 
 
@@ -263,62 +262,100 @@ class Axes(Artist):
         pass
 
 
-    def bar(self, x, y, width=0.8, color='b',
-            yerr=None, xerr=None, capsize=3):
+    def bar(self, left, height, width=0.8, bottom=0,
+            color='b', yerr=None, xerr=None, capsize=3
+            ):
         """
-        Make a bar plot with rectangles at x, x+width, 0, y
-        x and y are Numeric arrays
+        BAR(left, height)
+        
+        Make a bar plot with rectangles at
+          left, left+width, 0, height
+        left and height are Numeric arrays
 
         Return value is a list of Rectangle patch instances
+
+        BAR(left, height, width, bottom,
+            color, yerr, xerr, capsize, yoff)
 
         xerr and yerr, if not None, will be used to generate errorbars
         on the bar chart
 
-        color can be a matplotlib color string or tuple, or it can be
-        a len(x) list of matplotlib color strings or tuples
+        color specifies the color of the bar
+
+        capsize determines the length in points of the error bar caps
+
+        
+        The optional arguments color, width and bottom can be either
+        scalars or len(x) sequences
+
+        This enables you to use bar as the basis for stacked bar
+        charts, or candlestick plots
         """
-        x = asarray(x)
-        y = asarray(y)
+
+        
+        left = asarray(left)
+        height = asarray(height)
+
         patches = []
-        #if color looks like a color string or RGB tuple, then repeat
-        #it by len(x)
+
+
+        # if color looks like a color string, and RGB tuple or a
+        # scalar, then repeat it by len(x)
         if (is_string_like(color) or
-            (iterable(color) and len(color)==3 and len(x)!=3) ) :
-            colors = [color]*len(x)
-        elif iterable(color) and len(color)==len(x):
-            colors = color
+            (iterable(color) and len(color)==3 and len(x)!=3) or
+            not iterable(color)):
+            color = [color]*len(left)
+
+
+        if not iterable(bottom):
+            bottom = array([bottom]*len(left), Float)
         else:
-            raise ValueError('color must be a color string or an RGB tuple or a len(x) list of colors')
-            
-        for thisX,thisY, color in zip(x,y, colors):
-            r = Rectangle(
-                self.dpi, self.bbox,
-                xy=(thisX,0), width=width, height=thisY,
-                facecolor=color,
-                transx = self.xaxis.transData, 
-                transy = self.yaxis.transData, 
+            bottom = asarray(bottom)
+        if not iterable(width):
+            width = array([width]*len(left), Float)
+        else:
+            width = asarray(width)
 
-                )
-            self._patches.append(r)
-            patches.append(r)
+        N = len(left)
+        assert len(bottom)==N, 'bar arg bottom must be len(left)'
+        assert len(width)==N, 'bar arg width must be len(left) or scalar'
+        assert len(height)==N, 'bar arg height must be len(left) or scalar'
+        assert len(color)==N, 'bar arg color must be len(left) or scalar'
 
-        self.xaxis.datalim.update(x-width)
-        self.xaxis.datalim.update(x+width)
-        self.yaxis.datalim.update(y)
-        self.yaxis.datalim.update([0])
-
-
-        if xerr is not None or yerr is not None:
-            l1, l2 = self.errorbar(x+width/2, y, yerr=yerr, xerr=xerr,
-                                   fmt='o', capsize=capsize)
-            for line in l1:
-                line.set_markerfacecolor('k')
-                line.set_markeredgecolor('k')
-
+        self.xaxis.datalim.update(left)
+        self.xaxis.datalim.update(left+width)
+        self.yaxis.datalim.update(bottom)
+        self.yaxis.datalim.update(bottom+height)
 
         self.xaxis.autoscale_view()
         self.yaxis.autoscale_view()
 
+
+        args = zip(left, bottom, width, height, color)
+        for l, b, w, h, c in args:            
+            if h<0:
+                b += h
+                h = abs(h)
+            r = Rectangle(
+                self.dpi, self.bbox,
+                xy=(l, b), width=w, height=h,
+                facecolor=c,
+                transx = self.xaxis.transData, 
+                transy = self.yaxis.transData, 
+                )
+
+            self._patches.append(r)
+            patches.append(r)
+ 
+
+        if xerr is not None or yerr is not None:
+            l1, l2 = self.errorbar(
+                left+0.5*width, bottom+height,
+                yerr=yerr, xerr=xerr,
+                fmt='o', capsize=capsize)
+            for line in l1:
+                line.set_markerfacecolor('k')
+                line.set_markeredgecolor('k')
         return patches
 
 
@@ -584,7 +621,10 @@ class Axes(Artist):
             artists.append(self._legend)
         return artists
     
-        
+
+    def get_lines(self):
+        return self._lines
+    
     def get_xaxis(self):
         "Return the XAxis instance"
         return self.xaxis
@@ -857,10 +897,6 @@ class Axes(Artist):
         cmax = MLab.max(MLab.max(C))
 
         patches = []
-        #cvec = reshape(C, (Nx*Ny, ))
-        #colors = array(cmap.get_colors(cvec, cmin, cmax), typecode=PyObject)
-        #print colors.shape, Nx, Ny, Nx*Ny
-        #C = reshape(colors, (Nx, Ny, 3))
         
         for i in range(Nx-1):
             for j in range(Ny-1):

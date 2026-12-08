@@ -7,12 +7,11 @@ from __future__ import division
 import sys
 from Numeric import array
 
-from artist import Artist, DPI
+
 from axes import Axes, Subplot
 from patches import Rectangle
 from cbook import is_string_like, enumerate, True, False
-from text import Text, _process_text_args
-from transforms import Bound1D, Bound2D, Transform, BinOp
+
 
 colors = {
     'b' : (0.0, 0.0, 1.0),
@@ -34,19 +33,15 @@ def arg_to_rgb(arg):
     used
     """
 
-
-    # see if it looks like rgb.  If so, just return arg
-    try: float(arg[2])
-    except: pass
-    else: return arg
-
-
     try: float(arg)
     except: 
         if is_string_like(arg) and len(arg)==7 and arg[0]=='#':
-            #print 'hex string:', arg
             return  hex2color(arg)
-        else: 
+        else:
+            # see if it looks like rgb.  If so, just return arg
+            try: float(arg[2])
+            except: pass
+            else: return arg
             return colors.get(arg, (0.0, 0.0, 0.0))
     else:
         if arg>=0 and arg<=1:
@@ -55,6 +50,7 @@ def arg_to_rgb(arg):
             msg = 'Floating point color arg must be between 0 and 1\n' +\
                   'Found %1.2f' % arg
             error_msg(msg)
+
 
 
 
@@ -144,7 +140,7 @@ class GraphicsContextBase:
         'solid'   : (None, None),
         'dashed'  : (0, array([6.0, 6.0])),
         'dashdot' : (0, array([3.0, 5.0, 1.0, 5.0])),
-        'dotted'  : (0, array([1.0, 2.0]))
+        'dotted'  : (0, array([1.0, 3.0]))
               }
 
     def __init__(self):
@@ -155,7 +151,11 @@ class GraphicsContextBase:
         self._dashes = None, None
         self._cliprect = None
         self._linestyle = 'solid'
+        self._antialiased = True
 
+    def get_antialiased(self):
+        "Return true if the object shuold try to do antialiased rendering"
+        return self._antialiased
 
     def get_clip_rectangle(self):
         """
@@ -198,6 +198,12 @@ class GraphicsContextBase:
         matlab format string, a html hex color string, or a rgb tuple
         """
         return self._rgb
+
+    def set_antialiased(self, b):
+        """
+        True if object should be drawn with antialiased rendering
+        """            
+        self._antialiased = b
 
     def set_clip_rectangle(self, rectangle):
         """
@@ -287,77 +293,55 @@ class GraphicsContextBase:
         
         
         
-class FigureBase:
-    def __init__(self, figsize, dpi, facecolor=0.75, edgecolor='k'):
-        """
-        paper size is a w,h tuple in inches
-        DPI is dots per inch 
-        """
-        self.figsize = figsize
-        self.bbox = Bound2D(0, 0, figsize[0]*dpi, figsize[1]*dpi)
+class FigureCanvasBase:
+    """
+    The canvas the figure renders into.
 
-        self.dpi = DPI(dpi)
-        self.facecolor = facecolor
-        self.edgecolor = edgecolor
+    Public attribute
+
+      figure - A Figure instance
+    """
+    def __init__(self, figure):
+        self.figure = figure
         
-        self.axes = []
-        self.renderer = None
-        self._text=[]
-        
-        self._figurePatch = Rectangle(
-            self.dpi, self.bbox, 
-            (0,0), 1, 1,
-            facecolor=facecolor, edgecolor=edgecolor,
-            transx = Transform( Bound1D(0,1), self.bbox.x),
-            transy = Transform( Bound1D(0,1), self.bbox.y),
-            )
-        
-
-    def add_axis(self, a):
-        self.axes.append(a)
-        a.set_clip_on(False)
-    def clear(self):
-        self.axes = []
-        self.draw()
-        
-    def draw(self, renderer=None, *args, **kwargs):
+    def draw(self):
         """
-        Render the figure using Renderer instance renderer
+        Render the figure
         """
-        pass  # derived must override 
+        pass
 
-    def get_axes(self):
-        return self.axes
-
-
-
-    def realize(self, *args):
+    def print_figure(self, filename, dpi=300, facecolor='w', edgecolor='w'):
         """
-        This method will be called when the system is ready to draw,
-        eg when a GUI window is realized
+        Render the figure to hardcopy.  Set the figure patch face and
+        edge colors.  This is useful because some of the GUIs have a
+        gray figure face color background and you'll probably want to
+        override this on hardcopy
         """
-        pass   # derived must override
+        pass
 
-
-    def text(self, x, y, s, *args, **kwargs):
+    def switch_backends(self, FigureCanvasClass):
         """
-        Add text to figure at location x,y (relative 0-1 coords) See
-        the help for Axis text for the meaning of the other arguments
-        """
+        instantiate an instance of FigureCanvasClass
 
-        override = _process_text_args({}, *args, **kwargs)
-        t = Text(
-            self.dpi, self.bbox,
-            x=x, y=y, text=s,
-            transx = Transform(Bound1D(0,1), self.bbox.x),
-            transy = Transform(Bound1D(0,1), self.bbox.y),
-            **override)
-        self._text.append(t)
-        return t
+        This is used for backend switching, eg, to instantiate a
+        FigureCanvasPS from a FigureCanvasGTK.  Note, deep copying is
+        not done, so any changes to one of the instances (eg, setting
+        figure size or line props), will be reflected in the other
+        """
+        newCanvas = FigureCanvasClass(self.figure)
+        return newCanvas
+
 
 class FigureManagerBase:
-    def __init__(self, figure, num):
-        self.figure = figure
+    """
+    Helper class for matlab mode, wraps everything up into a neat bundle
+
+    Public attibutes
+    canvas - A FigureCanvas instance
+    num    - The figure number
+    """
+    def __init__(self, canvas, num):
+        self.canvas = canvas
         self.num = num
         self.axes = {}
 
@@ -368,8 +352,8 @@ class FigureManagerBase:
         if self.axes.has_key(args):
             self.currentAxis = self.axes[args]
         else:
-            a = Subplot(self.figure, *args, **kwargs)
-            self.figure.add_axis(a)
+            a = Subplot(self.canvas.figure, *args, **kwargs)
+            self.canvas.figure.add_axis(a)
             self.axes[args] = a
             self.currentAxis = a
             return a
@@ -383,8 +367,8 @@ class FigureManagerBase:
             self.currentAxis = self.axes[rect]
             return self.currentAxis
         else:
-            a = Axes(self.figure, position=rect, axisbg=axisbg)
-            self.figure.add_axis(a)
+            a = Axes(self.canvas.figure, position=rect, axisbg=axisbg)
+            self.canvas.figure.add_axis(a)
             self.axes[rect] = a
             self.currentAxis = a
             return a
@@ -399,6 +383,7 @@ class FigureManagerBase:
             self.add_subplot(111)
             return self.currentAxis
 
+
     def set_current_axes(self, a):
         """
         Set the current axes to be a
@@ -409,8 +394,6 @@ class FigureManagerBase:
 
     def destroy(self):
         pass
-
-
 
 
 def error_msg(msg, *args, **kwargs):

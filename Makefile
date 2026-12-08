@@ -1,7 +1,16 @@
 # Makefile for matplotlib
 # Copyright (C) 2003  <jdhunter@ace.bsd.uchicago.edu>
-# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.13 2004/01/27 16:18:08 jdh2358 Exp $
+# $Header: /cvsroot/matplotlib/matplotlib/Makefile,v 1.16 2004/01/30 19:58:53 jdh2358 Exp $
 # $Log: Makefile,v $
+# Revision 1.16  2004/01/30 19:58:53  jdh2358
+# update...
+#
+# Revision 1.15  2004/01/30 18:20:55  jdh2358
+# renamed backend_gtk2 to backend_gtkgd
+#
+# Revision 1.14  2004/01/29 19:26:46  jdh2358
+# added API_CHANGES to htdocs
+#
 # Revision 1.13  2004/01/27 16:18:08  jdh2358
 # updated README and INSTALL
 #
@@ -51,23 +60,25 @@ DISTFILES = API_CHANGES KNOWN_BUGS INSTALL README TODO LICENSE	\
 	MANIFEST.in matplotlib examples setup.py
 
 MODULES =                                       \
-        matplotlib.afm				\
-	matplotlib.axis				\
-	matplotlib.axes				\
 	matplotlib.artist			\
+	matplotlib.axes				\
+	matplotlib.axis				\
 	matplotlib.backend_bases		\
-	matplotlib.cbook			\
-	matplotlib.legend			\
-	matplotlib.lines			\
-	matplotlib.patches			\
-	matplotlib.matlab			\
-	matplotlib.mlab				\
-	matplotlib.text				\
-	matplotlib.transforms			\
-	matplotlib.backends.backend_gtk		\
 	matplotlib.backends.backend_gd		\
+	matplotlib.backends.backend_gtk		\
+	matplotlib.backends.backend_gtkgd		\
 	matplotlib.backends.backend_ps		\
 	matplotlib.backends.backend_template	\
+	matplotlib.cbook			\
+	matplotlib.figure			\
+	matplotlib.legend			\
+	matplotlib.lines			\
+	matplotlib.matlab			\
+	matplotlib.mlab				\
+	matplotlib.patches			\
+	matplotlib.text				\
+	matplotlib.transforms			\
+        matplotlib.afm				\
         matplotlib.backends.backend_wx
 
 RELEASE = matplotlib-${VERSION}
@@ -76,12 +87,13 @@ RELEASE = matplotlib-${VERSION}
 clean: 
 	${PYTHON} setup.py clean;\
 	find . \( -name "*~" -o -name "*.pyc" \) | xargs rm -f;\
-	find examples \(-o -name "*.png" -o -name "*.ps"  -o -name "*.jpg" -o -name "*.eps" \) | xargs rm -f
+	find examples \( -name "*.png" -o -name "*.ps"  -o -name "*.jpg" -o -name "*.eps" \) | xargs rm -f
 
 htmldocs: 
 	rm -rf htdocs/matplotlib;\
 	cp -a matplotlib htdocs/;\
 	cp examples/*.py htdocs/examples;\
+	cp API_CHANGES htdocs/
 	rm -f docs/*.html;\
 	${PYDOC} -w ${MODULES};\
 	mv *.html docs/

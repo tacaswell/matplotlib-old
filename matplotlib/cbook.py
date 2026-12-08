@@ -3,7 +3,7 @@ A collection of utility functions and classes.  Many (but not all)
 from the Python Cookbook -- hence the name cbook
 """
 from __future__ import generators
-import re, os, errno, sys
+import re, os, errno, sys, StringIO, traceback
 
 
 major, minor1, minor2, s, tmp = sys.version_info
@@ -328,3 +328,19 @@ def get_recursive_filelist(args):
     return [f for f in files if not os.path.islink(f)]
 
 
+
+def pieces(seq, num=2):
+   "Break up the seq into num tuples"
+   start = 0
+   while 1:
+      item = seq[start:start+num]
+      if not item: break
+      yield item
+      start += num
+
+def exception_to_str(s = None):
+
+   sh = StringIO.StringIO()
+   if s is not None: print >>sh, s
+   traceback.print_exc(file=sh)
+   return sh.getvalue()

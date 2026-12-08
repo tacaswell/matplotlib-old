@@ -127,7 +127,7 @@ The unittest code for the transforms module is unit/transforms_unit.py
 """
 from __future__ import division
 import sys
-from Numeric import array, asarray, log10, take, nonzero, arange
+from Numeric import array, asarray, log10, take, nonzero
 from cbook import iterable
 
 
@@ -225,8 +225,11 @@ class RRef:
 class BinOp(RRef):
     'A read only ref that handles binary ops of refs'
     def __init__(self, ref1, ref2, func=binadd):
+        assert(isinstance(ref1, RRef))
+        assert(isinstance(ref2, RRef))
         self.ref1 = ref1
         self.ref2 = ref2
+        
         self.func = func
 
     def get(self):

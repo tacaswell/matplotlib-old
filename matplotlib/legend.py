@@ -144,7 +144,7 @@ class Legend(Artist):
             x, y = label.get_position()
             x -= self.HANDLELEN + self.HANDLETEXTSEP
             if isinstance(handle, Line2D):
-                ydata = (y-HEIGHT/2)*ones(self._xdata.shape, typecode=Float)
+                ydata = (y-HEIGHT/2)*ones(self._xdata.shape, Float)
                 legline = Line2D(self.dpi, self.bbox, self._xdata, ydata,
                                  transx=self.transx, transy=self.transy)
                 legline.copy_properties(handle)

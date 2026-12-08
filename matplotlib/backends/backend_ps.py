@@ -7,14 +7,16 @@ from cStringIO import StringIO
 import sys, os
 
 
-from matplotlib.cbook import iterable, is_string_like, flatten, enumerate
-from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
-     FigureBase, FigureManagerBase, arg_to_rgb
-from matplotlib.text import Text
-from matplotlib._matlab_helpers import Gcf
-
 from matplotlib.afm import AFM
-from matplotlib.cbook import is_string_like, get_recursive_filelist, True, False
+from matplotlib.backend_bases import RendererBase, GraphicsContextBase,\
+     FigureManagerBase, FigureCanvasBase, arg_to_rgb
+
+from matplotlib.cbook import iterable, is_string_like, flatten, enumerate,\
+     get_recursive_filelist, True, False
+
+from matplotlib.figure import Figure
+from matplotlib._matlab_helpers import Gcf
+from matplotlib.text import Text
 from matplotlib.transforms import Bound1D, Bound2D, Transform
 from matplotlib import get_data_path
 
@@ -252,80 +254,6 @@ class GraphicsContextPS(GraphicsContextBase):
         offset, dashes = self._dashd[style]
         self.set_dashes(offset, dashes)
 
-              
-class FigurePS(FigureBase):
-    
-    def __init__(self, *args, **kwargs):
-        FigureBase.__init__(self, *args, **kwargs)
-        self._figurePatch.set_facecolor('w')
-        self._figurePatch.set_edgecolor('w')
-                      
-    def add_axis(self, a):
-        FigureBase.add_axis(self, a)
-
-    def draw(self, renderer=None, *args, **kwargs):
-        if renderer is None: renderer=self.renderer
-        if renderer is None: return 
-
-        self._figurePatch.draw(renderer)
-
-        for a in self.axes:
-            a.resize()
-            a.draw(renderer)
-
-        for t in self._text:
-            t.draw(renderer)
-
-        self._renderer = renderer
-
-    def print_figure(self, filename, dpi):
-        'dpi is ignored for PS output, it is set depends on the output device'
-        # ignore dpi for ps
-
-        # center the figure on the paper
-        xo = self.dpi.get()*0.5*(defaultPaperSize[0] - self.figsize[0])
-        yo = self.dpi.get()*0.5*(defaultPaperSize[1] - self.figsize[1])
-
-
-        basename, ext = os.path.splitext(filename)
-        if not len(ext): filename += '.ps'
-
-        self._pswriter = StringIO()
-
-        if ext.lower().startswith('.ep'):
-
-            # looks like encapsulated postscript
-            bounds = self.bbox.get_bounds()
-            llx = bounds[0] + xo
-            lly = bounds[1] + yo
-            urx = llx + bounds[2]
-            ury = lly + bounds[3]
-            bboxstr = '%%BoundingBox:    %d %d %d %d' % (llx, lly, urx, ury)
-            pstype = 'PS-Adobe-3.0 EPSF-3.0'
-        else:
-            pstype = 'PS'
-            bboxstr = ''
-
-        self._pswriter.write(_psProlog % (pstype, bboxstr))
-        self._pswriter.write(_psDefs)
-        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
-            
-        self.renderer = RendererPS(self._pswriter)
-        self.draw(self.renderer)
-        self.renderer.finish()
-
-            
-        try: fh = file(filename, 'w')
-        except IOError:
-            error_msg_ps('Could not open %s for writing' % filename)
-            return
-        print >>fh, self._renderer.get_ps()
-        
-    def realize(self, *args):
-        pass
-
-
-
 def draw_if_interactive():
     pass
 
@@ -340,16 +268,72 @@ def show():
 
 
 def new_figure_manager(num, figsize, dpi):
-    thisFig = FigurePS(figsize, 72)
-    figwin = FigureManagerPS(thisFig, num)
-    return figwin
+    thisFig = Figure(figsize, 72)
+    canvas = FigureCanvasPS(thisFig)
+    manager = FigureManagerPS(canvas, num)
+    return manager
 
+class FigureCanvasPS(FigureCanvasBase):
+
+    def draw(self):
+        pass
+    
+    def print_figure(self, filename, dpi, facecolor='w', edgecolor='w'):
+        'dpi is ignored for PS output, it depends on the output device'
+        # ignore dpi for ps
+
+        # center the figure on the paper
+        xo = self.figure.dpi.get()*0.5*(defaultPaperSize[0] - self.figure.figsize[0])
+        yo = self.figure.dpi.get()*0.5*(defaultPaperSize[1] - self.figure.figsize[1])
+
+        origfacecolor = self.figure.get_facecolor()
+        origedgecolor = self.figure.get_edgecolor()
+        self.figure.set_facecolor(facecolor)
+        self.figure.set_edgecolor(edgecolor)
+
+
+        basename, ext = os.path.splitext(filename)
+        if not len(ext): filename += '.ps'
+
+        self._pswriter = StringIO()
+
+        if ext.lower().startswith('.ep'):
+
+            # looks like encapsulated postscript
+            bounds = self.figure.bbox.get_bounds()
+            llx = bounds[0] + xo
+            lly = bounds[1] + yo
+            urx = llx + bounds[2]
+            ury = lly + bounds[3]
+            bboxstr = '%%BoundingBox:    %d %d %d %d' % (llx, lly, urx, ury)
+            pstype = 'PS-Adobe-3.0 EPSF-3.0'
+        else:
+            pstype = 'PS'
+            bboxstr = ''
+
+        self._pswriter.write(_psProlog % (pstype, bboxstr))
+        self._pswriter.write(_psDefs)
+        self._pswriter.write('%1.3f %1.3f translate\n' % (xo,yo))
+            
+        renderer = RendererPS(self._pswriter)
+        self.figure.draw(renderer)
+        renderer.finish()
+
+            
+        try: fh = file(filename, 'w')
+        except IOError:
+            error_msg_ps('Could not open %s for writing' % filename)
+            return
+        print >>fh, renderer.get_ps()
+        self.figure.set_facecolor(origfacecolor)
+        self.figure.set_edgecolor(origedgecolor)
+
+    
 class FigureManagerPS(FigureManagerBase):
     pass
 
     
 FigureManager = FigureManagerPS
-Figure = FigurePS
 error_msg = error_msg_ps
 
 class FontManager:

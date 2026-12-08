@@ -3,6 +3,7 @@ Figure and Axes text
 """
 from __future__ import division
 from artist import Artist
+from cbook import True, False, enumerate
 from transforms import Transform
 
 

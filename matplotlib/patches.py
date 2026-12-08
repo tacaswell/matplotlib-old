@@ -2,9 +2,8 @@ from __future__ import division
 
 from Numeric import array, arange, sin, cos, pi, Float
 from artist import Artist
-from cbook import True, False
-from transforms import Bound1D, Bound2D, Transform, transform_bound2d, \
-     inverse_transform_bound2d
+from cbook import True, False, enumerate
+from transforms import Bound2D, Transform
 
 class Patch(Artist):
     """
@@ -27,15 +26,22 @@ class Patch(Artist):
         self._edgecolor = edgecolor
         self._facecolor = facecolor
         self.fill = fill
-        self._linewidth=1
+        self._linewidth=0.5
         self.transx = transx
         self.transy = transy
 
+        
     def copy_properties(self, other):
         self._edgecolor = other._edgecolor
         self._facecolor = other._facecolor
         self.fill = other.fill
         self._linewidth= other._linewidth
+
+    def get_edgecolor(self):
+        return self._edgecolor
+
+    def get_facecolor(self):
+        return self._facecolor
         
     def get_linewidth(self):
         return self._linewidth
@@ -133,6 +139,7 @@ class Rectangle(Patch):
             faceColor = None
         else:
             faceColor = self._facecolor
+        #print l, b, w, h
         renderer.draw_rectangle(gc, faceColor, l, b, w, h)
 
         

@@ -6,7 +6,7 @@ exist in matlab(TM) but have proven themselves to be useful nonetheless.
 The majority of them, however, have matlab analogs
 
 _Plotting commands
-
+  arrow     - add an arrow to the axes
   axes      - Create a new axes
   axhline   - draw a horizontal line across axes
   axvline   - draw a vertical line across axes
@@ -294,7 +294,7 @@ from matplotlib.mlab import linspace, window_hanning, window_none,\
         sqrtm, prctile, center_matrix, meshgrid, rk4, exp_safe, amap,\
         sum_flat, mean_flat, rms_flat, l1norm, l2norm, norm, frange,\
         diagonal_matrix, base_repr, binary_repr, log2, ispower2,\
-        bivariate_normal, load, save
+        bivariate_normal, load, save, stineman_interp
 
 
 """
@@ -334,8 +334,17 @@ def _shift_string(s):
         lines[i] = line[min(nshift, nwhite):]
     return ''.join(lines)
 
+from colorbar import colorbar_doc
+def colorbar(mappable = None, cax=None,**kw):
+    if mappable is None:
+        mappable = gci()
+    ret = gcf().colorbar(mappable, cax = cax, **kw)
+    draw_if_interactive()
+    return ret
+colorbar.__doc__ = colorbar_doc
 
-def colorbar(mappable = None,
+
+def colorbar_classic(mappable = None,
              cax=None,
              orientation='vertical',
              tickfmt='%1.1f',
@@ -382,7 +391,7 @@ def colorbar(mappable = None,
     """
     if mappable is None:
         mappable = gci()
-    ret = gcf().colorbar(mappable, cax = cax,
+    ret = gcf().colorbar_classic(mappable, cax = cax,
                          orientation = orientation,
                          tickfmt = tickfmt,
                          cspacing=cspacing,
@@ -575,29 +584,32 @@ def axis(*v, **kwargs):
     """
     Set/Get the axis properties::
 
-        axis()  returns the current axis as a length a length 4 vector
+        v = axis()  returns the current axes as v = [xmin, xmax, ymin, ymax]
 
-        axis(v) where v = [xmin, xmax, ymin, ymax] sets the min and max of the x
-            and y axis limits
+        axis(v) where v = [xmin, xmax, ymin, ymax] sets the min and max
+          of the x and y axes
 
         axis('off') turns off the axis lines and labels
 
-        axis('equal') changes limits of x or y axis such that equal
-          tick mark increments are equal in size. This makes a
-          circle look like a circle, for example. This is persistent.
-          For example, when axis limits are changed after this command,
-          the scale remains equal
+        axis('equal') changes limits of x or y axis so that equal
+          increments of x and y have the same length; a circle
+          is circular.
 
-        axis('scaled') makes scale equal, changes lengths of axes while
-          keeping limits of x and y axes fixed. Keeps lower left hand corner
-          in original position. Fixes axis limits.
+        axis('scaled') achieves the same result by changing the
+          dimensions of the plot box instead of the axis data
+          limits.
 
-        axis('tight') changes limits x and y axis such that all data is
+        axis('tight') changes x and y axis limits such that all data is
           shown. If all data is already shown, it will move it to the center
           of the figure without modifying (xmax-xmin) or (ymax-ymin). Note
-          this is slightly different than in matlab. Fixes axis limits.
+          this is slightly different than in matlab.
 
-        axis('normal') sets the axis to normal, i.e. turns equal scale off
+        axis('image') is 'scaled' with the axis limits equal to the
+          data limits.
+
+        axis('auto') or 'normal' (deprecated) restores default behavior;
+          axis limits are automatically scaled to make the data fit
+          comfortably within the plot box.
 
        if len(*v)==0, you can pass in xmin, xmax, ymin, ymax as kwargs
        selectively to alter just those limits w/o changing the others.
@@ -607,50 +619,10 @@ def axis(*v, **kwargs):
 
     """
     ax = gca()
-    if len(v)==1 and is_string_like(v[0]):
-        s = v[0]
-        if s.lower()=='on': ax.set_axis_on()
-        elif s.lower()=='off': ax.set_axis_off()
-        elif s.lower()=='equal':
-            ax.set_aspect('equal')
-            draw_if_interactive()
-        elif s.lower()=='tight':
-            ax.autoscale_view()
-            ax.set_autoscale_on(False)
-            draw_if_interactive()
-        elif s.lower()=='scaled':
-            ax.set_autoscale_on(False)
-            ax.set_aspect('scaled',True)
-            draw_if_interactive()
-        elif s.lower()=='normal':
-            ax.set_autoscale_on(True)
-            ax.set_aspect('normal')
-        else:
-            raise ValueError('Unrecognized string %s to axis; try on or off' % s)
-        xmin, xmax = ax.get_xlim()
-        ymin, ymax = ax.get_ylim()
-        draw_if_interactive()
-        return xmin, xmax, ymin, ymax
-
-    try: v[0]
-    except IndexError:
-        xmin, xmax = ax.set_xlim(**kwargs)
-        ymin, ymax = ax.set_ylim(**kwargs)
-        draw_if_interactive()
-        return [xmin, xmax, ymin, ymax]
-
-    v = v[0]
-    if len(v) != 4:
-        raise ValueError('v must contain [xmin xmax ymin ymax]')
-
-
-    ax.set_xlim([v[0], v[1]])
-    ax.set_ylim([v[2], v[3]])
-    if ax.get_aspect() == 'equal':
-        ax.set_aspect( 'equal', True )
-
+    v = ax.axis(*v, **kwargs)
     draw_if_interactive()
     return v
+
 
 def axes(*args, **kwargs):
     """
@@ -865,7 +837,7 @@ def figure(num=None, # autoincrement if None, else integer from 1-N
     If you are creating many figures, make sure you explicitly call "close"
     on the figures you are not using, because this will enable pylab
     to properly clean up the memory.
-    
+
     kwargs:
 
       figsize - width x height in inches; defaults to rc figure.figsize
@@ -939,6 +911,11 @@ def gci():
 gci._current = None
 
 
+def sci(im):
+    """
+    Set the current image (the target of colormap commands like jet, hot or clim)
+    """
+    gci._current = im
 
 
 def hold(b=None):
@@ -1449,14 +1426,9 @@ def matshow(*args,**kw):
 
     ax.xaxis.tick_top()
     ax.title.set_y(1.05) # raise it up a bit for tick top
-
+    kw['aspect'] = 'auto'
     # imshow call: use 'lower' origin (we'll flip axes later)
     kw['origin'] = 'lower'
-    # Also set a 'free' aspect ratio b/c we've already done our best to fix
-    # it, while preserving the dimension sanity checks.  At this point, if a
-    # bit of rescaling is needed, so be it.  Otherwise, we'd get the nasty
-    # white bands we're working so hard to prevent.
-    kw['aspect'] = 'free'
     # Unless overridden, don't interpolate
     kw.setdefault('interpolation','nearest')
     # All other keywords go through to imshow.
@@ -1543,6 +1515,27 @@ def box(on=None):
 
 ### The following functions were autogenerated by the boilerplate.py
 ### script.  They are simple wrappers around the Axes methods of the
+
+# This function was autogenerated by boilerplate.py.  Do not edit as
+# changes will be lost
+def arrow(*args, **kwargs):
+    # allow callers to override the hold state by passing hold=True|False
+    b = ishold()
+    h = popd(kwargs, 'hold', None)
+    if h is not None:
+        hold(h)
+    try:
+        ret =  gca().arrow(*args, **kwargs)
+        draw_if_interactive()
+    except:
+        hold(b)
+        raise
+
+    hold(b)
+    return ret
+if Axes.arrow.__doc__ is not None:
+    arrow.__doc__ = _shift_string(Axes.arrow.__doc__) + """
+Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -1670,7 +1663,6 @@ if Axes.barh.__doc__ is not None:
     barh.__doc__ = _shift_string(Axes.barh.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
-
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
 def boxplot(*args, **kwargs):
@@ -1727,6 +1719,7 @@ def clabel(*args, **kwargs):
     except:
         hold(b)
         raise
+
     hold(b)
     return ret
 if Axes.clabel.__doc__ is not None:

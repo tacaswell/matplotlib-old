@@ -1,4 +1,6 @@
 #include <functional>
+#include <limits>
+
 #include "_transforms.h"
 #include "mplutils.h"
 #include "MPL_isnan.h"
@@ -9,6 +11,7 @@
 #   ifdef NUMERIC
 #       include "Numeric/arrayobject.h"
 #   else
+#       define PY_ARRAY_TYPES_PREFIX NumPy
 #       include "numpy/arrayobject.h"
 #   endif
 #endif
@@ -778,7 +781,7 @@ Transformation::inverse_xy_tup(const Py::Tuple & args) {
     if (!_frozen) eval_scalars();
   }
   catch(...) {
-    throw Py::ValueError("Domain error on invser_xy_tup");
+    throw Py::ValueError("Domain error on inverse_xy_tup");
   }
 
 
@@ -922,6 +925,8 @@ Transformation::numerix_x_y(const Py::Tuple & args, const Py::Dict &kwargs) {
     throw Py::RuntimeError("Could not create return x array");
   }
 
+  double nan = std::numeric_limits<float>::quiet_NaN();
+
   for (size_t i=0; i< Nx; ++i) {
 
     double thisx = *(double *)(x->data + i*x->strides[0]);
@@ -931,7 +936,9 @@ Transformation::numerix_x_y(const Py::Tuple & args, const Py::Dict &kwargs) {
       this->operator()(thisx, thisy);
     }
     catch(...) {
-      throw Py::ValueError("Domain error on Transformation::numerix_x_y");
+      xy.first = nan;
+      xy.second = nan;
+      //throw Py::ValueError("Domain error on Transformation::numerix_x_y");
     }
 
     *(double *)(retx->data + i*retx->strides[0]) = xy.first;
@@ -1018,26 +1025,40 @@ Transformation::nonlinear_only_numerix(const Py::Tuple & args, const Py::Dict &k
 
     double thisx = *(double *)(x->data + i*x->strides[0]);
     double thisy = *(double *)(y->data + i*y->strides[0]);
-    try {
-      this->nonlinear_only_api(&thisx, &thisy);
-    }
-    catch(...) {
-
+    if (MPL_isnan64(thisx) || MPL_isnan64(thisy)) {
       if (returnMask) {
 	*(unsigned char *)(retmask->data + i*retmask->strides[0]) = 0;
-	*(double *)(retx->data + i*retx->strides[0]) = 0.0;
-	*(double *)(rety->data + i*rety->strides[0]) = 0.0;
-	continue;
       }
-      else {
-	throw Py::ValueError("Domain error on this->nonlinear_only_api(&thisx, &thisy) in Transformation::nonlinear_only_numerix");
+      double MPLnan; // don't require C99 math features - find our own nan
+      if (MPL_isnan64(thisx)) { 
+	MPLnan=thisx;
+      } else {
+	MPLnan=thisy;
       }
-    }
+      *(double *)(retx->data + i*retx->strides[0]) = MPLnan;
+      *(double *)(rety->data + i*rety->strides[0]) = MPLnan;
+    } else {
+      try {
+	this->nonlinear_only_api(&thisx, &thisy);
+      }
+      catch(...) {
+	
+	if (returnMask) {
+	  *(unsigned char *)(retmask->data + i*retmask->strides[0]) = 0;
+	  *(double *)(retx->data + i*retx->strides[0]) = 0.0;
+	  *(double *)(rety->data + i*rety->strides[0]) = 0.0;
+	  continue;
+	}
+	else {
+	  throw Py::ValueError("Domain error on this->nonlinear_only_api(&thisx, &thisy) in Transformation::nonlinear_only_numerix");
+	}
+      }
 
-    *(double *)(retx->data + i*retx->strides[0]) = thisx;
-    *(double *)(rety->data + i*rety->strides[0]) = thisy;
-    if (returnMask) {
-      *(unsigned char *)(retmask->data + i*retmask->strides[0]) = 1;
+      *(double *)(retx->data + i*retx->strides[0]) = thisx;
+      *(double *)(rety->data + i*rety->strides[0]) = thisy;
+      if (returnMask) {
+	*(unsigned char *)(retmask->data + i*retmask->strides[0]) = 1;
+      }
     }
 
   }
@@ -1681,8 +1702,8 @@ Affine::eval_scalars(void) {
   else {
     double scale = 1.0/det;
     _iaval = scale*_dval;
-    _ibval = scale*_cval;
-    _icval = -scale*_bval;
+    _ibval = -scale*_bval;
+    _icval = -scale*_cval;
     _idval = scale*_aval;
   }
 

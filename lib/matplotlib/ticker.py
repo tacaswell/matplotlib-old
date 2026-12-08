@@ -171,11 +171,18 @@ class FixedFormatter(Formatter):
         seq[i] regardless of x.  Otherwise return ''
         """
         self.seq = seq
+        self.offset_string = ''
 
     def __call__(self, x, pos=None):
         'Return the format for tick val x at position pos'
         if pos is None or pos>=len(self.seq): return ''
         else: return self.seq[pos]
+
+    def get_offset(self):
+        return self.offset_string
+
+    def set_offset_string(self, ofs):
+        self.offset_string = ofs
 
 class FuncFormatter(Formatter):
     """
@@ -199,7 +206,6 @@ class FormatStrFormatter(Formatter):
     def __call__(self, x, pos=None):
         'Return the format for tick val x at position pos'
         return self.fmt % x
-
 
 class OldScalarFormatter(Formatter):
     """
@@ -251,7 +257,8 @@ class ScalarFormatter(Formatter):
         # for example: [1+1e-9,1+2e-9,1+3e-9]
         # useMathText will render the offset an scientific notation in mathtext
         self._useOffset = useOffset
-        self._useMathText = useMathText or rcParams['text.usetex']
+        self._usetex = rcParams['text.usetex']
+        self._useMathText = useMathText
         self.offset = 0
         self.orderOfMagnitude = 0
         self.format = ''
@@ -263,10 +270,11 @@ class ScalarFormatter(Formatter):
         else:
             return self.pprint_val(x)
 
-    def format_data(self,value):
+    def format_data(self,value,sign=False,mathtext=False):
         'return a formatted string representation of a number'
-        s = '%1.4e'% value
-        return self._formatSciNotation(s)
+        if sign: s = '%+1.10e'% value
+        else: s = '%1.10e'% value
+        return self._formatSciNotation(s,mathtext=mathtext)
 
     def get_offset(self):
         """Return scientific notation, plus offset"""
@@ -275,12 +283,16 @@ class ScalarFormatter(Formatter):
             offsetStr = ''
             sciNotStr = ''
             if self.offset:
-                p = ('+%1.10e'% self.offset).replace('+-','-')
-                offsetStr = self._formatSciNotation(p,mathtext=self._useMathText)
+                if self._usetex or self._useMathText:
+                    offsetStr = self.format_data(self.offset, sign=True, mathtext=True)
+                else:
+                    offsetStr = self.format_data(self.offset, sign=True, mathtext=False)
             if self.orderOfMagnitude:
-                if self._useMathText: sciNotStr = r'{\times}10^{%d}'% self.orderOfMagnitude
-                else: sciNotStr = 'x1e%d'% self.orderOfMagnitude
-            if self._useMathText: return ''.join(('$',sciNotStr,offsetStr,'$'))
+                if self._usetex or self._useMathText:
+                    sciNotStr = r'{\times}'+self.format_data(10**self.orderOfMagnitude, mathtext=True)
+                else:
+                    sciNotStr = 'x1e%+d'% self.orderOfMagnitude
+            if self._useMathText or self._usetex: return ''.join(('$',sciNotStr,offsetStr,'$'))
             else: return ''.join((sciNotStr,offsetStr))
         else: return ''
 
@@ -298,12 +310,14 @@ class ScalarFormatter(Formatter):
         # offset of 20,001 is 20,000, for example
         locs = self.locs
 
-        if locs is None or not len(locs):
+        if locs is None or not len(locs) or range == 0:
             self.offset = 0
+            return
         ave_loc = mean(locs)
         if ave_loc: # dont want to take log10(0)
             ave_oom = math.floor(math.log10(mean(absolute(locs))))
             range_oom = math.floor(math.log10(range))
+
             if absolute(ave_oom-range_oom) >= 3: # four sig-figs
                 if ave_loc < 0:
                     self.offset = math.ceil(amax(locs)/10**range_oom)*10**range_oom
@@ -341,7 +355,7 @@ class ScalarFormatter(Formatter):
         if absolute(xp) < 1e-8: xp = 0
         return self.format % xp
 
-    def _formatSciNotation(self,s,mathtext=False):
+    def _formatSciNotation(self,s, mathtext=False):
         # transform 1e+004 into 1e4, for example
         tup = s.split('e')
         try:
@@ -349,8 +363,20 @@ class ScalarFormatter(Formatter):
             sign = tup[1][0].replace('+', '')
             exponent = tup[1][1:].lstrip('0')
             if mathtext:
-                res = '%se{%s%s}' %(mantissa, sign, exponent)
-                return res.replace('e{}','').replace('e',r'{\times}10^')
+                if self._usetex:
+                    family = rcParams['font.family']
+                    fontcmd = {'sans-serif' : r'\textsf',
+                               'monospace' : r'\texttt'}.get(family, r'\textrm')
+                    if mantissa=='1':
+                        return r'%s{10}^%s{%s%s}'%(fontcmd, fontcmd, sign, exponent)
+                    else:
+                        return r'%s{%s}{\times}%s{10}^%s{%s%s}'%(fontcmd, mantissa,
+                                                fontcmd, fontcmd, sign, exponent)
+                else:
+                    if mantissa=='1':
+                        return r'10^{%s%s}'%(sign, exponent)
+                    else:
+                        return r'%s{\times}10^{%s%s}'%(mantissa, sign, exponent)
             else:
                 return ('%se%s%s' %(mantissa, sign, exponent)).rstrip('e')
         except IndexError,msg:
@@ -471,10 +497,19 @@ class LogFormatterMathtext(LogFormatter):
         fx = math.log(x)/math.log(b)
         isDecade = self.is_decade(fx)
 
+        usetex = rcParams['text.usetex']
+        if usetex:
+            family = rcParams['font.family']
+            fontcmd = {'sans-serif' : r'\textsf',
+                       'monospace' : r'\texttt'}.get(family, r'\textrm')
 
         if not isDecade and self.labelOnlyBase: s = ''
-        elif not isDecade: s = '$%d^{%.2f}$'% (b, fx)
-        else: s = '$%d^{%d}$'% (b, self.nearest_long(fx))
+        elif not isDecade:
+            if usetex: s = r'%d$^%s{%.2f}$'% (b, fontcmd, fx)
+            else: s = '$%d^{%.2f}$'% (b, fx)
+        else:
+            if usetex: s = r'%d$^%s{%d}$'% (b, fontcmd, self.nearest_long(fx))
+            else: s = r'$%d^{%d}$'% (b, self.nearest_long(fx))
 
         return s
 
@@ -521,7 +556,7 @@ class Locator(TickHelper):
     def nonsingular(self, vmin, vmax, expander=0.001, tiny=1e-6):
         if vmax < vmin:
             vmin, vmax = vmax, vmin
-        if vmax - vmin < max(abs(vmin), abs(vmax)) * tiny:
+        if vmax - vmin <= max(abs(vmin), abs(vmax)) * tiny:
             if vmin==0.0:
                 vmin -= 1
                 vmax += 1
@@ -555,15 +590,25 @@ class IndexLocator(Locator):
 
 class FixedLocator(Locator):
     """
-    Tick locations are fixed
+    Tick locations are fixed.  If nbins is not None,
+    the array of possible positions will be subsampled to
+    keep the number of ticks <= nbins +1.
     """
 
-    def __init__(self, locs):
+    def __init__(self, locs, nbins=None):
         self.locs = locs
+        self.nbins = nbins
+        if self.nbins is not None:
+            self.nbins = max(self.nbins, 2)
 
     def __call__(self):
         'Return the locations of the ticks'
-        return self.locs
+        if self.nbins is None:
+            return self.locs
+        step = max(int(0.99 + len(self.locs) / float(self.nbins)), 1)
+        return self.locs[::step]
+
+
 
 
 class NullLocator(Locator):
@@ -729,10 +774,11 @@ class MultipleLocator(Locator):
 
 def scale_range(vmin, vmax, n = 1, threshold=100):
     dv = abs(vmax - vmin)
-    meanv = 0.5*(vmax+vmin)
-    var = dv/max(abs(vmin), abs(vmax))
-    if var < 1e-12:
+    maxabsv = max(abs(vmin), abs(vmax))
+    if maxabsv == 0 or dv/maxabsv < 1e-12:
         return 1.0, 0.0
+
+    meanv = 0.5*(vmax+vmin)
     if abs(meanv)/dv < threshold:
         offset = 0
     elif meanv > 0:
@@ -824,6 +870,7 @@ class LogLocator(Locator):
         """
         self.base(base)
         self.subs(subs)
+        self.numticks = 15
 
     def base(self,base):
         """
@@ -840,7 +887,8 @@ class LogLocator(Locator):
         else:
             self._subs = array(subs)+0.0
 
-
+    def _set_numticks(self):
+        self.numticks = 15  # todo; be smart here; this is just for dev
 
     def __call__(self):
         'Return the locations of the ticks'
@@ -856,28 +904,22 @@ class LogLocator(Locator):
         ticklocs = []
 
         numdec = math.floor(vmax)-math.ceil(vmin)
+
         if self._subs is None: # autosub
             if numdec>10: subs = array([1.0])
             elif numdec>6: subs = arange(2.0, b, 2.0)
             else: subs = arange(2.0, b)
         else:
             subs = self._subs
-        for decadeStart in b**arange(math.floor(vmin),math.ceil(vmax)):
+
+        stride = 1
+        while numdec/stride+1 > self.numticks:
+            stride += 1
+
+        for decadeStart in b**arange(math.floor(vmin),math.ceil(vmax)+stride, stride):
             ticklocs.extend( subs*decadeStart )
 
-        if(len(subs) and subs[0]==1.0):
-            ticklocs.append(b**math.ceil(vmax))
-
-
-        ticklocs = array(ticklocs)
-        ind = nonzero(logical_and(ticklocs>=b**vmin ,
-                                  ticklocs<=b**vmax))
-
-
-        ticklocs = take(ticklocs,ind)
-        return ticklocs
-
-
+        return array(ticklocs)
 
     def autoscale(self):
         'Try to choose the view limits intelligently'

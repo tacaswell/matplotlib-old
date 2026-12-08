@@ -7,12 +7,15 @@
 #include <cstdio>
 #include <stdexcept>
 #include <png.h>
+#include <time.h>
+#include <algorithm>
 
 
 #include "agg_conv_transform.h"
 #include "agg_conv_curve.h"
 #include "agg_scanline_storage_aa.h"
 #include "agg_scanline_storage_bin.h"
+#include "agg_renderer_primitives.h"
 #include "util/agg_color_conv_rgb8.h"
 
 #include "ft2font.h"
@@ -20,9 +23,9 @@
 #include "_backend_agg.h"
 #include "_transforms.h"
 #include "mplutils.h"
+#include "MPL_isnan.h"
 
 #include "swig_runtime.h"
-
 
 #ifdef NUMARRAY
 #include "numarray/arrayobject.h"
@@ -30,6 +33,7 @@
 #ifdef NUMERIC
 #include "Numeric/arrayobject.h"
 #else
+#define PY_ARRAY_TYPES_PREFIX NumPy
 #include "numpy/arrayobject.h"
 #endif
 #endif
@@ -38,7 +42,7 @@
 
 
 GCAgg::GCAgg(const Py::Object &gc, double dpi, bool snapto) :
-  dpi(dpi), snapto(snapto), isaa(true), linewidth(1.0), alpha(1.0), 
+  dpi(dpi), snapto(snapto), isaa(true), linewidth(1.0), alpha(1.0),
   cliprect(NULL),
   Ndash(0), dashOffset(0.0), dasha(NULL)
 {
@@ -284,24 +288,34 @@ RendererAgg::_fill_and_stroke(VS& path,
   }
 
   //now stroke the edge
-  if (curvy) {
-    curve_t curve(path);
-    agg::conv_stroke<curve_t> stroke(curve);
-    stroke.width(gc.linewidth);
-    stroke.line_cap(gc.cap);
-    stroke.line_join(gc.join);
-    rendererAA->color(gc.color);
-    theRasterizer->add_path(stroke);
+  if (gc.linewidth) {
+    if (curvy) {
+      curve_t curve(path);
+      agg::conv_stroke<curve_t> stroke(curve);
+      stroke.width(gc.linewidth);
+      stroke.line_cap(gc.cap);
+      stroke.line_join(gc.join);
+      theRasterizer->add_path(stroke);
+    }
+    else {
+      agg::conv_stroke<VS> stroke(path);
+      stroke.width(gc.linewidth);
+      stroke.line_cap(gc.cap);
+      stroke.line_join(gc.join);
+      theRasterizer->add_path(stroke);
+    }
+
+    if ( gc.isaa ) {
+      rendererAA->color(gc.color);
+      agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);
+    }
+    else {
+      rendererBin->color(gc.color);
+      agg::render_scanlines(*theRasterizer, *slineBin, *rendererBin);
+    }
   }
-  else {
-    agg::conv_stroke<VS> stroke(path);
-    stroke.width(gc.linewidth);
-    stroke.line_cap(gc.cap);
-    stroke.line_join(gc.join);
-    rendererAA->color(gc.color);
-    theRasterizer->add_path(stroke);
-  }
-  agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);
+
+  //agg::render_scanlines(*theRasterizer, *slineP8, *rendererAA);
 
 }
 
@@ -706,21 +720,15 @@ int RendererAgg::intersectCheck(double yCoord, double x1, double y1, double x2, 
 	return 0;
 }
 
-int RendererAgg::inPolygon(int row, double xAA, double yAA, double xAB, double yAB, double xBA, double yBA, double xBB, double yBB, int col[4])
+int RendererAgg::inPolygon(int row, const double xs[4], const double ys[4], int col[4])
 {
 	int numIntersect = 0;
+	int i;
 	/* Determines the boundaries of the row of pixels that is in the polygon */
 	/* A pixel (x, y) is in the polygon if its center (x+0.5, y+0.5) is */
-	/* This currently only works properly for convex polygons */
 	double ycoord = (double(row) + 0.5);
-	/* check AA-AB line */
-	numIntersect += intersectCheck(ycoord, xAA, yAA, xAB, yAB, col+numIntersect);
-	/* check AB-BB line */
-	numIntersect += intersectCheck(ycoord, xAB, yAB, xBB, yBB, col+numIntersect);
-	/* check BB-BA line */
-	numIntersect += intersectCheck(ycoord, xBB, yBB, xBA, yBA, col+numIntersect);
-	/* check BA-AA line */
-	numIntersect += intersectCheck(ycoord, xBA, yBA, xAA, yAA, col+numIntersect);
+	for(i=0; i<=3; i++)
+		numIntersect += intersectCheck(ycoord, xs[i], ys[i], xs[(i+1)%4], ys[(i+1)%4], col+numIntersect);
 
 	/* reorder if necessary */
 	if (numIntersect == 2 && col[0] > col[1]) std::swap(col[0],col[1]);
@@ -737,21 +745,17 @@ int RendererAgg::inPolygon(int row, double xAA, double yAA, double xAB, double y
 	return numIntersect;
 }
 
-void RendererAgg::DrawQuadMesh(int meshWidth, int meshHeight, const Py::SeqBase<Py::Object> &colors, double xCoords[], double yCoords[])
+void RendererAgg::DrawQuadMesh(int meshWidth, int meshHeight, const agg::rgba8 colorArray[], const double xCoords[], const double yCoords[])
 {
 	/* draw each quadrilateral */
-	agg::rgba8 c;
+	agg::renderer_primitives<agg::renderer_base<agg::pixfmt_rgba32> > lineRen(*rendererBase);
 	int i = 0;
 	int j = 0;
 	int k = 0;
-	double xAA;
-	double yAA;
-	double xAB;
-	double yAB;
-	double xBA;
-	double yBA;
-	double xBB;
-	double yBB;
+	double xs[4];
+	double ys[4];
+	int col[4];
+	int numCol;
 	double ymin;
 	int firstRow;
 	double ymax;
@@ -760,65 +764,76 @@ void RendererAgg::DrawQuadMesh(int meshWidth, int meshHeight, const Py::SeqBase<
 	{
 		for(j=0; j < meshWidth; j++)
 		{
-			xAA = xCoords[(i * (meshWidth + 1)) + j];
-			yAA = yCoords[(i * (meshWidth + 1)) + j];
-			xAB = xCoords[(i * (meshWidth + 1)) + j+1];
-			yAB = yCoords[(i * (meshWidth + 1)) + j+1];
-			xBA = xCoords[((i+1) * (meshWidth + 1)) + j];
-			yBA = yCoords[((i+1) * (meshWidth + 1)) + j];
-			xBB = xCoords[((i+1) * (meshWidth + 1)) + j+1];
-			yBB = yCoords[((i+1) * (meshWidth + 1)) + j+1];
-		 	ymin = yAA;
-			ymin = (yAB < ymin ? yAB : ymin);
-			ymin = (yBA < ymin ? yBA : ymin);
-			ymin = (yBB < ymin ? yBB : ymin);
+			//currTime = clock();
+			xs[0] = xCoords[(i * (meshWidth + 1)) + j];
+			ys[0] = yCoords[(i * (meshWidth + 1)) + j];
+			xs[1] = xCoords[(i * (meshWidth + 1)) + j+1];
+			ys[1] = yCoords[(i * (meshWidth + 1)) + j+1];
+			xs[3] = xCoords[((i+1) * (meshWidth + 1)) + j];
+			ys[3] = yCoords[((i+1) * (meshWidth + 1)) + j];
+			xs[2] = xCoords[((i+1) * (meshWidth + 1)) + j+1];
+			ys[2] = yCoords[((i+1) * (meshWidth + 1)) + j+1];
+		 	ymin = min(min(min(ys[0], ys[1]), ys[2]), ys[3]);
+			ymax = max(max(max(ys[0], ys[1]), ys[2]), ys[3]);
 			firstRow = (int)(ymin);
-			ymax = yAA;
-			ymax = (yAB > ymax ? yAB : ymax);
-			ymax = (yBA > ymax ? yBA : ymax);
-			ymax = (yBB > ymax ? yBB : ymax);
 			lastRow = (int)(ymax);
-			Py::SeqBase<Py::Object> rgba = Py::SeqBase<Py::Object>(colors[(i * meshWidth) + j]);
-			double r = Py::Float(rgba[0]);
-    			double g = Py::Float(rgba[1]);
-    			double b = Py::Float(rgba[2]);
-    			double a = Py::Float(rgba[3]);
-			agg::rgba8 c((int)(255.0*r), (int)(255.0*g), (int)(255.0*b), (int)(255.0*a));
+			//timer1 += (clock() - currTime);
+			//currTime = clock();
+			//timer2 += (clock() - currTime);
+			//currTime = clock();
 			for(k = firstRow; k <= lastRow; k++)
 			{
-				int col[4];
-				int numCol = inPolygon(k, xAA, yAA, xAB, yAB, xBA, yBA, xBB, yBB, col);
-				if (numCol >= 2) rendererBase->copy_hline(col[0], k, col[1] - 1, c);
-				if (numCol == 4) rendererBase->copy_hline(col[2], k, col[3] - 1, c);
+				numCol = inPolygon(k, xs, ys, col);
+				if (numCol >= 2) rendererBase->copy_hline(col[0], k, col[1] - 1, colorArray[(i * meshWidth) + j]);
+				if (numCol == 4) rendererBase->copy_hline(col[2], k, col[3] - 1, colorArray[(i * meshWidth) + j]);
 			}
 		}
 	}
 	return;
 }
 
+void RendererAgg::DrawQuadMeshEdges(int meshWidth, int meshHeight, const agg::rgba8 colorArray[], const double xCoords[], const double yCoords[])
+{
+	int i, j;
+	agg::renderer_primitives<agg::renderer_base<agg::pixfmt_rgba32> > lineRen(*rendererBase);
+	agg::rgba8 lc(0, 0, 0, 32);
+	lineRen.line_color(lc);
+	/* show the vertical edges */
+	for(i=0; i <= meshWidth; i++)
+	{
+		lineRen.move_to((int)(256.0 * (xCoords[i])), (int)(256.0 * (yCoords[i])));
+		for(j=1; j <= meshHeight; j++)
+			lineRen.line_to((int)(256.0 *(xCoords[(j * (meshWidth + 1))+i])), (int)(256.0 * (yCoords[(j * (meshWidth + 1))+i])));
+	}
+	/* show the horizontal edges */
+	for(i=0; i <= meshHeight; i++)
+	{
+		lineRen.move_to((int)(256.0 * (xCoords[i * (meshWidth + 1)])), (int)(256.0 * (yCoords[i * (meshWidth + 1)])));
+		for(j=1; j <= meshWidth; j++)
+			lineRen.line_to((int)(256.0 * (xCoords[(i * (meshWidth + 1))+j])), (int)(256.0 * (yCoords[(i * (meshWidth + 1))+j])));
+	}
+}
+
 Py::Object
 RendererAgg::draw_quad_mesh(const Py::Tuple& args){
-	
-	/*printf("Drawing Mesh\n");*/	
 
-	Py::SeqBase<Py::Object> colors = args[2];
+	//printf("#1: %d\n", clock());
+	Py::Object colorsi = args[2];
 	Py::Object xCoordsi = args[3];
 	Py::Object yCoordsi = args[4];
-	
 	int meshWidth = Py::Int(args[0]);
 	int meshHeight = Py::Int(args[1]);
-
-	/*PyArrayObject *colors = (PyArrayObject *) PyArray_ContiguousFromObject(colorsi.ptr(), PyArray_DOUBLE, 1, 1);*/
+	int showedges = Py::Int(args[9]);
+	int numQuads = (meshWidth * meshHeight);
+	PyArrayObject *colors = (PyArrayObject *) PyArray_ContiguousFromObject(colorsi.ptr(), PyArray_DOUBLE, 2, 2);
 	PyArrayObject *xCoords = (PyArrayObject *) PyArray_ContiguousFromObject(xCoordsi.ptr(), PyArray_DOUBLE, 1, 1);
 	PyArrayObject *yCoords = (PyArrayObject *) PyArray_ContiguousFromObject(yCoordsi.ptr(), PyArray_DOUBLE, 1, 1);
-
-
-/*****copied part****/
+/*****transformations****/
 	/* do transformations */
 	  //todo: fix transformation check
 	  Transformation* transform = static_cast<Transformation*>(args[6].ptr());
 
-  	try {	
+  	try {
     	transform->eval_scalars();
   	}
   	catch(...) {
@@ -841,20 +856,24 @@ RendererAgg::draw_quad_mesh(const Py::Tuple& args){
  	      throw Py::ValueError("Domain error on transOffset eval_scalars in RendererAgg::draw_quad_mesh");
     	}
 
-  }	
-
-  size_t Noffsets = offsets.length();
+  }
+  size_t Noffsets;
+  if(usingOffsets)
+	Noffsets = offsets.length();
+  else
+	Noffsets = 0;
   size_t Nverts = xCoords->dimensions[0];
  /*  size_t N = (Noffsets>Nverts) ? Noffsets : Nverts; */
 
   std::pair<double, double> xyo, xy;
-	
+
   //do non-offset transformations
   double* xCoordsa = new double[Nverts];
   double* yCoordsa = new double[Nverts];
   double* newXCoords = new double[Nverts];
   double* newYCoords = new double[Nverts];
-  for(size_t k=0; k < Nverts; k++)
+  size_t k, q;
+  for(k=0; k < Nverts; k++)
   {
 	xCoordsa[k] = *(double *)(xCoords -> data + k*(xCoords -> strides[0]));
 	yCoordsa[k] = *(double *)(yCoords -> data + k*(yCoords -> strides[0]));
@@ -868,32 +887,56 @@ RendererAgg::draw_quad_mesh(const Py::Tuple& args){
 	double* yOffsets = new double[Noffsets];
 	double* newXOffsets = new double[Noffsets];
 	double* newYOffsets = new double[Noffsets];
-	for(size_t k=0; k < Noffsets; k++)
+	for(k=0; k < Noffsets; k++)
 	{
       		Py::SeqBase<Py::Object> pos = Py::SeqBase<Py::Object>(offsets[k]);
       		xOffsets[k] = Py::Float(pos[0]);
       		yOffsets[k] = Py::Float(pos[1]);
 	}
 	transOffset->arrayOperator(Noffsets, xOffsets, yOffsets, newXOffsets, newYOffsets);
-	for(size_t k=0; k < Nverts; k++)
+	for(k=0; k < Nverts; k++)
 	{
 		newXCoords[k] += newXOffsets[k];
 		newYCoords[k] += newYOffsets[k];
 	}
   	delete xOffsets;
 	delete yOffsets;
+	delete newXOffsets;
+	delete newYOffsets;
   }
 
-  for(size_t k=0; k < Nverts; k++)
+  for(q=0; q < Nverts; q++)
   {
-	newYCoords[k] = height - newYCoords[k];
+	newYCoords[q] = height - newYCoords[q];
   }
 
-/**** End of copied part ****/
+/**** End of transformations ****/
 
-	DrawQuadMesh(meshWidth, meshHeight, colors, &(newXCoords[0]), &(newYCoords[0]));
+/* convert colors */
+	double r;
+	double g;
+	double b;
+	double a;
+	int i;
+	agg::rgba8* colorArray = new agg::rgba8[numQuads];
+	for(i=0; i < numQuads; i++)
+	{
+		r = *(double *)(colors -> data + i*(colors -> strides[0]));
+		g = *(double *)(colors -> data + i*(colors -> strides[0]) + (colors -> strides[1]));
+		b = *(double *)(colors -> data + i*(colors -> strides[0]) + 2*(colors -> strides[1]));
+		a = *(double *)(colors -> data + i*(colors -> strides[0]) + 3*(colors -> strides[1]));
+		colorArray[i] = agg::rgba8((int)(255.0 * r), (int)(255.0 * g), (int)(255.0 * b), (int)(255.0 * a));
+	}
+	DrawQuadMesh(meshWidth, meshHeight, colorArray, &(newXCoords[0]), &(newYCoords[0]));
+	if(showedges)
+		DrawQuadMeshEdges(meshWidth, meshHeight, colorArray, &(newXCoords[0]), &(newYCoords[0]));
+	Py_XDECREF(xCoords);
+	Py_XDECREF(yCoords);
+	Py_XDECREF(colors);
 	delete newXCoords;
 	delete newYCoords;
+	delete colorArray;
+	//printf("#2: %d\n", clock());
 	return Py::Object();
 }
 
@@ -955,7 +998,8 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
 
   std::pair<double, double> xyo, xy;
   Py::SeqBase<Py::Object> thisverts;
-  for (size_t i=0; i<N; i++) {
+  size_t i, j;
+  for (i=0; i<N; i++) {
 
     thisverts = verts[i % Nverts];
 
@@ -982,7 +1026,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
     // look aheads and behinds when doing snapto pixels
     double *xs = new double[Nverts];
     double *ys = new double[Nverts];
-    for (size_t j=0; j<Nverts; j++) {
+    for (j=0; j<Nverts; j++) {
       thisvert = thisverts[j];
       double x = Py::Float(thisvert[0]);
       double y = Py::Float(thisvert[1]);
@@ -1007,7 +1051,7 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
 
     }
 
-    for (size_t j=0; j<Nverts; j++) {
+    for (j=0; j<Nverts; j++) {
 
       double x = xs[j];
       double y = ys[j];
@@ -1064,13 +1108,13 @@ RendererAgg::draw_poly_collection(const Py::Tuple& args) {
     b = Py::Float(rgba[2]);
     a = Py::Float(rgba[3]);
 
-    if (a>0) { //only render if alpha>0
+    double lw = points_to_pixels ( Py::Float( linewidths[i%Nlw] ) );
+    if ((a>0) && lw) { //only render if alpha>0 and linewidth !=0
       agg::rgba edgecolor(r, g, b, a);
 
       agg::conv_stroke<agg::path_storage> stroke(path);
       //stroke.line_cap(cap);
       //stroke.line_join(join);
-      double lw = points_to_pixels ( Py::Float( linewidths[i%Nlw] ) );
       stroke.width(lw);
       theRasterizer->add_path(stroke);
 
@@ -1140,14 +1184,15 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
   double *xverts = new double[Nverts];
   double *yverts = new double[Nverts];
   Py::SeqBase<Py::Object> xy;
-  for (size_t i=0; i<Nverts; i++) {
+  size_t i, j;
+  for (i=0; i<Nverts; i++) {
     xy = Py::SeqBase<Py::Object>(verts[i]);
     xverts[i] = Py::Float(xy[0]);
     yverts[i] = Py::Float(xy[1]);
   }
 
   std::pair<double, double> offsetPair;
-  for (size_t i=0; i<Noffsets; i++) {
+  for (i=0; i<Noffsets; i++) {
     Py::SeqBase<Py::Object> pos = Py::SeqBase<Py::Object>(offsets[i]);
     double xo = Py::Float(pos[0]);
     double yo = Py::Float(pos[1]);
@@ -1167,7 +1212,7 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
 
     agg::path_storage path;
 
-    for (size_t j=0; j<Nverts; j++) {
+    for (j=0; j<Nverts; j++) {
       thisx = scale*xverts[j] + offsetPair.first;
       thisy = scale*yverts[j] + offsetPair.second;
       thisy = height - thisy;
@@ -1205,13 +1250,13 @@ RendererAgg::draw_regpoly_collection(const Py::Tuple& args) {
     g = Py::Float(rgba[1]);
     b = Py::Float(rgba[2]);
     a = Py::Float(rgba[3]);
-    if (a>0) { //only render if alpha>0
+    double lw = points_to_pixels ( Py::Float( linewidths[i%Nlw] ) );
+    if ((a>0) && lw) { //only render if alpha>0
       agg::rgba edgecolor(r, g, b, a);
 
       agg::conv_stroke<agg::path_storage> stroke(path);
       //stroke.line_cap(cap);
       //stroke.line_join(join);
-      double lw = points_to_pixels ( Py::Float( linewidths[i%Nlw] ) );
       stroke.width(lw);
       theRasterizer->add_path(stroke);
 
@@ -1271,7 +1316,7 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
     double y0 = *(double *)(ya->data + 0*ya->strides[0]);
     double y1 = *(double *)(ya->data + 1*ya->strides[0]);
     snapto = (x0==x1) || (y0==y1);
-    
+
   }
   GCAgg gc = GCAgg(args[0], dpi, snapto);
 
@@ -1302,6 +1347,7 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
   double lastx(-2.0), lasty(-2.0);
 
   for (size_t i=0; i<Nx; i++) {
+
     thisx = *(double *)(xa->data + i*xa->strides[0]);
     thisy = *(double *)(ya->data + i*ya->strides[0]);
 
@@ -1313,6 +1359,11 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
       catch (...) {
 	moveto = true;
 	continue;
+      }
+    else
+      if (MPL_isnan64(thisx) || MPL_isnan64(thisy)) {
+        moveto = true;
+        continue;
       }
 
     //use agg's transformer?
@@ -1336,12 +1387,21 @@ RendererAgg::draw_lines(const Py::Tuple& args) {
       //std::cout << "snapto "<<thisx<<" "<<thisy<<std::endl;
     }
 
+
     if (moveto)
       path.move_to(thisx, thisy);
     else
       path.line_to(thisx, thisy);
 
     moveto = false;
+    if ((i%10000)==0) {
+      //draw the path in chunks
+      _render_lines_path(path, gc);
+      path.remove_all();
+      path.move_to(thisx, thisy);
+    }
+
+
     //std::cout << "draw lines " << thisx << " " << thisy << std::endl;
   }
 
@@ -2021,7 +2081,7 @@ RendererAgg::tostring_rgb(const Py::Tuple& args) {
 			    height,
 			    row_len);
 
-  color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_rgb24());
+  agg::color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_rgb24());
 
 
   //todo: how to do this with native CXX
@@ -2052,7 +2112,7 @@ RendererAgg::tostring_argb(const Py::Tuple& args) {
 			    height,
 			    row_len);
 
-  color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_argb32());
+  agg::color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_argb32());
 
 
   //todo: how to do this with native CXX
@@ -2082,7 +2142,7 @@ RendererAgg::tostring_bgra(const Py::Tuple& args) {
 			    height,
 			    row_len);
 
-  color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_bgra32());
+  agg::color_conv(&renderingBufferTmp, renderingBuffer, agg::color_conv_rgba32_to_bgra32());
 
 
   //todo: how to do this with native CXX

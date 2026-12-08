@@ -62,7 +62,8 @@ import glob
 from distutils.core import Extension, setup
 from setupext import build_agg, build_gtkagg, build_tkagg, build_wxagg,\
      build_ft2font, build_image, build_windowing, build_transforms, \
-     build_contour, build_enthought, build_swigagg, build_gdk
+     build_contour, build_enthought, build_swigagg, build_gdk, \
+     build_subprocess, build_isnan
 import distutils.sysconfig
 
 major, minor1, minor2, s, tmp = sys.version_info
@@ -158,7 +159,20 @@ try: import subprocess
 except ImportError: havesubprocess = False
 else: havesubprocess = True
 
-if not havesubprocess: packages.append('subprocess')
+if havesubprocess and sys.version < '2.4':
+    # Python didn't come with subprocess, so let's make sure it's
+    # not in some Python egg (e.g. an older version of matplotlib)
+    # that may get removed.
+    subprocess_dir = os.path.dirname(subprocess.__file__)
+    if subprocess_dir.endswith('.egg/subprocess'):
+        havesubprocess = False
+    
+if not havesubprocess:
+    packages.append('subprocess')
+    if sys.platform == 'win32':
+        build_subprocess(ext_modules, packages)
+
+build_isnan(ext_modules, packages)
 
 try: import datetime
 except ImportError: havedate = False

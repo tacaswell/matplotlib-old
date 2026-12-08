@@ -13,7 +13,7 @@ from matplotlib import rcParams, verbose
 from artist import Artist
 from backend_bases import GraphicsContextBase
 from cbook import is_string_like, iterable
-from colors import colorConverter, looks_like_color
+from colors import colorConverter
 from cm import ScalarMappable
 from numerix import arange, sin, cos, pi, asarray, sqrt, array
 from transforms import identity_transform
@@ -39,15 +39,6 @@ class Collection(Artist):
     def get_verts(self):
         'return seq of (x,y) in collection'
         raise NotImplementedError('Derived must override')
-
-    def _get_color(self, c, N=1):
-        if looks_like_color(c):
-            return  [colorConverter.to_rgba(c)]*N
-        elif iterable(c) and len(c) and iterable(c[0]) and len(c[0])==4:
-            # looks like a tuple of rgba
-            return c
-        else:
-            raise TypeError('c must be a matplotlib color arg or nonzero length sequence of rgba tuples')
 
     def _get_value(self, val):
         try: return (float(val), )
@@ -101,15 +92,17 @@ class PatchCollection(Collection, ScalarMappable):
         Collection.__init__(self)
         ScalarMappable.__init__(self, norm, cmap)
 
-        if edgecolors is None: edgecolors =\
-           self._get_color(rcParams['patch.edgecolor'])
-        if facecolors is None: facecolors = \
-           self._get_color(rcParams['patch.facecolor'])
-        if linewidths is None: linewidths = ( rcParams['patch.linewidth'],)
-        if antialiaseds is None: antialiaseds = ( rcParams['patch.antialiased'],)
+        if facecolors is None: facecolors = rcParams['patch.facecolor']
+        if edgecolors is None: edgecolors = rcParams['patch.edgecolor']
+        if linewidths is None: linewidths = (rcParams['patch.linewidth'],)
+        if antialiaseds is None: antialiaseds = (rcParams['patch.antialiased'],)
 
-        self._edgecolors = edgecolors
-        self._facecolors  = facecolors
+        self._facecolors  = colorConverter.to_rgba_list(facecolors)
+        if edgecolors == 'None':
+            self._edgecolors = self._facecolors
+            linewidths = (0,)
+        else:
+            self._edgecolors = colorConverter.to_rgba_list(edgecolors)
         self._linewidths  = linewidths
         self._antialiaseds = antialiaseds
         self._offsets = offsets
@@ -145,7 +138,7 @@ class PatchCollection(Collection, ScalarMappable):
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        self._facecolors = self._get_color(c, len(self._facecolors))
+        self._facecolors = colorConverter.to_rgba_list(c)
 
     def set_edgecolor(self, c):
         """
@@ -155,22 +148,21 @@ class PatchCollection(Collection, ScalarMappable):
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        self._edgecolors = self._get_color(c, len(self._edgecolors))
+        self._edgecolors = colorConverter.to_rgba_list(c)
 
     def set_alpha(self, alpha):
         """
-        Set the alpha tranpancies of the collection.  Alpha can be a
-        float, in which case it is applied to the entire collection,
-        or a sequence of floats
+        Set the alpha tranpancies of the collection.  Alpha must be
+        a float.
 
-        ACCEPTS: float or sequence of floats
+        ACCEPTS: float
         """
         try: float(alpha)
         except TypeError: raise TypeError('alpha must be a float')
         else:
             Artist.set_alpha(self, alpha)
             self._facecolors = [(r,g,b,alpha) for r,g,b,a in self._facecolors]
-            if self._edgecolors != 'None':
+            if is_string_like(self._edgecolors) and self._edgecolors != 'None':
                 self._edgecolors = [(r,g,b,alpha) for r,g,b,a in self._edgecolors]
 
     def update_scalarmappable(self):
@@ -210,30 +202,28 @@ class QuadMesh(PatchCollection):
     at mesh coordinates (0, 0), then the one at (0, 1), then at
     (0, 2) .. (0, meshWidth), (1, 0), (1, 1), and so on.
     """
-    def __init__(self, norm = None, cmap = None):
+    def __init__(self, meshWidth, meshHeight, coordinates, showedges):
         PatchCollection.__init__(self)
-
-    def __init__(self, meshWidth, meshHeight, coordinates, **kwargs):
-        PatchCollection.__init__(self, )
         self._meshWidth = meshWidth
         self._meshHeight = meshHeight
         self._coordinates = coordinates
+        self._showedges = showedges
 
     def get_verts(self, dataTrans=None):
         return self._coordinates;
 
     def draw(self, renderer):
         # does not call update_scalarmappable, need to update it
-        # when creating/changing
+        # when creating/changing              ****** Why not?
         if not self.get_visible(): return
         self._transform.freeze()
         self._transOffset.freeze()
-        renderer.draw_quad_mesh(self._meshWidth, self._meshHeight,
-                                self._facecolors,
-                                self._coordinates[:, 0],
-                                self._coordinates[:, 1],
-                                self.clipbox, self._transform,
-                                self._offsets, self._transOffset)
+        self.update_scalarmappable()  #######################
+
+        renderer.draw_quad_mesh( self._meshWidth, self._meshHeight,
+            self._facecolors, self._coordinates[:,0],
+            self._coordinates[:, 1], self.clipbox, self._transform,
+            self._offsets, self._transOffset, self._showedges)
         self._transform.thaw()
         self._transOffset.thaw()
 
@@ -253,8 +243,9 @@ class PolyCollection(PatchCollection):
         self._transform.freeze()
         self._transOffset.freeze()
         self.update_scalarmappable()
-        if self._edgecolors == 'None':
-            self._edgecolors = self._facecolors
+        if is_string_like(self._edgecolors) and self._edgecolors[:2] == 'No':
+            self._linewidths = (0,)
+            #self._edgecolors = self._facecolors
         renderer.draw_poly_collection(
             self._verts, self._transform, self.clipbox,
             self._facecolors, self._edgecolors,
@@ -291,28 +282,57 @@ class RegularPolyCollection(PatchCollection):
                  sizes = (1,),
                  **kwargs):
         """
-        Draw a regular polygon with numsides.  sizes gives the area of
-        the circle circumscribing the regular polygon and rotation is
-        the rotation of the polygon in radians.
+        Draw a regular polygon with numsides.
 
-        offsets are a sequence of x,y tuples that give the centers of
-        the polygon in data coordinates, and transOffset is the
-        Transformation instance used to transform the centers onto the
-        canvas.
+        * dpi is the figure dpi instance, and is required to do the
+          area scaling.
 
-        dpi is the figure dpi instance, and is required to do the area
-        scaling.
+        * numsides: the number of sides of the  polygon
+
+        * sizes gives the area of the circle circumscribing the
+          regular polygon in points^2
+
+        * rotation is the rotation of the polygon in radians
+
+        kwargs: See PatchCollection for more details
+
+          * offsets are a sequence of x,y tuples that give the centers of
+            the polygon in data coordinates
+
+          * transOffset is the Transformation instance used to
+            transform the centers onto the canvas.
+
+        Example: see examples/dynamic_collection.py for complete example
+
+        offsets = nx.mlab.rand(20,2)
+        facecolors = [cm.jet(x) for x in nx.mlab.rand(20)]
+        black = (0,0,0,1)
+
+        collection = RegularPolyCollection(
+            fig.dpi,
+            numsides=5, # a pentagon
+            rotation=0,
+            sizes=(50,),
+            facecolors = facecolors,
+            edgecolors = (black,),
+            linewidths = (1,),
+            offsets = offsets,
+            transOffset = ax.transData,
+            )
+
+
         """
         PatchCollection.__init__(self,**kwargs)
-        self._sizes = asarray(sizes)
+        self._sizes = sizes
         self._dpi = dpi
+        self.numsides = numsides
+        self.rotation = rotation
+        self._update_verts()
 
+    def _update_verts(self):
         r = 1.0/math.sqrt(math.pi)  # unit area
-
-        theta = (2*math.pi/numsides)*arange(numsides) + rotation
+        theta = (2*math.pi/self.numsides)*arange(self.numsides) + self.rotation
         self._verts = zip( r*sin(theta), r*cos(theta) )
-
-
 
     def draw(self, renderer):
         if not self.get_visible(): return
@@ -320,11 +340,12 @@ class RegularPolyCollection(PatchCollection):
         self._transform.freeze()
         self._transOffset.freeze()
         self.update_scalarmappable()
-        scales = sqrt(self._sizes*self._dpi.get()/72.0)
+        self._update_verts()
+        scales = sqrt(asarray(self._sizes)*self._dpi.get()/72.0)
 
-        if self._edgecolors == 'None':
-            self._edgecolors = self._facecolors
-
+        if is_string_like(self._edgecolors) and self._edgecolors[:2] == 'No':
+            #self._edgecolors = self._facecolors
+            self._linewidths = (0,)
         renderer.draw_regpoly_collection(
             self.clipbox,
             self._offsets, self._transOffset,
@@ -347,7 +368,7 @@ class RegularPolyCollection(PatchCollection):
         raise NotImplementedError('Vertices in data coordinates are calculated\n'
                 + 'only with offsets and only if _transOffset == dataTrans.')
 
-class LineCollection(Collection):
+class LineCollection(Collection, ScalarMappable):
     """
     All parameters must be sequences.  The property of the ith line
     segment is the prop[i % len(props)], ie the properties cycle if
@@ -361,6 +382,8 @@ class LineCollection(Collection):
                  linestyle = 'solid',
                  offsets = None,
                  transOffset = None,#identity_transform(),
+                 norm = None,
+                 cmap = None,
                  ):
         """
         segments is a sequence of ( line0, line1, line2), where
@@ -389,20 +412,28 @@ class LineCollection(Collection):
         and this value will be
         added cumulatively to each successive segment, so as
         to produce a set of successively offset curves.
+
+        norm = None,  # optional for ScalarMappable
+        cmap = None,  # ditto
+
+        The use of ScalarMappable is optional.  If the ScalarMappable
+        matrix _A is not None (ie a call to set_array has been made), at
+        draw time a call to scalar mappable will be made to set the colors.
         """
 
         Collection.__init__(self)
+        ScalarMappable.__init__(self, norm, cmap)
 
         if linewidths is None   :
             linewidths   = (rcParams['lines.linewidth'], )
 
         if colors is None       :
-            colors       = self._get_color(rcParams['lines.color'])
+            colors       = (rcParams['lines.color'],)
         if antialiaseds is None :
             antialiaseds = (rcParams['lines.antialiased'], )
 
         self._segments = list(segments)
-        self._colors = colors
+        self._colors = colorConverter.to_rgba_list(colors)
         self._aa = antialiaseds
         self._lw = linewidths
         self.set_linestyle(linestyle)
@@ -433,6 +464,7 @@ class LineCollection(Collection):
         renderer.open_group('linecollection')
         self._transform.freeze()
         if self._transOffset is not None: self._transOffset.freeze()
+        self.update_scalarmappable()
         renderer.draw_line_collection(
             self._segments, self._transform, self.clipbox,
             self._colors, self._lw, self._ls, self._aa, self._offsets,
@@ -475,7 +507,7 @@ class LineCollection(Collection):
 
         ACCEPTS: matplotlib color arg or sequence of rgba tuples
         """
-        self._colors = self._get_color(c, len(self._colors))
+        self._colors = colorConverter.to_rgba_list(c)
 
     def color(self, c):
         """
@@ -532,4 +564,16 @@ class LineCollection(Collection):
             return [tuple(xy) for xy in self._offsets]
         raise NotImplementedError('Vertices in data coordinates are calculated\n'
                 + 'with offsets only if _transOffset == dataTrans.')
+
+    def update_scalarmappable(self):
+        """
+        If the scalar mappable array is not none, update colors
+        from scalar data
+        """
+        if self._A is None: return
+        if len(self._A.shape)>1:
+            raise ValueError('LineCollections can only map rank 1 arrays')
+        self._colors = self.to_rgba(self._A, self._alpha)
+
+
 

@@ -11,7 +11,7 @@
     was written by following the Python "Extending and Embedding"
     tutorial.
 
-  $Id: cntr.c 2141 2006-03-12 13:47:33 -0500 (Sun, 12 Mar 2006) astraw $
+  $Id: cntr.c 2420 2006-05-29 23:31:29 +0000 (Mon, 29 May 2006) cmoad $
  */
 
 #include <Python.h>
@@ -25,6 +25,7 @@
 #ifdef NUMERIC
 #include "Numeric/arrayobject.h"
 #else
+#define PY_ARRAY_TYPES_PREFIX NumPy
 #include "numpy/arrayobject.h"
 #endif
 #endif

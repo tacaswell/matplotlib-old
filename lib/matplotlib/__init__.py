@@ -143,9 +143,9 @@ the exception of those in mlab.py provided by matplotlib.
 from __future__ import generators
 
 
-__version__  = '0.87.2'
-__revision__ = '$Revision: 2150 $'
-__date__     = '$Date: 2006-03-16 08:52:37 -0500 (Thu, 16 Mar 2006) $'
+__version__  = '0.87.3'
+__revision__ = '$Revision: 2432 $'
+__date__     = '$Date: 2006-06-06 20:37:33 -0400 (Tue, 06 Jun 2006) $'
 
 import md5, os, re, shutil, sys, warnings
 import distutils.sysconfig
@@ -338,7 +338,7 @@ def _get_data_path():
     if os.environ.has_key('MATPLOTLIBDATA'):
         path = os.environ['MATPLOTLIBDATA']
         if os.path.isdir(path): return path
-    
+
     path = os.sep.join([os.path.dirname(__file__), 'mpl-data'])
     if os.path.isdir(path): return path
 
@@ -347,9 +347,9 @@ def _get_data_path():
     import matplotlib.afm
     path = os.sep.join([os.path.dirname(matplotlib.afm.__file__), 'mpl-data'])
     if os.path.isdir(path): return path
-    
+
     # py2exe zips pure python, so still need special check
-    if (sys.platform=='win32' or sys.platform=='darwin') and sys.frozen:
+    if getattr(sys,'frozen',None):
         path = os.path.join(os.path.split(sys.path[0])[0], 'matplotlibdata')
         if os.path.isdir(path):  return path
         else:
@@ -363,11 +363,11 @@ get_data_path = verbose.wrap('matplotlib data path %s', _get_data_path, always=F
 
 def get_py2exe_datafiles():
     import glob
-    
-    mplfiles = glob.glob(os.sep.join([matplotlib.get_data_path(), '*']))
+
+    mplfiles = glob.glob(os.sep.join([get_data_path(), '*']))
     # Need to explicitly remove cocoa_agg files or py2exe complains
-    mplfiles.remove(os.sep.join([matplotlib.get_data_path(), 'Matplotlib.nib']))
-    
+    mplfiles.remove(os.sep.join([get_data_path(), 'Matplotlib.nib']))
+
     return ('matplotlibdata', mplfiles)
 
 def checkdep_dvipng():
@@ -466,13 +466,13 @@ def validate_int(s):
 
 def validate_backend(s, fail_on_err = True):
     s=s.lower()
-    backends = ['Agg2', 'Agg', 'Cairo', 'CocoaAgg', 'EMF', 'GD', 'GDK', 'GTK',
-                'GTKAgg', 'GTKCairo', 'FltkAgg', 'Paint', 'PS', 'QtAgg', 'SVG',
+    backends = ['Agg2', 'Agg', 'Aqt', 'Cairo', 'CocoaAgg', 'EMF', 'GD', 'GDK', 'GTK',
+                'GTKAgg', 'GTKCairo', 'FltkAgg', 'Paint', 'Pdf', 'PS', 'QtAgg', 'SVG',
                 'Template', 'TkAgg', 'WX', 'WXAgg', ]
     for i in backends:
         if s == i.lower(): return i
     if fail_on_err: raise ValueError('Backend must be %s, or %s'% \
-                        (', '.join(backends[:-1], backends[-1])),)
+                        ', '.join((backends[:-1], backends[-1])))
     else: return None
 
 def validate_numerix(s):
@@ -522,11 +522,8 @@ def validate_color(s):
         except ValueError:
             raise ValueError('Could not convert all entries "%s" to floats'%s)
 
-    if s.replace('.', '').isdigit(): # looks like scalar
-        try: return float(s)
-        except ValueError:
-            raise ValueError('Could not convert "%s" to float' % s)
-
+    if s.replace('.', '').isdigit(): # looks like scalar (grayscale)
+        return s
 
     if len(s)==6 and s.isalnum(): # looks like hex
         return '#' + s
@@ -561,6 +558,14 @@ class ValidateInStrings:
 
 
 validate_orientation = ValidateInStrings(['landscape', 'portrait'])
+
+def validate_aspect(s):
+    if s in ('auto', 'equal'):
+        return s
+    try:
+        return float(s)
+    except ValueError:
+        raise ValueError('not a valid aspect specification')
 
 def validate_fontsize(s):
     if s.lower() in ['xx-small', 'x-small', 'small', 'medium', 'large', 'x-large',
@@ -607,7 +612,7 @@ def validate_ps_distiller(s):
     elif s in ('ghostscript', 'xpdf'):
         flag = True
         gs_req = '7.07'
-        gs_sugg = '8.16'
+        gs_sugg = '7.07'
         gs_v = checkdep_ghostscript()
         if compare_versions(gs_v, gs_sugg): pass
         elif compare_versions(gs_v, gs_req):
@@ -628,12 +633,12 @@ unless ghostscript-%s or later is installed on your system'% gs_req)
                 warnings.warn('matplotlibrc ps.usedistiller can not be set to \
 xpdf unless xpdf-%s or later is installed on your system' % xpdf_req)
 
-            ps2eps_v = checkdep_ps2eps()
-            if compare_versions(ps2eps_v, ps2eps_req): pass
-            else:
-                flag = False
-                warnings.warn('matplotlibrc ps.usedistiller can not be set to xpdf \
-unless ps2eps-%s or later is installed on your system' % ps2eps_req)
+##            ps2eps_v = checkdep_ps2eps()
+##            if compare_versions(ps2eps_v, ps2eps_req): pass
+##            else:
+##                flag = False
+##                warnings.warn('matplotlibrc ps.usedistiller can not be set to xpdf \
+##unless ps2eps-%s or later is installed on your system' % ps2eps_req)
 
         if flag: return s
         else: return None
@@ -646,7 +651,7 @@ def validate_usetex(s):
     if bl:
         tex_req = '3.1415'
         gs_req = '7.07'
-        gs_sugg = '8.16'
+        gs_sugg = '7.07'
         dvipng_req = '1.5'
         flag = True
 
@@ -770,13 +775,16 @@ defaultParams = {
     'text.fontsize'     : ['medium', validate_fontsize],
 
 
-    'image.aspect' : ['free', str],  # free| preserve
+    'image.aspect' : ['equal', validate_aspect],  # equal, auto, a number
     'image.interpolation'  : ['bilinear', str],
     'image.cmap'   : ['gray', str],        # one of gray, jet, etc
     'image.lut'    : [256, validate_int],  # lookup table
     'image.origin'    : ['upper', str],  # lookup table
 
+    'contour.negative_linestyle' : [(6.0,6.0), validate_nseq_float(2)],
+
     # axes props
+    'axes.axisbelow'         : [False, validate_bool],
     'axes.hold'         : [True, validate_bool],
     'axes.facecolor'    : ['w', validate_color],    # background color; white
     'axes.edgecolor'    : ['k', validate_color],    # edge color; black
@@ -828,7 +836,7 @@ defaultParams = {
     # figure size in inches: width by height
     'figure.figsize'    : [ (8,6), validate_nseq_float(2)],
     'figure.dpi'        : [ 80, validate_float],   # DPI
-    'figure.facecolor'  : [ 0.75, validate_color], # facecolor; scalar gray
+    'figure.facecolor'  : [ '0.75', validate_color], # facecolor; scalar gray
     'figure.edgecolor'  : [ 'w', validate_color],  # edgecolor; white
 
     'figure.subplot.left'   : [0.125, ValidateInterval(0, 1, closedmin=False, closedmax=False)],
@@ -850,6 +858,7 @@ defaultParams = {
     'ps.useafm'   : [ False, validate_bool],  # Set PYTHONINSPECT
     'ps.usedistiller'   : [ False, validate_ps_distiller],  # use ghostscript or xpdf to distill ps output
     'ps.distiller.res'  : [6000, validate_int],       # dpi
+    'pdf.compression'   : [6, validate_int],            # compression level from 0 to 9; 0 to disable
     'plugins.directory' : ['.matplotlib_plugins', str], # where plugin directory is locate
 
     }
@@ -921,7 +930,7 @@ def validate_key(key, val, line, cnt, fname, fail_on_error):
 Bad key "%s" on line %d in
 %s.
 You probably need to get an updated matplotlibrc file from
-http://matplotlib.sf.net/matplotlibrc or from the matplotlib src
+http://matplotlib.sf.net/matplotlibrc or from the matplotlib source
 distribution""" % (key, cnt, fname)
         return None
 
@@ -980,12 +989,12 @@ def rc_params(fail_on_error=False):
         except KeyError: continue
         else:
             cval = validate_key(key, val, line, cnt, fname, fail_on_error)
-            if cval: defaultParams[key][0] = cval
+            if cval is not None: defaultParams[key][0] = cval
     while len(rc_temp) > 0:
         key, (val, line, cnt) = rc_temp.popitem()
-        
+
         cval = validate_key(key, val, line, cnt, fname, fail_on_error)
-        if cval: defaultParams[key][0] = cval
+        if cval is not None: defaultParams[key][0] = cval
         else: continue
 
     # strip the converter funcs and return
@@ -1093,7 +1102,7 @@ for s in sys.argv[1:]:
 
 def use(arg):
     """
-    Set the matplotlib backend to one of the _knownBackends
+    Set the matplotlib backend to one of the known backends
     """
     rcParams['backend'] = validate_backend(arg)
 

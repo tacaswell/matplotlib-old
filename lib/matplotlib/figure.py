@@ -6,6 +6,7 @@ from artist import Artist
 from axes import Axes, Subplot, PolarSubplot, PolarAxes
 from cbook import flatten, allequal, popd, Stack, iterable
 import _image
+import colorbar as cbar
 from colors import normalize, rgb2hex
 from image import FigureImage
 from matplotlib import rcParams
@@ -19,6 +20,7 @@ from mlab import linspace, meshgrid
 from ticker import FormatStrFormatter
 from cm import ScalarMappable
 from contour import ContourSet
+import warnings
 
 class SubplotParams:
     """
@@ -109,8 +111,8 @@ class Figure(Artist):
                  subplotpars = None, # default to rc
                  ):
         """
-        paper size is a w,h tuple in inches
-        DPI is dots per inch
+        figsize is a w,h tuple in inches
+        dpi is dots per inch
         subplotpars is a SubplotParams instance, defaults to rc
         """
         Artist.__init__(self)
@@ -362,7 +364,7 @@ class Figure(Artist):
 
         def fixitems(items):
             #items may have arrays and lists in them, so convert them
-            # to tuples for the kyey
+            # to tuples for the key
             ret = []
             for k, v in items:
                 if iterable(v): v = tuple(v)
@@ -657,7 +659,32 @@ class Figure(Artist):
 
         self.canvas.print_figure(*args, **kwargs)
 
-    def colorbar(self, mappable,  cax=None,
+    def colorbar(self, mappable, cax=None, **kw):
+        # Temporary compatibility code:
+        old = ('tickfmt', 'cspacing', 'clabels', 'edgewidth', 'edgecolor')
+        oldkw = [k for k in old if kw.has_key(k)]
+        if oldkw:
+            msg = 'Old colorbar kwargs (%s) found; using colorbar_classic.' % (','.join(oldkw),)
+            warnings.warn(msg, DeprecationWarning)
+            self.colorbar_classic(mappable, cax, **kw)
+            return cax
+        # End of compatibility code block.
+        orientation = kw.get('orientation', 'vertical')
+        ax = self.gca()
+        if cax is None:
+            cax, kw = cbar.make_axes(ax, **kw)
+        cb = cbar.Colorbar(cax, mappable, **kw)
+        mappable.add_observer(cb)
+        mappable.set_colorbar(cb, cax)
+        self.sca(ax)
+        return cb
+    colorbar.__doc__ =  '''
+        Create a colorbar for a ScalarMappable instance.
+
+        Documentation for the pylab thin wrapper: %s
+        '''% cbar.colorbar_doc
+
+    def colorbar_classic(self, mappable,  cax=None,
                     orientation='vertical', tickfmt='%1.1f',
                     cspacing='proportional',
                     clabels=None, drawedges=False, edgewidth=0.5,
@@ -717,11 +744,11 @@ class Figure(Artist):
             l,b,w,h = ax.get_position()
             if orientation=='vertical':
                 neww = 0.8*w
-                ax.set_position((l,b,neww,h))
+                ax.set_position((l,b,neww,h), 'both')
                 cax = self.add_axes([l + 0.9*w, b, 0.1*w, h])
             else:
                 newh = 0.8*h
-                ax.set_position((l,b+0.2*h,w,newh))
+                ax.set_position((l,b+0.2*h,w,newh), 'both')
                 cax = self.add_axes([l, b, w, 0.1*h])
 
         else:
@@ -830,9 +857,17 @@ class Figure(Artist):
         self.subplotpars.update(*args, **kwargs)
         import matplotlib.axes
         for ax in self.axes:
-            if not isinstance(ax, matplotlib.axes.Subplot): continue
-            ax.update_params()
-            ax.set_position([ax.figLeft, ax.figBottom, ax.figW, ax.figH])
+            if not isinstance(ax, matplotlib.axes.Subplot):
+                # Check if sharing a subplots axis
+                if ax._sharex is not None and isinstance(ax._sharex, matplotlib.axes.Subplot):
+                    ax._sharex.update_params()
+                    ax.set_position([ax._sharex.figLeft, ax._sharex.figBottom, ax._sharex.figW, ax._sharex.figH])
+                elif ax._sharey is not None and isinstance(ax._sharey, matplotlib.axes.Subplot):
+                    ax._sharey.update_params()
+                    ax.set_position([ax._sharey.figLeft, ax._sharey.figBottom, ax._sharey.figW, ax._sharey.figH])
+            else:
+                ax.update_params()
+                ax.set_position([ax.figLeft, ax.figBottom, ax.figW, ax.figH])
 
 
 

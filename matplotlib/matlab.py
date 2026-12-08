@@ -15,10 +15,13 @@ Plotting commands
   gcf      - return the current figure
   get      - get a handle graphics property
   hist     - make a histogram
+  loglog   - a log log plot
   plot     - make a line plot
   savefig  - save the current figure
   scatter  - make a scatter plot
   set      - set a handle graphics property
+  semilogx - log x axis
+  semilogy - log y axis
   show     - show the figures
   subplot  - make a subplot (numrows, numcols, axesnum)
   text     - add some text at location x,y to the current axes
@@ -110,7 +113,7 @@ from mlab import *
 from FFT import fft
 
 from cbook import is_string_like, flatten
-from axes import Subplot, Axes, to_arrays
+from axes import Subplot, Axes
 import mlab  #so I can override hist, psd, etc...
 
 from backends import Figure, Gcf, AxisText,  \
@@ -379,7 +382,7 @@ def errorbar(x, y, e, u=None, fmt='b-'):
     
     l0 = plot(x,y,fmt)
 
-    e = to_arrays(Float, e)
+    e = asarray(e)
     if u is None: u = e
     upper = y+u
     lower = y-e
@@ -576,9 +579,9 @@ def set(h, s, val):
     if not iterable(h): h = [h]
     else: h = flatten(h)
     for o in h:
-        func = 'o.set_%s(val)' % s
-        try: 
-            eval(func, {}, {'o': o, 'val' : val})
+        funcName = "set_%s"%s
+        func = getattr(o,funcName)        
+        try: func(val)
         except ValueError, msg:
             msg = raise_msg_to_str(msg)
             error_msg(msg)
@@ -779,3 +782,38 @@ def legend(labels, loc='upper right'):
 
     """
     gca().legend(labels, loc)
+
+def semilogx(*args, **kwargs):
+    """
+    Make a semilog plot with log scaling on the x axis.  The args to
+    semilog x are the same as the args to plot.  See help plot for
+    more info    
+    """
+    a = gca()
+    a.set_xscale('log')
+    l = plot(*args, **kwargs)
+    return l
+
+
+def semilogy(*args, **kwargs):
+    """
+    Make a semilog plot with log scaling on the y axis.  The args to
+    semilog x are the same as the args to plot.  See help plot for
+    more info    
+    """
+    a = gca()
+    a.set_yscale('log')
+    l = plot(*args, **kwargs)
+    return l
+
+def loglog(*args, **kwargs):
+    """
+    Make a loglog plot with log scaling on the a and y axis.  The args
+    to semilog x are the same as the args to plot.  See help plot for
+    more info
+    """
+    a = gca()
+    a.set_xscale('log')
+    a.set_yscale('log')
+    l = plot(*args, **kwargs)
+    return l

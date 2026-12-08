@@ -9,8 +9,8 @@ from __future__ import division
 
 import math, re, sys
 
-from Numeric import arange, array, ones, zeros, logical_and, \
-     nonzero, take, Float, transpose, log
+from Numeric import arange, array, asarray, ones, zeros, logical_and, \
+     nonzero, take, Float, transpose, log10
 
 from cbook import iterable, is_string_like, flatten, enumerate
 from mlab import linspace
@@ -19,27 +19,12 @@ from patches import Rectangle, Circle
 from artist import Artist
 from colormap import ColormapJet
 import backends
-#import AxisText, _process_text_args
 
+
+#todo: check for python2.3 before reassigning
 True = 1
 False = 0
 
-def to_arrays(typecode, *args):
-    ret = []
-    for val in args:
-        try: val.shape
-        except AttributeError:
-            if iterable(val):
-                val = array(val, typecode=typecode)
-            else:
-                val = array([val], typecode=typecode)
-        ret.append(val)
-
-
-    if len(ret)==1:
-        return ret[0]
-    else:
-        return ret
         
 class Axis(Artist):
 
@@ -72,23 +57,31 @@ class Axis(Artist):
 
         def identity(x): return x
         def logwarn(x):
+            # x is a scalar
+            if not iterable(x):
+                if x<=0:
+                    print >>sys.stderr, 'log scale warning, negative data ignored'
+                    return 0 #todo: JDH: what should we return here?  None?
+                return log10(x)
+
+            # x is a sequence
             ind = nonzero(x>0)
             if len(ind)<len(x):
                 print >>sys.stderr, 'log scale warning, negative data ignored'
                 x = take(x, ind)
-            return log(x)
+            return log10(x)
 
             
         self._scale = 'linear'
         self._scalemap = {'linear' : identity,
                           'log' : logwarn}
-        self._scalefunc = self._scalemap[self._scale]
         self._gridOn = 1
         # I want to create persistent refs to the ticklines,
         # ticklabels and grid lines.  So I am creating a large number
         # of the (100) and just returning the first numTicks number of
-        # them when they are requested
-        maxTicks = 100
+        # them when they are requested todo: with log scale the num
+        # ticks can grow large; how to handle this dynamically?
+        maxTicks = 1000  
         self._ticklines1 = []
         # 1 and 2 are the left/right axes (or top/bottom)
         for i in range(maxTicks):            
@@ -103,19 +96,35 @@ class Axis(Artist):
         """
         Choose the view limits and number of ticks to make nice tick labels
         """
+
+        #todo: make intelligent autoscaling in the presence of log
+        #if self._scale=='log': return
+
         vmin, vmax = self.get_view_lim()
-        if vmin==vmax:
-            vmin-=1
-            vmax+=1
+        if self._scale=='linear':
 
-        (exponent, remainder) = divmod(math.log10(vmax - vmin), 1)
-        if remainder < 0.84:
-            exponent -= 1
-        scale = 10**(-exponent)
+            if vmin==vmax:
+                vmin-=1
+                vmax+=1
 
-        vmin = math.floor(scale*vmin)/scale
-        vmax = math.ceil(scale*vmax)/scale
-        self.set_view_lim(vmin, vmax)
+            (exponent, remainder) = divmod(math.log10(vmax - vmin), 1)
+            if remainder < 0.84:
+                exponent -= 1
+            scale = 10**(-exponent)
+
+            vmin = math.floor(scale*vmin)/scale
+            vmax = math.ceil(scale*vmax)/scale
+
+            dmin, dmax = self.get_data_lim()
+            self.set_view_lim(vmin, vmax)
+        elif self._scale=='log':
+            vmax = math.ceil(vmax)
+            vmin = math.floor(vmin)
+            self.set_view_lim(vmin, vmax)
+        else: # no other know scale
+            pass
+            
+            
         
     def default_ticklabel(self):
         """
@@ -187,26 +196,40 @@ class Axis(Artist):
         return self._left, self._right, self._width, self._height
 
     def get_view_distance(self):
-        'Return the distance max(viewlim) - min(viewlim)'
-        if self._dataLim is None:
-            vmin, vmax = self._scalefunc(array(self.get_view_lim()))
-            return vmax - vmin
-        if self._viewLim is None:
-            return self.get_data_distance()
-        else:
-            return self._viewLim[1] - self._viewLim[0]
+        """Return the distance max(viewlim) - min(viewlim)"""
+        vmax, vmin = self.get_view_lim()
+        d =  vmax-vmin
+        return d
+
 
     def get_view_lim(self):
         'Return the view limits as tuple min(viewlim), max(viewlim)'
         if self._dataLim is None:
-            lim = -1,1
-            return lim
-        if self._viewLim is None:
+            if self._scale == 'linear':
+                lim = -1,1
+            else:
+                lim = 0.1,1
+        elif self._viewLim is None:
             lim = self.get_data_lim()
+            scaleFunc = self._scalemap[self._scale]
+            if self._scale == 'log':
+                # we must make sure we return a valid 2 tuple at all costs, so
+                # we shouldn't apply log scaling in the event that one of the
+                # endpoints is out of range
+                lim0, lim1  = lim
+                if lim0<=0: lim0=0
+                else: lim0 = scaleFunc(lim0)
+                if lim1<=0: lim1=0
+                else: lim1 = scaleFunc(lim1)
+                lim = lim0, lim1
         else:
             lim =  self._viewLim
         assert(lim is not None)
+        assert(len(lim)==2)
+        assert(lim[0]!=lim[1])
+       
         return lim
+    
 
     def get_window_distance(self):
         'Return the distance max(windolim) - min(windowlim)'
@@ -227,29 +250,44 @@ class Axis(Artist):
         "Get the tick locations in data coordinates as a Numeric array"
         if self._ticklocs is not None:
             return self._ticklocs
-        
-        numticks = self.get_numticks()
-
-        if numticks==0: return []
         vmin, vmax = self.get_view_lim()
-        d = self.get_view_distance()
-        if numticks==1: 0.5*d
-        step = d/(numticks-1)
-        # add a small offset to include endpoint
-        ticklocs = arange(vmin, vmax+0.1*d, step)
+        if self._scale == 'linear':
+            numticks = self.get_numticks()
+            if numticks==0: return []
+            ticklocs = linspace(vmin, vmax, numticks)
+        elif self._scale == 'log':
+            ticklocs = []
+            for decadeStart in 10.0**arange(math.floor(vmin),math.ceil(vmax)):
+                ticklocs.append(decadeStart)
+                ticklocs.extend( arange(2,10)*decadeStart )
+                ticklocs.append(10*decadeStart)
+            ticklocs = array(ticklocs)
+            ind = nonzero(ticklocs>=10.0**vmin)
+            ticklocs = take(ticklocs,ind)
+            ind = nonzero(ticklocs<=10.0**vmax)
+            ticklocs = take(ticklocs,ind)
+            ticklocs = log10(ticklocs)
         return ticklocs
 
     def get_ticklocs_win(self):
         "Get the tick locations in window coordinates as a Numeric array"
         if self._ticklocs is None:
-            wmin, wmax = self.get_window_lim()
-            return linspace(wmin, wmax, self.get_numticks())
+            if self._scale == 'linear':
+                return self.transform_to_display(self.get_ticklocs())
+            elif self._scale == 'log':
+                v = self.get_ticklocs()
+                if iterable(v) and len(v)==0: return v
+                vmin, vmax = self.get_view_lim()
+                wmin, wmax = self.get_window_lim()
+                return (wmax-wmin)/(vmax-vmin)*(v-vmin)+wmin
         else:
             return self.transform_to_display(self._ticklocs)
 
     def get_ticklabels(self):
         'Return a list of tick labels as AxisText instances'
+
         return self._ticklabels[:self.get_numticks()]
+        
 
     def get_ticklabel_extent(self):
         """
@@ -304,15 +342,18 @@ class Axis(Artist):
         artists.append(self._label)
         return artists
 
-
     def set_data_lim(self, dmin, dmax):
         'Set the data limits to dmin, dmax'
         self._dataLim = [dmin, dmax]
 
+    def set_scale(self, value):
+        if value not in self._scalemap.keys():
+            raise ValueError('scale must be in %s'%str(self._scalemap.keys()))
+        self._scale = value
+
     def set_ticks(self, ticks):
         'Set the locations of the tick marks from sequence ticks'
-        try: ticks.shape
-        except AttributeError: ticks = array(ticks)
+        ticks = asarray(ticks)
         self._ticklocs = ticks
         if self._viewLim is None and len(self._ticklocs)>1:
             self.set_view_lim(min(self._ticklocs), max(self._ticklocs))
@@ -369,11 +410,8 @@ class Axis(Artist):
         if iterable(v) and len(v)==0: return v
         vmin, vmax = self.get_view_lim()
         wmin, wmax = self.get_window_lim()
-        v = self._scalefunc(v)
+        v = self._scalemap[self._scale](v)
         return (wmax-wmin)/(vmax-vmin)*(v-vmin)+wmin
-
-
-
 
     def transform_scale_to_display(self, v):
         """
@@ -384,8 +422,7 @@ class Axis(Artist):
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
         #print wd, vd
-        try: v.shape
-        except AttributeError: v = array(v)
+        v = asarray(v)
         return abs(wd/vd)*v
 
     def transform_to_user(self, w):
@@ -410,13 +447,20 @@ class Axis(Artist):
         wd = self.get_window_distance()        
         vd = self.get_view_distance()
         #print wd, vd
-        try: w.shape
-        except AttributeError: w = array(w)
+        w = asarray(w)
         return abs(vd/wd)*w
 
     def format_tickval(self, x):
         'Format the number x as a string'
         d = self.get_view_distance()
+        if self._scale == 'log':
+            # only plot the decades if log
+            if self._ticklabelStrings is None and \
+               abs(x - int(x)) > 1e-10: return ''
+            x = 10**x
+            
+
+            
         #if the number is not too big and it's an int, format it as an
         #int
         if abs(x)<1e4 and x==int(x): return '%d' % x
@@ -479,6 +523,8 @@ class XAxis(Axis):
 
     def get_numticks(self):
         if self._ticklocs is None:
+            if self._scale == 'log':
+                return len(self.get_ticklocs()) # XXX ADS: make faster
             if self._width is None: return 0
             win = self._width/self._dpi # width of axes in inches
             if win>4: return 11
@@ -568,6 +614,8 @@ class YAxis(Axis):
 
     def get_numticks(self):
         if self._ticklocs is None:
+            if self._scale == 'log':
+                return len(self.get_ticklocs()) # XXX ADS: make faster
             if self._height is None: return 0
             hin = self._height/self._dpi  # height of axes in inches
             if hin>4: return 11
@@ -936,7 +984,7 @@ class Axes(Artist):
         return self._xaxis.get_ticklabels()
 
     def get_xticks(self):
-        "Return the y ticks as a list of locations"
+        "Return the x ticks as a list of locations"
         return self._xaxis.get_ticklocs()
 
 
@@ -982,14 +1030,15 @@ class Axes(Artist):
         linestyle, marker, color = _process_plot_format(fmt)
         
         # todo: fix me for y is scalar and xmin and xmax are iterable
-        y = to_arrays(Float, y)
+        y = asarray(y)
+        xmin = asarray(xmin)
+        xmax = asarray(xmax)
         
-        if not iterable(xmin):
+        if len(xmin)==1:
             xmin = xmin*ones(y.shape, y.typecode())
-        if not iterable(xmax):
+        if len(xmax)==1:
             xmax = xmax*ones(y.shape, y.typecode())
 
-        xmin, xmax = to_arrays(Float, xmin, xmax)
         if len(xmin)!=len(y):
             raise ValueError, 'xmin and y are unequal sized sequences'
         if len(xmax)!=len(y):
@@ -1144,6 +1193,12 @@ class Axes(Artist):
 
     def set_axis_on(self):
         self.axison = True
+
+    def set_xscale(self,value):
+        self._xaxis.set_scale(value)
+
+    def set_yscale(self,value):
+        self._yaxis.set_scale(value)
 
     def scatter(self, x, y, s=None, c='b'):
         """
@@ -1399,14 +1454,16 @@ class Axes(Artist):
         """
         
 
-        x = to_arrays(Float, x)
-        if not iterable(ymin):
+        x = asarray(x)
+        ymin = asarray(ymin)
+        ymax = asarray(ymax)
+
+        if len(ymin)==1:
             ymin = ymin*ones(x.shape, x.typecode())
-        if not iterable(ymax):
+        if len(ymax)==1:
             ymax = ymax*ones(x.shape, x.typecode())
 
-        ymin, ymax = to_arrays(Float, ymin, ymax)
-
+        #print len(ymin), len(ymax), len(x)
         if len(ymin)!=len(x):
             raise ValueError, 'ymin and x are unequal sized sequences'
         if len(ymax)!=len(x):

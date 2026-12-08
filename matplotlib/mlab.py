@@ -639,8 +639,7 @@ def longest_ones(x):
 
     If there are two equally long stretches, pick the first
     """
-    try: x.shape
-    except AttributeError: x = array(x)
+    x = asarray(x)
     if len(x)==0: return array([])
 
     #print 'x', x

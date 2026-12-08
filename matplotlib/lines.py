@@ -7,7 +7,7 @@ from __future__ import generators
 from __future__ import division
 
 from Numeric import Float, alltrue, arange, array, logical_and,\
-     nonzero, reshape, resize, searchsorted, take, Int
+     nonzero, reshape, resize, searchsorted, take, Int, asarray
 
 from artist import Artist
 
@@ -72,20 +72,12 @@ class Line2D(Artist):
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
         
     def set_data(self, x, y):
-        try: x.shape
-        except AttributeError: self._x = array(x, Float)
-        else: self._x = x
-        
-        try: y.shape
-        except AttributeError: self._y = array(y, Float)
-        else: self._y = y
+
+        self._x = asarray(x, Float)
+        self._y = asarray(y, Float)
+
 
         N = max(self._x.shape)
-        #if 1 in self._x.shape:
-        #    self._x.shape  = (N,)
-        #if 1 in self._y.shape:
-        #    self._y.shape  = (N,)
-
         self._xsorted = self._is_sorted(self._x)
 
     def set_vertical_offset(self, voff):

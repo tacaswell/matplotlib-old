@@ -72,8 +72,8 @@ from __future__ import division
 
 import os, sys
 from matplotlib import verbose
-from matplotlib.numerix import array, Float
-
+from matplotlib.numerix import array, Float, zeros, transpose
+from matplotlib._image import fromarray
 from matplotlib._pylab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase,\
      GraphicsContextBase, FigureManagerBase, FigureCanvasBase
@@ -83,8 +83,9 @@ from matplotlib.figure import Figure
 from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font
 from matplotlib.mathtext import math_parse_s_ft2font
-
-
+from matplotlib.texmanager import TexManager
+from matplotlib.transforms import lbwh_to_bbox
+from matplotlib.numerix.mlab import fliplr
 import matplotlib.numerix
 
 if matplotlib.numerix.which[0] == "numarray":
@@ -119,6 +120,12 @@ class RendererAgg(RendererBase):
         self.draw_line_collection = self._renderer.draw_line_collection
         self.draw_poly_collection = self._renderer.draw_poly_collection
         self.draw_regpoly_collection = self._renderer.draw_regpoly_collection
+        self.cache = self._renderer.cache
+        self.blit = self._renderer.blit
+        self.texmanager = TexManager()
+        self.texd = {}  # a cache of tex image rasters
+        self.bbox = lbwh_to_bbox(0,0, self.width, self.height)
+        
 
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
@@ -208,15 +215,29 @@ class RendererAgg(RendererBase):
             font.set_text(s, angle)
         font.draw_glyphs_to_bitmap()
 
-        self._renderer.draw_text(font, int(x), int(y), gc)
-
+        #print x, y, int(x), int(y)
         
-    def get_text_width_height(self, s, prop, ismath):
+        self._renderer.draw_text(font, int(x), int(y), gc)
+        
+
+    def get_text_width_height(self, s, prop, ismath, rgb=(0,0,0)):
         """
         get the width and height in display coords of the string s
         with FontPropertry prop
+
+        # passing rgb is a little hack to make cacheing in the
+        # texmanager more efficient.  It is not meant to be used
+        # outside the backend
         """
 
+        if ismath=='TeX':
+            # todo: handle props
+            size = prop.get_size_in_points()
+            dpi = self.dpi.get()
+            Z = self.texmanager.get_rgba(s, size, dpi, rgb)
+            m,n,tmp = Z.shape
+            return n,m
+        
         if ismath:
             width, height, fonts = math_parse_s_ft2font(
                 s, self.dpi.get(), prop.get_size_in_points())
@@ -226,8 +247,45 @@ class RendererAgg(RendererBase):
         w, h = font.get_width_height()
         w /= 64.0  # convert from subpixels
         h /= 64.0
-        return w+2, h+2
+        return w, h
 
+    def draw_tex(self, gc, x, y, s, prop, angle):
+        # todo, handle props, angle, origins
+        rgb = gc.get_rgb()
+        size = prop.get_size_in_points()
+        dpi = self.dpi.get()
+
+        flip = angle==90
+        w,h = self.get_text_width_height(s, prop, 'TeX', rgb)
+        if flip:
+            w,h = h,w
+            x -= w
+
+        key = s, size, dpi, rgb
+        im = self.texd.get(key)
+        
+        if im is None:
+            Z = self.texmanager.get_rgba(s, size, dpi, rgb)
+            if flip:
+                r = Z[:,:,0]
+                g = Z[:,:,1]
+                b = Z[:,:,2]
+                a = Z[:,:,3]
+                m,n,tmp = Z.shape
+
+                def func(x):
+                    return transpose(fliplr(x))
+
+                Z = zeros((n,m,4), typecode=Float)
+                Z[:,:,0] = func(r)
+                Z[:,:,1] = func(g)
+                Z[:,:,2] = func(b)
+                Z[:,:,3] = func(a)
+            im = fromarray(Z, 1)
+            self.texd[key] = im            
+
+        self.draw_image(x, y-h, im, 'upper', self.bbox)
+        
     def get_canvas_width_height(self):
         'return the canvas width and height in display coords'
         return self.width, self.height
@@ -299,8 +357,7 @@ class FigureCanvasAgg(FigureCanvasBase):
     Public attribute
 
       figure - A Figure instance
-    """
-    
+    """    
 
     def draw(self):
         """
@@ -374,7 +431,7 @@ class FigureCanvasAgg(FigureCanvasBase):
         # render the printed figure
         self.draw()
 
-        if  isinstance(filename, file):
+        if not is_string_like(filename):
             # assume png and write to fileobject
             self.renderer._renderer.write_png(filename)
             #pass
@@ -384,7 +441,7 @@ class FigureCanvasAgg(FigureCanvasBase):
             if not len(ext):
                 ext = '.png'
                 filename += ext
-
+ 
             ext = ext.lower()
             if (ext.find('rgb')>=0 or
                 ext.find('raw')>=0 or

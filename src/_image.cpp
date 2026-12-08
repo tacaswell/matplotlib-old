@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <png.h>
+#include <string>
 #include "Python.h"
 
 #ifdef NUMARRAY
@@ -11,17 +12,16 @@
 #include "Numeric/arrayobject.h" 
 #endif   
 
-#include "agg_pixfmt_rgb24.h"
-#include "agg_pixfmt_rgba32.h"
-#include "agg_pixfmt_rgba32.h"
-#include "agg_color_rgba8.h"
+#include "agg_pixfmt_rgb.h"
+#include "agg_pixfmt_rgba.h"
+#include "agg_color_rgba.h"
 #include "agg_rendering_buffer.h"
 #include "agg_rasterizer_scanline_aa.h"
 #include "agg_scanline_bin.h"
 #include "agg_path_storage.h"
 #include "agg_conv_transform.h"
-#include "agg_span_image_filter_rgb24.h"
-#include "agg_span_image_filter_rgba32.h"
+#include "agg_span_image_filter_rgb.h"
+#include "agg_span_image_filter_rgba.h"
 #include "agg_span_interpolator_linear.h"
 #include "agg_scanline_bin.h"
 #include "agg_scanline_u.h"
@@ -32,11 +32,9 @@
   
 
 
-typedef agg::pixel_formats_rgba32<agg::order_rgba32> pixfmt;
+typedef agg::pixfmt_rgba32 pixfmt;
 typedef agg::renderer_base<pixfmt> renderer_base;
 typedef agg::span_interpolator_linear<> interpolator_type;
-typedef agg::span_image_filter_rgba32_bilinear<agg::order_rgba32, interpolator_type> span_gen_type;
-typedef agg::renderer_scanline_aa<renderer_base, span_gen_type> renderer_type;
 typedef agg::rasterizer_scanline_aa<> rasterizer;
 
 
@@ -49,10 +47,8 @@ Image::Image() :
 
 Image::~Image() {  
   _VERBOSE("Image::~Image");
-  
   delete [] bufferIn; bufferIn = NULL;
   delete rbufIn; rbufIn=NULL;
-  
   delete rbufOut; rbufOut = NULL;
   delete [] bufferOut; bufferOut=NULL;
 }
@@ -234,6 +230,41 @@ Image::buffer_argb32(const Py::Tuple& args) {
   
 }
 
+
+char Image::buffer_rgba__doc__[] = 
+"buffer = buffer_rgba)"
+"\n"
+"Return the image buffer as rgba32\n"
+;
+Py::Object 
+Image::buffer_rgba(const Py::Tuple& args) {
+  //"Return the image object as rgba";
+  
+  _VERBOSE("RendererAgg::buffer_rgba");
+  
+  args.verify_length(0);    
+  int row_len = colsOut * 4;
+  
+  //unsigned char* buf_tmp = new unsigned char[row_len * rowsOut];
+  //if (buf_tmp ==NULL) 
+  //  throw Py::MemoryError("RendererAgg::buffer_argb32 could not allocate memory");
+  
+  //agg::rendering_buffer rtmp;
+  //tmp.attach(buf_tmp, colsOut, rowsOut, row_len);
+  
+  //color_conv(&rtmp, rbufOut, agg::color_conv_rgba32_to_argb32());
+  
+  
+  //todo: how to do this with native CXX
+  //PyObject* o = Py_BuildValue("s#", buf_tmp, row_len * rowsOut);
+  PyObject* o = Py_BuildValue("lls#", rowsOut, colsOut, 
+			      rbufOut, row_len * rowsOut);
+  //delete [] buf_tmp;
+  return Py::asObject(o);
+  
+  
+}
+
 char Image::reset_matrix__doc__[] = 
 "reset_matrix()"
 "\n"
@@ -254,17 +285,25 @@ Image::reset_matrix(const Py::Tuple& args) {
 }
 
 char Image::resize__doc__[] = 
-"resize(width, height)\n"
+"resize(width, height, norm=1, radius=4.0)\n"
 "\n"
-"Resize the image to width, height using interpolation"
+"Resize the image to width, height using interpolation\n"
+"norm and radius are optional args for some of the filters and must be\n"
+"passed as kwargs\n"
 ;
 
 Py::Object
-Image::resize(const Py::Tuple& args) {
+Image::resize(const Py::Tuple& args, const Py::Dict& kwargs) {
   _VERBOSE("Image::resize");
   
   args.verify_length(2);
   
+  int norm = 1;
+  if ( kwargs.hasKey("norm") ) norm = Py::Int( kwargs["norm"] );
+
+  double radius = 4.0;
+  if ( kwargs.hasKey("radius") ) radius = Py::Float( kwargs["radius"] );
+
   if (bufferIn ==NULL) 
     throw Py::RuntimeError("You must first load the image"); 
   
@@ -369,66 +408,62 @@ Image::resize(const Py::Tuple& args) {
   
   switch(interpolation)
     {
+      
     case NEAREST:
       {
-	
-	typedef agg::span_image_filter_rgba32_nn<agg::order_rgba32,
-	  interpolator_type> span_gen_type;
+	typedef agg::span_image_filter_rgba_nn<agg::rgba8,agg::order_rgba, interpolator_type> span_gen_type;
 	typedef agg::renderer_scanline_aa<renderer_base, span_gen_type> renderer_type;
 	
 	span_gen_type sg(sa, *rbufIn, background, interpolator);
 	renderer_type ri(rb, sg);
 	agg::render_scanlines(ras, sl, ri);
-	
       }
       break;
-      
-    case BILINEAR:
-      {
-	
-	
-	typedef agg::span_image_filter_rgba32_bilinear<agg::order_rgba32,
+        case BILINEAR:
+        case BICUBIC:
+        case SPLINE16:
+        case SPLINE36:
+        case HANNING:
+        case HAMMING:
+        case HERMITE:
+        case KAISER:  
+        case QUADRIC:  
+        case CATROM: 
+        case GAUSSIAN: 
+        case BESSEL: 
+        case MITCHELL: 
+        case SINC: 
+        case LANCZOS: 
+        case BLACKMAN: 
+            {
+                agg::image_filter_lut filter;
+                switch(interpolation)
+                {
+                case BILINEAR:  filter.calculate(agg::image_filter_bilinear(), norm); break; 
+                case BICUBIC:  filter.calculate(agg::image_filter_bicubic(), norm); break; 
+                case SPLINE16:  filter.calculate(agg::image_filter_spline16(), norm); break; 
+                case SPLINE36:  filter.calculate(agg::image_filter_spline36(), norm); break; 
+                case HANNING:  filter.calculate(agg::image_filter_hanning(), norm); break; 
+                case HAMMING:  filter.calculate(agg::image_filter_hamming(), norm); break; 
+                case HERMITE:  filter.calculate(agg::image_filter_hermite(), norm); break; 
+                case KAISER:  filter.calculate(agg::image_filter_kaiser(), norm); break; 
+                case QUADRIC:  filter.calculate(agg::image_filter_quadric(), norm); break; 
+                case CATROM: filter.calculate(agg::image_filter_catrom(), norm); break; 
+                case GAUSSIAN: filter.calculate(agg::image_filter_gaussian(), norm); break; 
+                case BESSEL: filter.calculate(agg::image_filter_bessel(), norm); break; 
+                case MITCHELL: filter.calculate(agg::image_filter_mitchell(), norm); break; 
+                case SINC: filter.calculate(agg::image_filter_sinc(radius), norm); break; 
+                case LANCZOS: filter.calculate(agg::image_filter_lanczos(radius), norm); break; 
+                case BLACKMAN: filter.calculate(agg::image_filter_blackman(radius), norm); break; 
+                }
+
+	typedef agg::span_image_filter_rgba<agg::rgba8, agg::order_rgba,
 	  interpolator_type> span_gen_type;
 	typedef agg::renderer_scanline_aa<renderer_base, span_gen_type> renderer_type;
-	
-	span_gen_type sg(sa, rbufPad, background, interpolator);
+	span_gen_type sg(sa, rbufPad, background, interpolator, filter);
 	renderer_type ri(rb, sg);
 	agg::render_scanlines(ras, sl, ri);
-      }
-      break;
-    case BICUBIC:
-    case SPLINE16:
-    case SPLINE36:
-    case SINC64:
-    case SINC144:
-    case SINC256:
-    case BLACKMAN64:
-    case BLACKMAN100:
-    case BLACKMAN256:
-      {
-	agg::image_filter_base* filter = 0;
-	switch(interpolation) {
-	  
-	case BICUBIC:     filter = new agg::image_filter<agg::image_filter_bicubic>; break;
-	case SPLINE16:    filter = new agg::image_filter<agg::image_filter_spline16>; break;
-	case SPLINE36:    filter = new agg::image_filter<agg::image_filter_spline36>; break;  
-	case SINC64:      filter = new agg::image_filter<agg::image_filter_sinc64>; break;    
-	case SINC144:     filter = new agg::image_filter<agg::image_filter_sinc144>; break;   
-	case SINC256:     filter = new agg::image_filter<agg::image_filter_sinc256>; break;   
-	case BLACKMAN64:  filter = new agg::image_filter<agg::image_filter_blackman64>; break; 
-	case BLACKMAN100: filter = new agg::image_filter<agg::image_filter_blackman100>; break;
-	case BLACKMAN256: filter = new agg::image_filter<agg::image_filter_blackman256>; break;
-	}
-	
-	
-	typedef agg::span_image_filter_rgba32<agg::order_rgba32,
-	  interpolator_type> span_gen_type;
-	typedef agg::renderer_scanline_aa<renderer_base, span_gen_type> renderer_type;
-	span_gen_type sg(sa, rbufPad, background, interpolator, *filter);
-	renderer_type ri(rb, sg);
-	agg::render_scanlines(ras, sl, ri);
-	
-	delete filter;    
+
       }
       break;
       
@@ -624,11 +659,12 @@ Image::init_type() {
   add_varargs_method( "apply_translation", &Image::apply_translation, Image::apply_translation__doc__);
   add_varargs_method( "as_str", &Image::as_str, Image::as_str__doc__);
   add_varargs_method( "buffer_argb32", &Image::buffer_argb32, Image::buffer_argb32__doc__);
+  add_varargs_method( "buffer_rgba", &Image::buffer_rgba, Image::buffer_rgba__doc__);
   add_varargs_method( "get_aspect", &Image::get_aspect, Image::get_aspect__doc__);
   add_varargs_method( "get_interpolation", &Image::get_interpolation, Image::get_interpolation__doc__);
   add_varargs_method( "get_size", &Image::get_size, Image::get_size__doc__);
   add_varargs_method( "reset_matrix", &Image::reset_matrix, Image::reset_matrix__doc__);
-  add_varargs_method( "resize", &Image::resize, Image::resize__doc__);
+  add_keyword_method( "resize", &Image::resize, Image::resize__doc__);
   add_varargs_method( "set_interpolation", &Image::set_interpolation, Image::set_interpolation__doc__);
   add_varargs_method( "set_aspect", &Image::set_aspect, Image::set_aspect__doc__);
   add_varargs_method( "write_png", &Image::write_png, Image::write_png__doc__);
@@ -881,18 +917,17 @@ _image_module::fromarray(const Py::Tuple& args) {
   if   (A->nd == 2) { //assume luminance for now; 
     
     agg::int8u gray;
-    for (size_t rownum=0; rownum<imo->rowsIn; rownum++) 
-      for (size_t colnum=0; colnum<imo->colsIn; colnum++) {
-	
-	double val = *(double *)(A->data + rownum*A->strides[0] + colnum*A->strides[1]);
-	
-	gray = int(255 * val);
-	*buffer++ = gray;       // red
-	*buffer++ = gray;       // green
-	*buffer++ = gray;       // blue
-	*buffer++   = 255;        // alpha
-      }
-    
+    for (size_t rownum=0; rownum<imo->rowsIn; rownum++) {
+     for (size_t colnum=0; colnum<imo->colsIn; colnum++) {
+       double val = *(double *)(A->data + rownum*A->strides[0] + colnum*A->strides[1]);
+       
+       gray = int(255 * val);
+       *buffer++ = gray;       // red
+       *buffer++ = gray;       // green
+       *buffer++ = gray;       // blue
+       *buffer++   = 255;        // alpha
+     }
+    }    
   }
   else if   (A->nd == 3) { // assume RGB
     
@@ -906,7 +941,7 @@ _image_module::fromarray(const Py::Tuple& args) {
     double r,g,b,alpha;
     int offset =0;
     
-    for (size_t rownum=0; rownum<imo->rowsIn; rownum++) 
+    for (size_t rownum=0; rownum<imo->rowsIn; rownum++) {
       for (size_t colnum=0; colnum<imo->colsIn; colnum++) {
 	offset = rownum*A->strides[0] + colnum*A->strides[1];
 	r = *(double *)(A->data + offset);
@@ -915,6 +950,114 @@ _image_module::fromarray(const Py::Tuple& args) {
  	
 	if (rgba) 
 	  alpha = *(double *)(A->data + offset + 3*A->strides[2] );
+	else
+	  alpha = 1.0;
+	
+	*buffer++ = int(255*r);         // red
+	*buffer++ = int(255*g);         // green
+	*buffer++ = int(255*b);         // blue
+	*buffer++ = int(255*alpha);     // alpha
+	
+      }
+    }
+    
+  } 
+  else   { // error
+    Py_XDECREF(A);  
+    throw Py::ValueError("Illegal array rank; must be rank; must 2 or 3"); 
+  }
+  buffer -= NUMBYTES;
+  Py_XDECREF(A);  
+  
+  return Py::asObject( imo );
+}
+
+char _image_module_fromarray2__doc__[] = 
+"fromarray2(A, isoutput)\n"
+"\n"
+"Load the image from a Numeric or numarray array\n"
+"By default this function fills the input buffer, which can subsequently\n"
+"be resampled using resize.  If isoutput=1, fill the output buffer.\n"
+"This is used to support raw pixel images w/o resampling"
+;
+Py::Object
+_image_module::fromarray2(const Py::Tuple& args) {
+  _VERBOSE("_image_module::fromarray2");
+  
+  args.verify_length(2);
+  
+  Py::Object x = args[0];
+  int isoutput = Py::Int(args[1]);
+  PyArrayObject *A = (PyArrayObject *) PyArray_ContiguousFromObject(x.ptr(), PyArray_DOUBLE, 2, 3); 
+  //PyArrayObject *A = (PyArrayObject *) PyArray_FromObject(x.ptr(), PyArray_DOUBLE, 2, 3); 
+  
+  if (A==NULL) 
+    throw Py::ValueError("Array must be rank 2 or 3 of doubles"); 
+  
+  
+  Image* imo = new Image;
+  
+  imo->rowsIn  = A->dimensions[0];
+  imo->colsIn  = A->dimensions[1];
+  
+  
+  size_t NUMBYTES(imo->colsIn * imo->rowsIn * imo->BPP);
+  agg::int8u *buffer = new agg::int8u[NUMBYTES];  
+  if (buffer==NULL) //todo: also handle allocation throw
+    throw Py::MemoryError("_image_module::fromarray could not allocate memory");
+  
+  if (isoutput) {
+    // make the output buffer point to the input buffer
+    
+    imo->rowsOut  = imo->rowsIn;
+    imo->colsOut  = imo->colsIn;
+    
+    imo->rbufOut = new agg::rendering_buffer;
+    imo->bufferOut = buffer;
+    imo->rbufOut->attach(imo->bufferOut, imo->colsOut, imo->rowsOut, imo->colsOut * imo->BPP);
+    
+  }
+  else {
+    imo->bufferIn = buffer;
+    imo->rbufIn = new agg::rendering_buffer;
+    imo->rbufIn->attach(buffer, imo->colsIn, imo->rowsIn, imo->colsIn*imo->BPP);
+  }
+  
+  if   (A->nd == 2) { //assume luminance for now; 
+    
+    agg::int8u gray;
+    const size_t N = imo->rowsIn * imo->colsIn;
+    size_t i = 0;
+    while (i++<N) {
+      double val = *(double *)(A->data++);
+	
+      gray = int(255 * val);
+      *buffer++ = gray;       // red
+      *buffer++ = gray;       // green
+      *buffer++ = gray;       // blue
+      *buffer++   = 255;        // alpha
+    }
+    
+  }
+  else if   (A->nd == 3) { // assume RGB
+    
+    if (A->dimensions[2] != 3 && A->dimensions[2] != 4 ) {
+      Py_XDECREF(A);  
+      throw Py::ValueError(Printf("3rd dimension must be length 3 (RGB) or 4 (RGBA); found %d", A->dimensions[2]).str()); 
+      
+    }
+    
+    int rgba = A->dimensions[2]==4;    
+    double r,g,b,alpha;
+    const size_t N = imo->rowsIn * imo->colsIn;
+    size_t i = 0;
+    while (i<N) {
+	r = *(double *)(A->data++);
+	g = *(double *)(A->data++);
+	b = *(double *)(A->data++);
+ 	
+	if (rgba) 
+	  alpha = *(double *)(A->data++);
 	else
 	  alpha = 1.0;
 	
@@ -936,7 +1079,142 @@ _image_module::fromarray(const Py::Tuple& args) {
   return Py::asObject( imo );
 }
 
+char _image_module_frombyte__doc__[] = 
+"frombyte(A, isoutput)\n"
+"\n"
+"Load the image from a byte array.\n"
+"By default this function fills the input buffer, which can subsequently\n"
+"be resampled using resize.  If isoutput=1, fill the output buffer.\n"
+"This is used to support raw pixel images w/o resampling."
+;
+Py::Object
+_image_module::frombyte(const Py::Tuple& args) {
+  _VERBOSE("_image_module::frombyte");
+  
+  args.verify_length(2);
+  
+  Py::Object x = args[0];
+  int isoutput = Py::Int(args[1]);
+  
+  PyArrayObject *A = (PyArrayObject *) PyArray_ContiguousFromObject(x.ptr(), PyArray_UBYTE, 3, 3);
 
+  if (A->dimensions[2]<3 || A->dimensions[2]>4)
+      throw Py::ValueError("Array dimension 3 must have size 3 or 4");
+  
+  Image* imo = new Image;
+  
+  imo->rowsIn = A->dimensions[0];
+  imo->colsIn = A->dimensions[1];
+  
+  agg::int8u *arrbuf;
+  agg::int8u *buffer;
+  
+  arrbuf = reinterpret_cast<agg::int8u *>(A->data);
+  
+  size_t NUMBYTES(imo->colsIn * imo->rowsIn * imo->BPP);
+  buffer = new agg::int8u[NUMBYTES];
+     
+  if (buffer==NULL) //todo: also handle allocation throw
+      throw Py::MemoryError("_image_module::frombyte could not allocate memory");
+  
+  const size_t N = imo->rowsIn * imo->colsIn * imo->BPP;
+  size_t i = 0;
+  if (A->dimensions[2] == 4) {
+      std::memmove(buffer, arrbuf, N);
+  } else {
+      while (i < N) {
+          std::memmove(buffer, arrbuf, 3);
+          buffer += 3;
+          arrbuf += 3;
+          *buffer++ = 255;
+          i += 4;
+      }
+      buffer -= N;
+      arrbuf -= imo->rowsIn * imo->colsIn;
+  }
+  Py_XDECREF(A);  
+ 
+  if (isoutput) {
+    // make the output buffer point to the input buffer
+    
+    imo->rowsOut  = imo->rowsIn;
+    imo->colsOut  = imo->colsIn;
+    
+    imo->rbufOut = new agg::rendering_buffer;
+    imo->bufferOut = buffer;
+    imo->rbufOut->attach(imo->bufferOut, imo->colsOut, imo->rowsOut, imo->colsOut * imo->BPP);
+    
+  }
+  else {
+    imo->bufferIn = buffer;
+    imo->rbufIn = new agg::rendering_buffer;
+    imo->rbufIn->attach(buffer, imo->colsIn, imo->rowsIn, imo->colsIn*imo->BPP);
+  }
+  
+  return Py::asObject( imo );
+}
+
+char _image_module_frombuffer__doc__[] = 
+"frombuffer(buffer, width, height, isoutput)\n"
+"\n"
+"Load the image from a character buffer\n"
+"By default this function fills the input buffer, which can subsequently\n"
+"be resampled using resize.  If isoutput=1, fill the output buffer.\n"
+"This is used to support raw pixel images w/o resampling."
+;
+Py::Object
+_image_module::frombuffer(const Py::Tuple& args) {
+  _VERBOSE("_image_module::frombuffer");
+  
+  args.verify_length(4);
+  
+  PyObject *bufin = new_reference_to(args[0]);
+  int x = Py::Int(args[1]);
+  int y = Py::Int(args[2]);
+  int isoutput = Py::Int(args[3]);
+  
+  if (PyObject_CheckReadBuffer(bufin) != 1) 
+    throw Py::ValueError("First argument must be a buffer."); 
+  
+  Image* imo = new Image;
+
+  imo->rowsIn = y;
+  imo->colsIn = x;
+  size_t NUMBYTES(imo->colsIn * imo->rowsIn * imo->BPP);
+  
+  int buflen;
+  const agg::int8u *rawbuf;
+  if (PyObject_AsReadBuffer(bufin, reinterpret_cast<const void**>(&rawbuf), &buflen) != 0)
+    throw Py::ValueError("Cannot get buffer from object.");
+
+  // Check buffer is required size.
+  if ((size_t)buflen != NUMBYTES)
+    throw Py::ValueError("Buffer length must be width * height * 4.");
+
+  // Copy from input buffer to new buffer for agg.
+  agg::int8u* buffer = new agg::int8u[NUMBYTES];  
+  if (buffer==NULL) //todo: also handle allocation throw
+    throw Py::MemoryError("_image_module::frombuffer could not allocate memory");
+  std::memmove(buffer, rawbuf, NUMBYTES);
+  
+  if (isoutput) {
+    // make the output buffer point to the input buffer
+    
+    imo->rowsOut  = imo->rowsIn;
+    imo->colsOut  = imo->colsIn;
+    
+    imo->rbufOut = new agg::rendering_buffer;
+    imo->bufferOut = buffer;
+    imo->rbufOut->attach(imo->bufferOut, imo->colsOut, imo->rowsOut, imo->colsOut * imo->BPP);
+    
+  }
+  else {
+    imo->bufferIn = buffer;
+    imo->rbufIn = new agg::rendering_buffer;
+    imo->rbufIn->attach(buffer, imo->colsIn, imo->rowsIn, imo->colsIn*imo->BPP);
+  }
+  return Py::asObject( imo );
+}
 
 
 #if defined(_MSC_VER)
@@ -959,17 +1237,24 @@ init_na_image(void) {
     
     import_array();  
     Py::Dict d = _image->moduleDictionary();
-    d["BICUBIC"] = Py::Int(Image::BICUBIC);
-    d["BILINEAR"] = Py::Int(Image::BILINEAR);
-    d["BLACKMAN100"] = Py::Int(Image::BLACKMAN100);
-    d["BLACKMAN256"] = Py::Int(Image::BLACKMAN256);
-    d["BLACKMAN64"] = Py::Int(Image::BLACKMAN64);
+
     d["NEAREST"] = Py::Int(Image::NEAREST);
-    d["SINC144"] = Py::Int(Image::SINC144);
-    d["SINC256"] = Py::Int(Image::SINC256);
-    d["SINC64"] = Py::Int(Image::SINC64);
+    d["BILINEAR"] = Py::Int(Image::BILINEAR);
+    d["BICUBIC"] = Py::Int(Image::BICUBIC);
     d["SPLINE16"] = Py::Int(Image::SPLINE16);
     d["SPLINE36"] = Py::Int(Image::SPLINE36);
+    d["HANNING"] = Py::Int(Image::HANNING);
+    d["HAMMING"] = Py::Int(Image::HAMMING);
+    d["HERMITE"] = Py::Int(Image::HERMITE);
+    d["KAISER"]   = Py::Int(Image::KAISER);
+    d["QUADRIC"]   = Py::Int(Image::QUADRIC);
+    d["CATROM"]  = Py::Int(Image::CATROM);
+    d["GAUSSIAN"]  = Py::Int(Image::GAUSSIAN);
+    d["BESSEL"]  = Py::Int(Image::BESSEL);
+    d["MITCHELL"]  = Py::Int(Image::MITCHELL);
+    d["SINC"]  = Py::Int(Image::SINC);
+    d["LANCZOS"]  = Py::Int(Image::LANCZOS);
+    d["BLACKMAN"] = Py::Int(Image::BLACKMAN);
     
     d["ASPECT_FREE"] = Py::Int(Image::ASPECT_FREE);
     d["ASPECT_PRESERVE"] = Py::Int(Image::ASPECT_PRESERVE);

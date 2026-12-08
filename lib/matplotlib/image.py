@@ -10,7 +10,7 @@ from artist import Artist
 from colors import normalize, colorConverter
 import cm
 import numerix
-from numerix import arange
+from numerix import arange, asarray, UInt8
 import _image
 
 
@@ -24,6 +24,8 @@ class AxesImage(Artist, cm.ScalarMappable):
                  interpolation=None,
                  origin=None,
                  extent=None,
+                 filternorm=1,
+                 filterrad=4.0,
                  ):
 
         """
@@ -42,21 +44,30 @@ class AxesImage(Artist, cm.ScalarMappable):
 
         if origin is None: origin = rcParams['image.origin']
         self.origin = origin
-        self._extent = extent      
+        self._extent = extent
+        self.set_filternorm(filternorm)
+        self.set_filterrad(filterrad)
+
 
         # map interpolation strings to module constants
         self._interpd = {
-            'bicubic'     : _image.BICUBIC,
-            'bilinear'    : _image.BILINEAR,
-            'blackman100' : _image.BLACKMAN100,
-            'blackman256' : _image.BLACKMAN256,
-            'blackman64'  : _image.BLACKMAN64,
-            'nearest'     : _image.NEAREST,
-            'sinc144'     : _image.SINC144,
-            'sinc256'     : _image.SINC256,
-            'sinc64'      : _image.SINC64,
-            'spline16'    : _image.SPLINE16,
-            'spline36'    : _image.SPLINE36,       
+            'nearest'  : _image.NEAREST,
+            'bilinear' : _image.BILINEAR,
+            'bicubic'  : _image.BICUBIC,
+            'spline16' : _image.SPLINE16,
+            'spline36' : _image.SPLINE36,
+            'hanning'  : _image.HANNING,
+            'hamming'  : _image.HAMMING,
+            'hermite'  : _image.HERMITE,
+            'kaiser'   : _image.KAISER,
+            'quadric'  : _image.QUADRIC,
+            'catrom'   : _image.CATROM,
+            'gaussian' : _image.GAUSSIAN,
+            'bessel'   : _image.BESSEL,
+            'mitchell' : _image.MITCHELL,
+            'sinc'     : _image.SINC,
+            'lanczos'  : _image.LANCZOS,
+            'blackman' : _image.BLACKMAN,
         }
 
         # map aspect ratio strings to module constants
@@ -109,8 +120,11 @@ ACCEPTS: float
     def make_image(self, flipy):
         if self._A is not None:
             if self._imcache is None:
-                x = self.to_rgba(self._A, self._alpha)
-                im = _image.fromarray(x, 0)
+                if self._A.typecode() == UInt8:
+                    im = _image.frombyte(self._A, 0)
+                else:
+                    x = self.to_rgba(self._A, self._alpha)
+                    im = _image.fromarray(x, 0)
                 self._imcache = im
             else:
                 im = self._imcache
@@ -170,7 +184,8 @@ ACCEPTS: float
             im.apply_scaling(rx, ry)
 
         #print tx, ty, sx, sy, rx, ry, widthDisplay, heightDisplay
-        im.resize(int(widthDisplay+0.5), int(heightDisplay+0.5))
+        im.resize(int(widthDisplay+0.5), int(heightDisplay+0.5),
+                  norm=self._filternorm, radius=self._filterrad)
         return im
     
     def draw(self, renderer, *args, **kwargs):
@@ -196,17 +211,24 @@ ACCEPTS: float
         im.write_png(fname)
         
 
-    def set_data(self, A):
+    def set_data(self, A, shape=None):
         """
 Set the image array
 
 ACCEPTS: numeric/numarray/PIL Image A"""
         # check if data is PIL Image without importing Image
         if hasattr(A,'getpixel'): X = pil_to_array(A)
-        else: X = A # assume array
-        cm.ScalarMappable.set_array(self, X)
-        self._imcache =None
+        else: X = asarray(A) # assume array
+        
+        if (X.typecode() != UInt8
+            or len(X.shape) != 3
+            or X.shape[2] > 4
+            or X.shape[2] < 3):
+            cm.ScalarMappable.set_array(self, X)
+        else:
+            self._A = X
 
+        self._imcache =None
 
     def set_array(self, A):
         """
@@ -278,7 +300,35 @@ ACCEPTS: ['bicubic' | 'bilinear' | 'blackman100' | 'blackman256' | 'blackman64',
 
             if self.get_aspect()=='preserve' and sy<sx: sx = sy 
             return 0, 1.0/sx*dwidth, 0, 1.0/sy*dheight
-        
+
+    def set_filternorm(self, filternorm):
+        """Set whether the resize filter norms the weights -- see help for imshow
+ACCEPTS: 0 or 1
+"""
+        if filternorm:
+            self._filternorm = 1
+        else:
+            self._filternorm = 0
+
+    def get_filternorm(self):
+        'return the filternorm setting'
+        return self._filternorm
+
+    def set_filterrad(self, filterrad):
+        """Set the resize filter radius only applicable to some
+interpolation schemes -- see help for imshow
+
+ACCEPTS: positive float
+"""
+        r = float(filterrad)
+        assert(r>0)
+        self._filterrad = r
+
+    def get_filterrad(self):
+        'return the filterrad setting'
+        return self._filterrad
+
+
 class FigureImage(Artist, cm.ScalarMappable):
     def __init__(self, fig,
                  cmap = None,
@@ -351,24 +401,15 @@ def imread(fname):
     
 
 def pil_to_array( pilImage ):
-    if pilImage.mode == 'P': # convert from paletted
-        im = pilImage.convert('RGBX')
-    else:
-        im = pilImage
-
-    # There's a whole lotta conversion and copying going on
-    # here -- could it be optimized?
-
-    if im.mode in ('RGBA','RGBX'): n_channels = 4
-    elif im.mode == 'RGB': n_channels = 3
-    elif im.mode == 'L': n_channels = 1
-    else: raise RuntimeError('Unknown image mode')
+    if pilImage.mode in ('RGBA', 'RGBX'):
+        im = pilImage # no need to convert images in rgba format
+    else: # try to convert to an rgba image
+        try:
+            im = pilImage.convert('RGBA')
+        except ValueError:
+            raise RuntimeError('Unknown image mode')
 
     x_str = im.tostring('raw',im.mode,0,-1)
     x = numerix.fromstring(x_str,numerix.UInt8)
-    if n_channels == 1:
-        x.shape = im.size[1], im.size[0]
-    else:
-        x.shape = im.size[1], im.size[0], n_channels
-    x=x.astype(numerix.Float32)/255.0
+    x.shape = im.size[1], im.size[0], 4
     return x

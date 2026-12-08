@@ -4,11 +4,11 @@ A PostScript backend, which can produce both PostScript .ps and
 """
 
 from __future__ import division
-import sys, os, time
+import glob, math, md5, os, shutil, sys, time
 def _fn_name(): return sys._getframe(1).f_code.co_name
     
 from cStringIO import StringIO
-from matplotlib import verbose, __version__, rcParams
+from matplotlib import verbose, __version__, rcParams, get_data_path
 from matplotlib._pylab_helpers import Gcf
 import matplotlib.agg as agg
 from matplotlib.afm import AFM
@@ -22,19 +22,61 @@ from matplotlib.font_manager import fontManager
 from matplotlib.ft2font import FT2Font, KERNING_UNFITTED, KERNING_DEFAULT, KERNING_UNSCALED
 from matplotlib.mathtext import math_parse_s_ps, bakoma_fonts
 from matplotlib.text import Text
+from matplotlib.texmanager import TexManager
 
-from matplotlib import get_data_path
+from matplotlib.transforms import get_vec6_scales
 
-from matplotlib.numerix import fromstring, UInt8, Float32, equal, alltrue
+from matplotlib.numerix import fromstring, UInt8, Float32, equal, alltrue, \
+     nonzero, take, where, ones, put
 import binascii
 import re
 
 backend_version = 'Level II'
-defaultPaperSize = 8.5,11               # TODO: make this configurable
+
 debugPS = 1
 
+papersize = {'executive': (7.5,11),
+             'letter': (8.5,11),
+             'legal': (8.5,14), 
+             'ledger': (11,17),
+             'a0': (33.11,46.81),
+             'a1': (23.39,33.11),
+             'a2': (16.54,23.39),
+             'a3': (11.69,16.54),
+             'a4': (8.27,11.69),
+             'a5': (5.83,8.27),
+             'a6': (4.13,5.83),
+             'a7': (2.91,4.13),
+             'a8': (2.07,2.91),
+             'a9': (1.457,2.05),
+             'a10': (1.02,1.457),
+             'b0': (40.55,57.32),
+             'b1': (28.66,40.55),
+             'b2': (20.27,28.66),
+             'b3': (14.33,20.27),
+             'b4': (10.11,14.33),
+             'b5': (7.16,10.11),
+             'b6': (5.04,7.16),
+             'c0': (36.10,51.06),
+             'c1': (25.51,36.10),
+             'c2': (18.03,25.51),
+             'c3': (12.75,18.03),
+             'c4': (9.01,12.75),
+             'c5': (6.38,9.01),
+             'c6': (4.49,6.38)}
+defaultPaperType = rcParams['ps.papersize']
+defaultPaperSize = papersize[defaultPaperType]
 
-
+def _get_papersize(w,h):
+    keys = papersize.keys()
+    keys.sort()
+    keys.reverse()
+    for key in keys:
+        if key.startswith('l'): continue
+        val = papersize[key]
+        # will the image fit within latex margins?
+        if w+2 < val[0] and h+2 < val[1]: return val
+    else: return papersize['a0']
 
 def _num_to_str(val):
     if is_string_like(val): return val
@@ -91,6 +133,10 @@ class RendererPS(RendererBase):
         self.width = width
         self.height = height
         self._pswriter = pswriter
+        if rcParams['text.usetex']:
+            self.textcnt = 0
+            self.psfrag = []
+            self.texmanager = TexManager()
 
         # current renderer state (None=uninitialised)
         self.color = None
@@ -155,7 +201,15 @@ class RendererPS(RendererBase):
         """
         get the width and height in display coords of the string s
         with FontPropertry prop
+
         """
+        if rcParams['text.usetex']:
+            fontsize = prop.get_size_in_points()
+            l,b,r,t = self.texmanager.get_ps_bbox(s)
+            w = (r-l)*fontsize/10.
+            h = (t-b)*fontsize/10.
+            #print s, w, h
+            return w, h
 
         if rcParams['ps.useafm']:
             if ismath: s = s[1:-1]
@@ -167,6 +221,7 @@ class RendererPS(RendererBase):
             h *= 0.001*fontsize
             return w, h
 
+            
         if ismath:
             width, height, pswriter = math_parse_s_ps(
                 s, 72, prop.get_size_in_points())
@@ -177,6 +232,7 @@ class RendererPS(RendererBase):
         w, h = font.get_width_height()
         w /= 64.0  # convert from subpixels
         h /= 64.0
+        #print s, w, h
         return w, h
 
     def flipy(self):
@@ -307,19 +363,23 @@ grestore
         """
         if debugPS: self._pswriter.write('% draw_markers \n')
         
-
+        return 
         if rgbFace:
             if rgbFace[0]==rgbFace[0] and rgbFace[0]==rgbFace[2]:
                 ps_color = '%1.3f setgray' % rgbFace[0]
             else:
                 ps_color = '%1.3f %1.3f %1.3f setrgbcolor' % rgbFace
 
-        if transform.need_nonlinear():
-            x,y = transform.nonlinear_only_numerix(x, y)
+        #if transform.need_nonlinear():
+        #    x,y,mask = transform.nonlinear_only_numerix(x, y, returnMask=1)
+        #else:
+        #    mask = ones(x.shape)
+            
         x, y = transform.numerix_x_y(x, y)
 
         # the a,b,c,d,tx,ty affine which transforms x and y
-        vec6 = transform.as_vec6_val()
+        #vec6 = transform.as_vec6_val()
+        #theta = (180 / pi) * math.atan2 (vec6[1], src[0])
         # this defines a single vertex.  We need to define this as ps
         # function, properly stroked and filled with linewidth etc,
         # and then simply iterate over the x and y and call this
@@ -329,7 +389,6 @@ grestore
         # construct the generic marker command:
         ps_cmd = ['gsave']
         ps_cmd.append('newpath')
-##        ps_cmd.append('%1.3f %1.3f translate')
         ps_cmd.append('translate')
         while 1:
             code, xp, yp = path.vertex()
@@ -352,6 +411,7 @@ grestore
             else:
                 pass
                 #print code
+                
         if rgbFace:
             ps_cmd.append('gsave')
             ps_cmd.append(ps_color)
@@ -361,23 +421,18 @@ grestore
         ps_cmd.append('grestore') # undo translate()
         ps_cmd = '\n'.join(ps_cmd)
         
-        self._pswriter.write(' '.join(['/marker {', ps_cmd, '} bind def\n']))
-        
+        #self._pswriter.write(' '.join(['/marker {', ps_cmd, '} bind def\n']))
+        #self._pswriter.write('[%s]' % ';'.join([float(val) for val in vec6]))        
         # Now evaluate the marker command at each marker location:
-##        points = zip(x,y)
         start  = 0
         end    = 1000
         while start < len(x):
+
             to_draw = izip(x[start:end],y[start:end])
-##            ps = [ps_cmd % point for point in to_draw] 
             ps = ['%1.3f %1.3f marker' % point for point in to_draw] 
             self._draw_ps("\n".join(ps), gc, None)
             start = end
             end   += 1000
-        
-##        draw_ps = self._draw_ps
-##        for xp,yp in izip(x,y):
-##            draw_ps(ps_cmd % (xp,yp), gc, None)
             
     def draw_path(self,gc,rgbFace,path,trans):
         pass
@@ -390,7 +445,8 @@ grestore
         ps = ["%1.3f %1.3f m" % points[0]] 
         ps.extend(["%1.3f %1.3f l" % point for point in points[1:] ])
         self._draw_ps("\n".join(ps), gc, None)
-        
+
+
     def draw_lines(self, gc, x, y, transform=None):
         """
         x and y are equal length arrays, draw lines connecting each
@@ -398,9 +454,9 @@ grestore
         """
         if debugPS: self._pswriter.write('% draw_lines \n')
  
-        if transform:
-            if transform.need_nonlinear():
-                x, y = transform.nonlinear_only_numerix(x, y)
+        if transform:  # this won't be called if draw_markers is hidden
+            #if transform.need_nonlinear():
+            #    x, y = transform.nonlinear_only_numerix(x, y)
             x, y = transform.numerix_x_y(x, y)
         
         start  = 0
@@ -413,7 +469,59 @@ grestore
             self._draw_ps("\n".join(ps), gc, None)
             start = end
             end   += 1000
+        
+    def __draw_lines_hide(self, gc, x, y, transform=None):
+        """
+        x and y are equal length arrays, draw lines connecting each
+        point in x, y
+        """
+        if debugPS: self._pswriter.write('% draw_lines \n')
+    
+    
+        if transform:
+            if transform.need_nonlinear():
+                x, y, mask = transform.nonlinear_only_numerix(x, y, returnMask=1)
+            else:
+                mask = ones(x.shape)
 
+        vec6 = transform.as_vec6_val()
+        a,b,c,d,tx,ty = vec6
+        sx, sy = get_vec6_scales(vec6)
+
+        start  = 0
+        end    = 1000
+        points = zip(x,y)
+
+        write = self._pswriter.write
+        write('gsave\n')
+        self.push_gc(gc)
+        write('[%f %f %f %f %f %f] concat\n'%(a,b,c,d,tx,ty))                
+        
+        while start < len(x):
+            # put moveto on all the bad data and on the first good
+            # point after the bad data
+            codes = where(mask[start:end+1], 'l', 'm')
+            ind = nonzero(mask[start:end+1]==0)+1
+            if ind[-1]>=len(codes):
+                ind = ind[:-1]
+            put(codes, ind, 'm')
+            
+            thisx = x[start:end+1]
+            thisy = y[start:end+1]
+            to_draw = izip(thisx, thisy, codes)
+            if not to_draw:
+                break
+
+            ps = ['%1.3f %1.3f m' % to_draw.next()[:2]]
+            ps.extend(["%1.3f %1.3f %c" % tup for tup in to_draw])
+            # we don't want to scale the line width, etc so invert the
+            # scale for the stroke
+            ps.append('\ngsave %f %f scale stroke grestore\n'%(1./sx,1./sy))
+            write('\n'.join(ps))
+            start = end
+            end   += 1000
+        write("grestore\n")
+        
     def draw_lines_old(self, gc, x, y):
         """
         x and y are equal length arrays, draw lines connecting each
@@ -465,6 +573,30 @@ grestore
         ps = '%s box' % _nums_to_str(width, height, x, y)
         self._draw_ps(ps, gc, rgbFace, "rectangle")
 
+    def draw_tex(self, gc, x, y, s, prop, angle, ismath='TeX!'):
+        """
+        draw a Text instance
+        """
+        w, h = self.get_text_width_height(s, prop, ismath)
+        fontsize = prop.get_size_in_points()
+        corr = 0#w/2*(fontsize-10)/10
+        pos = _nums_to_str(x-corr, y)
+        thetext = 'psmarker%d' % self.textcnt
+        scale = float(fontsize/10.0)
+        color = '%1.3f,%1.3f,%1.3f'% gc.get_rgb()
+        tex = r'\color[rgb]{%s} %s' % (color, s)
+        self.psfrag.append(r'\psfrag{%s}[bl][bl][%f][%f]{%s}'%(thetext, scale, angle, tex))
+        ps = """\
+gsave
+%(pos)s moveto
+(%(thetext)s)
+show
+grestore
+    """ % locals()
+
+        self._pswriter.write(ps)
+        self.textcnt += 1
+
     def draw_text(self, gc, x, y, s, prop, angle, ismath):
         """
         draw a Text instance
@@ -510,6 +642,9 @@ show
 grestore
     """ % locals()
             self._draw_ps(ps, gc, None)
+
+        elif ismath=='TeX':
+            return self.tex(gc, x, y, s, prop, angle)
 
         elif ismath:
             return self.draw_mathtext(gc, x, y, s, prop, angle)
@@ -643,6 +778,28 @@ grestore
         if cliprect:
             write("grestore\n")
 
+    def push_gc(self, gc):
+        """
+        Push the current onto stack
+        """
+        # local variable eliminates all repeated attribute lookups
+        write = self._pswriter.write
+        
+        cliprect = gc.get_clip_rectangle()
+        self.set_color(*gc.get_rgb())
+        self.set_linewidth(gc.get_linewidth())
+        # TODO: move the lookup into GraphicsContextPS
+        jint = {'miter':0, 'round':1, 'bevel':2}[gc.get_joinstyle()]
+        self.set_linejoin(jint)
+        # TODO: move the lookup into GraphicsContextPS
+        cint = {'butt':0, 'round':1, 'projecting':2}[gc.get_capstyle()]
+        self.set_linecap(cint)
+        self.set_linedash(*gc.get_dashes())
+        if cliprect:
+            x,y,w,h=cliprect
+            write('%1.3f %1.3f %1.3f %1.3f clipbox\n' % (w,h,x,y))
+        write("\n")        
+
 
 class GraphicsContextPS(GraphicsContextBase):
     pass
@@ -753,6 +910,10 @@ class FigureCanvasPS(FigureCanvasBase):
 
         If outfile is a file object, a stand-alone PostScript file is
         written into this file object.
+        
+        If text.usetex is True in rc, a temporary pair of tex/eps files 
+        are created to allow tex to handle the text. The final output 
+        is a simple ps or eps file.
         """
 
         if  isinstance(outfile, file):
@@ -763,9 +924,26 @@ class FigureCanvasPS(FigureCanvasBase):
             title = None
         else:
             basename, ext = os.path.splitext(outfile)
-            if not ext: outfile += '.ps'
-            isEPSF = ext.lower().startswith('.ep')
-            fh = file(outfile, 'w')
+            if not ext: 
+                if rcParams['text.usetex']: 
+                    ext = '.eps'
+                    outfile += ext
+                else:
+                    ext = '.ps'
+                    outfile += ext
+            if rcParams['text.usetex']:
+                # need to make some temporary files so latex can run without
+                # writing over something important.
+                m = md5.md5(outfile)
+                tmpname = m.hexdigest()
+                epsfile = tmpname + '.eps'
+                psfile = tmpname + '.ps'
+                texfile = tmpname + '.tex'
+                dvifile = tmpname + '.dvi'
+                latexh = file(texfile, 'w')
+                fh = file(epsfile, 'w')
+            else: fh = file(outfile, 'w')
+            isEPSF = ext.lower().startswith('.ep') or rcParams['text.usetex']
             needsClose = True
             title = outfile
         
@@ -824,33 +1002,38 @@ class FigureCanvasPS(FigureCanvasBase):
             else:
                 ostr="Portrait"
             print >>fh, "%%Orientation: "+ostr
+            print >>fh, "%%DocumentPaperSizes: "+defaultPaperType
         print >>fh, "%%%%BoundingBox: %d %d %d %d" % (llx, lly, urx, ury)
         if not isEPSF: print >>fh, "%%Pages: 1"
         print >>fh, "%%EndComments"
         
-        type42 = _type42 + [os.path.join(self.basepath, name) + '.ttf' \
-                            for name in bakoma_fonts]
+        Ndict = len(psDefs)
         print >>fh, "%%BeginProlog"
-        Ndict = len(_psDefs)
-        if not rcParams['ps.useafm']:
-            Ndict += len(type42)
+        if not rcParams['text.usetex']:
+            type42 = _type42 + [os.path.join(self.basepath, name) + '.ttf' \
+                                for name in bakoma_fonts]
+            if not rcParams['ps.useafm']:
+                Ndict += len(type42)
+                
         print >>fh, "/mpldict %d dict def"%Ndict
         print >>fh, "mpldict begin"
 
-        for d in _psDefs:
+        for d in psDefs:
             d=d.strip()
             for l in d.split('\n'):
                 print >>fh, l.strip()
-        if not rcParams['ps.useafm']:
-            for font in type42:
-                print >>fh, "%%BeginFont: "+FT2Font(str(font)).postscript_name
-                print >>fh, encodeTTFasPS(font)
-                print >>fh, "%%EndFont"
-            print >>fh, "%%EndProlog"
+        if not rcParams['text.usetex']:
+            if not rcParams['ps.useafm']:
+                for font in type42:
+                    print >>fh, "%%BeginFont: "+FT2Font(str(font)).postscript_name
+                    print >>fh, encodeTTFasPS(font)
+                    print >>fh, "%%EndFont"
+
+        print >>fh, "%%EndProlog"
         
         if not isEPSF: print >>fh, "%%Page: 1 1"
         print >>fh, "mpldict begin"
-        print >>fh, "gsave"
+        #print >>fh, "gsave"
         print >>fh, "%s translate"%_nums_to_str(xo, yo)
         if rotation:
             print >>fh, "%d rotate"%rotation
@@ -860,12 +1043,76 @@ class FigureCanvasPS(FigureCanvasBase):
         print >>fh, self._pswriter.getvalue()
 
         # write the trailer
-        print >>fh, "grestore"
+        #print >>fh, "grestore"
         print >>fh, "end"
         print >>fh, "showpage"
 
         if not isEPSF: print >>fh, "%%EOF"
         if needsClose: fh.close()
+            
+        if rcParams['text.usetex']:
+            if rcParams['text.tex.engine'] == 'latex': 
+                fontpackage = rcParams['font.latex.package']
+            else: 
+                fontpackage = 'type1cm'
+            pw, ph = defaultPaperSize
+            if width>pw-2 or height>ph-2: pw,ph = _get_papersize(width,height)
+            print >>latexh, r"""\documentclass{scrartcl}
+\usepackage{%s}
+\usepackage{psfrag}
+\usepackage[dvips]{graphicx}
+\usepackage{color}
+\pagestyle{empty}
+\setlength{\paperheight}{%fin}
+\setlength{\paperwidth}{%fin}
+\setlength{\textwidth}{%fin}
+\setlength{\textheight}{%fin}
+\special{papersize=%fin,%fin}
+\begin{document}
+\begin{figure}[th!]
+\begin{center}
+%s
+\includegraphics{%s}
+\end{center}
+\end{figure}
+\end{document}
+"""% (fontpackage, pw, ph, pw-2, ph-2, pw, ph, '\n'.join(renderer.psfrag), epsfile)
+
+            latexh.close()
+
+            command = "latex -interaction=nonstopmode '%s'" % texfile
+            stdin, stdout, stderr = os.popen3(command)
+            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
+            verbose.report(''.join(stderr.readlines()), 'helpful')
+            command = 'dvips -R -T %fin,%fin -o %s %s' % (pw, ph, psfile, dvifile)
+            stdin, stdout, stderr = os.popen3(command)
+            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
+            verbose.report(''.join(stderr.readlines()), 'helpful')
+            os.remove(epsfile)
+            if ext.startswith('.ep'):
+                dpi = rcParams['ps.distiller.res']
+                command = 'gs -dBATCH -dNOPAUSE -dSAFER -r%d -sDEVICE=epswrite '% dpi + \
+                          '-dLanguageLevel=2 -dEPSFitPage -sOutputFile=%s %s'% (epsfile, psfile)
+                stdin, stdout, stderr = os.popen3(command)
+                verbose.report(''.join(stdout.readlines()), 'debug-annoying')
+                verbose.report(''.join(stderr.readlines()), 'helpful')
+                shutil.move(epsfile, outfile)
+            else: shutil.move(psfile, outfile)
+            cleanup = glob.glob(tmpname+'.*')
+            for fname in cleanup: os.remove(fname)
+                
+        if rcParams['ps.usedistiller']:
+            dpi = rcParams['ps.distiller.res']
+            m = md5.md5(outfile)
+            tmpfile = m.hexdigest()
+            if ext.startswith('ep'):
+                command = 'eps2eps -dSAFER -r%d %s %s'% (dpi, outfile, tmpfile)
+            else:
+                command = 'ps2ps -dSAFER -r%d %s %s'% (dpi, outfile, tmpfile)
+            stdin, stdout, stderr = os.popen3(command)
+            verbose.report(''.join(stdout.readlines()), 'debug-annoying')
+            verbose.report(''.join(stderr.readlines()), 'helpful')
+            shutil.move(tmpfile, outfile)
 
 class FigureManagerPS(FigureManagerBase):
     pass
@@ -874,7 +1121,7 @@ class FigureManagerPS(FigureManagerBase):
 FigureManager = FigureManagerPS
 
 
-# The following Python dictionary _psDefs contains the entries for the
+# The following Python dictionary psDefs contains the entries for the
 # PostScript dictionary mpldict.  This dictionary implements most of
 # the matplotlib primitives and some abbreviations.
 #
@@ -913,7 +1160,7 @@ FigureManager = FigureManagerPS
 
 # The usage comments use the notation of the operator summary
 # in the PostScript Language reference manual.
-_psDefs = [
+psDefs = [
     # x y  *m*  -
     "/m { moveto } bind def",
     # x y  *l*  -

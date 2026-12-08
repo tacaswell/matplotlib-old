@@ -15,7 +15,7 @@ from matplotlib.figure import Figure
 from matplotlib.mathtext import math_parse_s_ft2font
 import qt
 
-backend_version = "0.9"
+backend_version = "0.9.1"
 def fn_name(): return sys._getframe(1).f_code.co_name
 
 DEBUG = False
@@ -88,10 +88,9 @@ class FigureCanvasQT( qt.QWidget, FigureCanvasBase ):
         x = event.pos().x()
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.pos().y()
-        #print 'event.button()', event.button()
         button = self.buttond[event.button()]
         FigureCanvasBase.button_press_event( self, x, y, button )
-        if DEBUG: print 'button pressed'
+        if DEBUG: print 'button pressed:', event.button()
         
     def mouseMoveEvent( self, event ):
         x = event.x()
@@ -104,7 +103,7 @@ class FigureCanvasQT( qt.QWidget, FigureCanvasBase ):
         x = event.x()
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.y()
-        button = button = self.buttond[event.button()]
+        button = self.buttond[event.button()]
         FigureCanvasBase.button_release_event( self, x, y, button )
         if DEBUG: print 'button released'
         self.draw()
@@ -143,13 +142,17 @@ class FigureManagerQT( FigureManagerBase ):
         if DEBUG: print 'FigureManagerQT.%s' % fn_name()
         FigureManagerBase.__init__( self, canvas, num )
         self.canvas = canvas
-        self.window = qt.QMainWindow()
+        self.window = qt.QMainWindow( None, None, qt.Qt.WDestructiveClose )
         
         self.canvas.reparent( self.window, qt.QPoint( 0, 0 ) )
         # Give the keyboard focus to the figure instead of the manager
-        self.canvas.grabKeyboard()
+        self.canvas.setFocusPolicy( qt.QWidget.ClickFocus )
+        self.canvas.setFocus()
         self.window.setCaption( "Figure %d" % num )
         self.window.setCentralWidget( self.canvas )
+        qt.QObject.connect( self.window, qt.SIGNAL( 'destroyed()' ),
+                            self._widgetclosed )
+        self.window._destroying = False
 
         if matplotlib.rcParams['toolbar'] == 'classic':
             print "Classic toolbar is not yet supported"
@@ -170,10 +173,17 @@ class FigureManagerQT( FigureManagerBase ):
            if self.toolbar != None: self.toolbar.update()
            self.canvas.figure.add_axobserver( notify_axes_change )
 
-    #def destroy( self, *args ):
-    #    if DEBUG: print "destroy figure manager"
-    #    self.window.exit()
-               
+    def _widgetclosed( self ):
+        if self.window._destroying: return
+        self.window._destroying = True
+        Gcf.destroy(self.num)
+
+    def destroy( self, *args ):
+        if self.window._destroying: return
+        self.window._destroying = True
+        if DEBUG: print "destroy figure manager"
+        self.window.close(True)
+
 class NavigationToolbar2QT( NavigationToolbar2, qt.QToolBar ):
     # list of toolitems to add to the toolbar, format is:
     # text, tooltip_text, image_file, callback(str)
@@ -227,8 +237,8 @@ class NavigationToolbar2QT( NavigationToolbar2, qt.QToolBar ):
 
     def set_cursor( self, cursor ):
         if DEBUG: print 'Set cursor' , cursor
-        #qt.QApplication.restoreOverrideCursor()
-        #qt.QApplication.setOverrideCursor( qt.QCursor( cursord[cursor] ) )
+        qt.QApplication.restoreOverrideCursor()
+        qt.QApplication.setOverrideCursor( qt.QCursor( cursord[cursor] ) )
                 
     def draw_rubberband( self, event, x0, y0, x1, y1 ):
         height = self.canvas.figure.bbox.height()
@@ -242,12 +252,9 @@ class NavigationToolbar2QT( NavigationToolbar2, qt.QToolBar ):
         self.canvas.drawRectangle( rect )
     
     def save_figure( self ):     
-        self.canvas.releaseKeyboard()
         fname = qt.QFileDialog.getSaveFileName()
-        
         if fname:
             self.canvas.print_figure( fname.latin1() )
-        self.canvas.grabKeyboard()
 
 # set icon used when windows are minimized
 try:

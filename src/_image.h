@@ -9,7 +9,7 @@
 
 #include "agg_trans_affine.h"
 #include "agg_rendering_buffer.h"
-#include "agg_color_rgba8.h"
+#include "agg_color_rgba.h"
 #include "CXX/Extensions.hxx"
 
 
@@ -28,8 +28,9 @@ public:
   Py::Object apply_translation(const Py::Tuple& args);
   Py::Object as_str(const Py::Tuple& args);
   Py::Object buffer_argb32(const Py::Tuple& args);
+  Py::Object buffer_rgba(const Py::Tuple& args);
   Py::Object reset_matrix(const Py::Tuple& args);
-  Py::Object resize(const Py::Tuple& args);
+  Py::Object resize(const Py::Tuple& args, const Py::Dict& kwargs);
   Py::Object get_aspect(const Py::Tuple& args);
   Py::Object get_size(const Py::Tuple& args);
   Py::Object get_interpolation(const Py::Tuple& args);
@@ -38,8 +39,26 @@ public:
   Py::Object write_png(const Py::Tuple& args);
   Py::Object set_bg(const Py::Tuple& args);
 
-  enum { BICUBIC=0, BILINEAR, BLACKMAN100, BLACKMAN256, BLACKMAN64, 
-	 NEAREST, SINC144, SINC256, SINC64, SPLINE16, SPLINE36};
+  enum {NEAREST,
+	BILINEAR,
+        BICUBIC,
+        SPLINE16,
+        SPLINE36,
+        HANNING,
+        HAMMING,
+        HERMITE,
+        KAISER,  
+        QUADRIC,  
+        CATROM, 
+        GAUSSIAN, 
+        BESSEL, 
+        MITCHELL, 
+        SINC, 
+        LANCZOS, 
+        BLACKMAN,};
+
+  //enum { BICUBIC=0, BILINEAR, BLACKMAN100, BLACKMAN256, BLACKMAN64, 
+  //	 NEAREST, SINC144, SINC256, SINC64, SPLINE16, SPLINE36};
   enum { ASPECT_PRESERVE=0, ASPECT_FREE};
 
   agg::int8u *bufferIn;
@@ -63,6 +82,7 @@ private:
   static char apply_translation__doc__[];
   static char as_str__doc__[];
   static char buffer_argb32__doc__[];
+  static char buffer_rgba__doc__[];
   static char reset_matrix__doc__[];
   static char resize__doc__[];
   static char get_aspect__doc__[];
@@ -93,6 +113,12 @@ public:
 
     add_varargs_method("fromarray", &_image_module::fromarray, 
 		       "fromarray");
+    add_varargs_method("fromarray2", &_image_module::fromarray2, 
+		       "fromarray2");
+    add_varargs_method("frombyte", &_image_module::frombyte, 
+		       "frombyte");
+    add_varargs_method("frombuffer", &_image_module::frombuffer, 
+		       "frombuffer");
     add_varargs_method("readpng", &_image_module::readpng, 
 		       "readpng");
     add_varargs_method("from_images", &_image_module::from_images, 
@@ -103,11 +129,16 @@ public:
   ~_image_module() {} 
   
 private:
-
+  Py::Object frombyte (const Py::Tuple &args);
+  Py::Object frombuffer (const Py::Tuple &args);
   Py::Object fromarray (const Py::Tuple &args);
+  Py::Object fromarray2 (const Py::Tuple &args);
   Py::Object readpng (const Py::Tuple &args);
   Py::Object from_images (const Py::Tuple &args);
   static char _image_module_fromarray__doc__[];
+  static char _image_module_fromarray2__doc__[];
+  static char _image_module_frombyte__doc__[];
+  static char _image_module_frombuffer__doc__[];
 
 };
 

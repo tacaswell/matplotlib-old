@@ -204,7 +204,7 @@ class ContourLabeler:
         lcsize = len(linecontour)
         if lcsize > 10 * labelwidth:
             return 1
-        
+
         xmax = amax(array(linecontour)[:,0])
         xmin = amin(array(linecontour)[:,0])
         ymax = amax(array(linecontour)[:,1])
@@ -303,14 +303,14 @@ class ContourLabeler:
             #should rewrite this in a better way
             linds = nonzero(inds[1:]- inds[:-1] != 1)
             if inds[0] == 0 and len(linds) != 0:
-                ii = inds[linds[0]] 
+                ii = inds[linds[0]]
                 lc1 =linecontour[ii+1:inds[ii+1]]
                 lc2 = []
 
             else:
                 lc1=linecontour[:inds[0]]
                 lc2= linecontour[inds[-1]+1:]
-            
+
         else:
             lc1=linecontour[:ind]
             lc2 = linecontour[ind+1:]
@@ -450,25 +450,24 @@ class ContourSupport:
         self.ax = ax
         self.labeler = ContourLabeler(ax)
 
-    def _autolev(self, z, N, filled, badmask):
+    def _autolev(self, z, N, filled):
         '''
         Select contour levels to span the data.
 
-        We need one more level for filled contours than for
+        We need two more levels for filled contours than for
         line contours, because for the latter we need to specify
         the lower and upper boundary of each range. For example,
         a single contour boundary, say at z = 0, requires only
         one contour line, but two filled regions, and therefore
-        two levels.  These are taken as the lower boundaries of
-        the regions.
+        three levels to provide boundaries for both regions.
         '''
-        rz = ma.masked_array(z, badmask)
-        zmax = ma.maximum(rz)     # was: zmax = amax(rz)
-        zmin = ma.minimum(rz)
+        zmax = ma.maximum(z)
+        zmin = ma.minimum(z)
+        zmargin = (zmax - zmin) * 0.001 # so z < (zmax + zmargin)
         if filled:
-            lev = linspace(zmin, zmax, N+2)[:-1]
+            lev = linspace(zmin, zmax + zmargin, N+2)
         else:
-            lev = linspace(zmin, zmax, N+2)[1:-1]
+            lev = linspace(zmin, zmax + zmargin, N+2)[1:-1]
         return lev
 
     def _initialize_x_y(self, z, origin, extent):
@@ -528,7 +527,7 @@ class ContourSupport:
 
 
 
-    def _contour_args(self, filled, badmask, origin, extent, *args):
+    def _contour_args(self, filled, origin, extent, *args):
         if filled: fn = 'contourf'
         else:      fn = 'contour'
         Nargs = len(args)
@@ -539,62 +538,28 @@ class ContourSupport:
             x,y,z = self._check_xyz(args[:3])
         else:
             raise TypeError("Too many arguments to %s; see help(%s)" % (fn,fn))
-        z = asarray(z)  # Convert to native array format if necessary.
+        z = ma.asarray(z)  # Convert to native masked array format if necessary.
         if Nargs == 1 or Nargs == 3:
-            lev = self._autolev(z, 7, filled, badmask)
+            lev = self._autolev(z, 7, filled)
         else:   # 2 or 4 args
             level_arg = args[-1]
             if type(level_arg) == int:
-                lev = self._autolev(z, level_arg, filled, badmask)
+                lev = self._autolev(z, level_arg, filled)
             elif iterable(level_arg) and len(shape(level_arg)) == 1:
                 lev = array([float(fl) for fl in level_arg])
             else:
                 raise TypeError("Last %s arg must give levels; see help(%s)" % (fn,fn))
-        rx = ravel(x)
-        ry = ravel(y)
-        self.ax.set_xlim((min(rx), max(rx)))
-        self.ax.set_ylim((min(ry), max(ry)))
+        if filled and len(lev) < 2:
+            raise ValueError("Filled contours require at least 2 levels.")
+        self.ax.set_xlim((ma.minimum(x), ma.maximum(x)))
+        self.ax.set_ylim((ma.minimum(y), ma.maximum(y)))
+        # Workaround for cntr.c bug wrt masked interior regions:
+        #if filled:
+        #    z = ma.masked_array(z.filled(-1e38))
+        # It's not clear this is any better than the original bug.
         return (x, y, z, lev)
 
-
-    def _initialize_reg_tri(self, z, badmask):
-        '''
-        Initialize two arrays used by the low-level contour
-        algorithm.  This is temporary code; most of the reg
-        initialization should be done in c.
-
-        For each masked point, we need to mark as missing
-        the four regions with that point as a corner.
-        '''
-        imax, jmax = shape(z)
-        nreg = jmax*(imax+1)+1
-        reg = ones((1, nreg), typecode = 'i')
-        reg[0,:jmax+1]=0
-        reg[0,-jmax:]=0
-        for j in range(0, nreg, jmax):
-            reg[0,j]=0
-        if badmask is not None:
-            for i in range(imax):
-                for j in range(jmax):
-                    if badmask[i,j]:
-                        ii = i*jmax+j
-                        if ii < nreg:
-                            reg[0,ii] = 0
-                        ii += 1
-                        if ii < nreg:
-                            reg[0,ii] = 0
-                        ii += jmax
-                        if ii < nreg:
-                            reg[0,ii] = 0
-                        ii -= 1
-                        if ii < nreg:
-                            reg[0,ii] = 0
-
-        triangle = zeros((imax,jmax), typecode='s')
-
-        return reg, triangle
-
-    def _process_colors(self, z, colors, alpha, lev, cmap):
+    def _process_colors(self, colors, alpha, lev, cmap):
         """
         Color argument processing for contouring.
 
@@ -602,10 +567,6 @@ class ContourSupport:
         not on the actual range of the Z values.  This means we
         don't have to worry about bad values in Z, and we always have
         the full dynamic range available for the selected levels.
-
-        The input argument Z is not actually being used now; if
-        using the levels for autoscaling instead of Z works well,
-        then it will be removed.
         """
         Nlev = len(lev)
         collections = []
@@ -624,7 +585,6 @@ class ContourSupport:
             mappable = None
         else:
             mappable = ContourMappable(lev, collections, cmap=cmap)
-            #mappable.set_array(z)
             mappable.set_array(lev)
             mappable.autoscale()
             tcolors = [ (tuple(rgba),) for rgba in mappable.to_rgba(lev)]
@@ -652,10 +612,12 @@ class ContourSupport:
 
         [L,C] = contour(...) returns a list of levels and a silent_list of LineCollections
 
+        Z may be a masked array.
+
         Optional keywork args are shown with their defaults below (you must
         use kwargs for these):
 
-            * colors = None: one of these:
+            * colors = None; or one of the following:
               - a tuple of matplotlib color args (string, float, rgb, etc),
               different levels will be plotted in different colors in the order
               specified
@@ -680,15 +642,6 @@ class ContourSupport:
             * extent = None: (x0,x1,y0,y1); also active only if X and Y
               are not specified.
 
-            * badmask = None: array with dimensions of Z, and with values
-              of zero at locations corresponding to valid data, and one
-              at locations where the value of Z should be ignored.
-              This is experimental.  It presently works for edge regions
-              for line and filled contours, but for interior regions it
-              works correctly only for line contours.  The badmask kwarg
-              may go away in the future, to be replaced by the use of
-              NaN value in Z and/or the use of a masked array in Z.
-
             * linewidths = None: or one of these:
               - a number - all levels will be plotted with this linewidth,
                 e.g. linewidths = 0.6
@@ -712,19 +665,16 @@ class ContourSupport:
         extent = kwargs.get('extent', None)
         cmap = kwargs.get('cmap', None)
         colors = kwargs.get('colors', None)
-        badmask = kwargs.get('badmask', None)
-
 
         if cmap is not None: assert(isinstance(cmap, Colormap))
         if origin is not None: assert(origin in ['lower', 'upper', 'image'])
         if extent is not None: assert(len(extent) == 4)
         if colors is not None and cmap is not None:
-            raise RuntimeError('Either colors or cmap must be None')
-        # todo: shouldn't this use the current image rather than the rc param?
+            raise ValueError('Either colors or cmap must be None')
         if origin == 'image': origin = rcParams['image.origin']
 
 
-        x, y, z, lev = self._contour_args(False, badmask, origin, extent, *args)
+        x, y, z, lev = self._contour_args(False, origin, extent, *args)
 
         # Manipulate the plot *after* checking the input arguments.
         if not self.ax.ishold(): self.ax.cla()
@@ -739,10 +689,8 @@ class ContourSupport:
             Ncolors = Nlev
 
 
-        reg, triangle = self._initialize_reg_tri(z, badmask)
-
-        tcolors, mappable, collections = self._process_colors(
-            z, colors, alpha, lev, cmap)
+        tcolors, mappable, collections = self._process_colors(colors,
+                                                            alpha, lev, cmap)
 
         if linewidths == None:
             tlinewidths = [rcParams['lines.linewidth']] *Nlev
@@ -753,14 +701,9 @@ class ContourSupport:
                 linewidths = [linewidths] * Nlev
             tlinewidths = [(w,) for w in linewidths]
 
-        region = 0
+        C = _contour.Cntr(x, y, z.filled(), z.mask())
         for level, color, width in zip(lev, tcolors, tlinewidths):
-            ntotal, nparts  = _contour.GcInit1(x, y, reg, triangle,
-                                               region, z, level)
-            np = zeros((nparts,), typecode='l')
-            xp = zeros((ntotal, ), Float64)
-            yp = zeros((ntotal,), Float64)
-            nlist = _contour.GcTrace(np, xp, yp)
+            nlist = C.trace(level, points = 1)
             col = LineCollection(nlist)
             col.set_color(color)
             col.set_linewidth(width)
@@ -794,9 +737,8 @@ class ContourSupport:
         contourf(Z,N) and contourf(X,Y,Z,N) - make a filled contour plot
                  corresponding to N contour levels
 
-        contourf(Z,V) and contourf(X,Y,Z,V) - fill len(V) regions,
-                 between the levels specified in sequence V, and a final region
-                 for values of Z greater than the last element in V
+        contourf(Z,V) and contourf(X,Y,Z,V) - fill len(V)-1 regions,
+                 between the levels specified in sequence V
 
         contourf(Z, **kwargs) - Use keyword args to control colors,
                     origin, cmap ... see below
@@ -804,10 +746,12 @@ class ContourSupport:
         [L,C] = contourf(...) returns a list of levels and a silent_list
              of PolyCollections
 
-        Optional keywork args are shown with their defaults below (you must
+        Z may be a masked array, but a bug remains to be fixed.
+
+        Optional keyword args are shown with their defaults below (you must
         use kwargs for these):
 
-            * colors = None: one of these:
+            * colors = None, or one of the following:
               - a tuple of matplotlib color args (string, float, rgb, etc),
               different levels will be plotted in different colors in the order
               specified
@@ -829,20 +773,8 @@ class ContourSupport:
               one or two arguments, that is, without explicitly
               specifying X and Y.
 
-            * badmask = None: array with dimensions of Z, and with values
-              of zero at locations corresponding to valid data, and one
-              at locations where the value of Z should be ignored.
-              This is experimental.  It presently works for edge regions
-              for line and filled contours, but for interior regions it
-              works correctly only for line contours.  The badmask kwarg
-              may go away in the future, to be replaced by the use of
-              NaN value in Z and/or the use of a masked array in Z.
-
-            reg is a 1D region number array with of imax*(jmax+1)+1 size
-            The values of reg should be positive region numbers, and zero fro
-            zones wich do not exist.
-
-            triangle - triangulation array - must be the same shape as reg
+            * extent = None: (x0,x1,y0,y1); also active only if X and Y
+              are not specified.
 
             contourf differs from the Matlab (TM) version in that it does not
                 draw the polygon edges (because the contouring engine yields
@@ -856,39 +788,25 @@ class ContourSupport:
         extent = kwargs.get('extent', None)
         cmap = kwargs.get('cmap', None)
         colors = kwargs.get('colors', None)
-        badmask = kwargs.get('badmask', None)
 
         if cmap is not None: assert(isinstance(cmap, Colormap))
         if origin is not None: assert(origin in ['lower', 'upper', 'image'])
 
         if colors is not None and cmap is not None:
-            raise RuntimeError('Either colors or cmap must be None')
+            raise ValueError('Either colors or cmap must be None')
         if origin == 'image': origin = rcParams['image.origin']
 
-        x, y, z, lev = self._contour_args(True, badmask, origin, extent, *args)
+        x, y, z, lev = self._contour_args(True, origin, extent, *args)
         # Manipulate the plot *after* checking the input arguments.
         if not self.ax.ishold(): self.ax.cla()
 
-        Nlev = len(lev)
-
-
-        reg, triangle = self._initialize_reg_tri(z, badmask)
-
-        tcolors, mappable, collections = self._process_colors(z, colors,
+        tcolors, mappable, collections = self._process_colors(colors,
                                                                alpha,
-                                                               lev, cmap)
+                                                               lev[:-1], cmap)
 
-        region = 0
-        lev_upper = list(lev[1:])
-        lev_upper.append(1e38)
-        for level, level_upper, color in zip(lev, lev_upper, tcolors):
-            levs = (level, level_upper)
-            ntotal, nparts  = _contour.GcInit2(x, y, reg, triangle,
-                                               region, z, levs, 30)
-            np = zeros((nparts,), typecode='l')
-            xp = zeros((ntotal, ), Float64)
-            yp = zeros((ntotal,), Float64)
-            nlist = _contour.GcTrace(np, xp, yp)
+        C = _contour.Cntr(x, y, z.filled(), z.mask())
+        for level, level_upper, color in zip(lev[:-1], lev[1:], tcolors):
+            nlist = C.trace(level, level_upper, points = 1)
             col = PolyCollection(nlist,
                                          linewidths=(1,))
                   # linewidths = 1 is necessary to avoid artifacts

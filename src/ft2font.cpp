@@ -64,10 +64,12 @@ inline double conv(int v)
 }
 
 
+//see http://freetype.sourceforge.net/freetype2/docs/glyphs/glyphs-6.html
 Py::Object
 Glyph::get_path( const FT_Face& face) {
   //get the glyph as a path, a list of (COMMAND, *args) as desribed in matplotlib.path
   // this code is from agg's decompose_ft_outline with minor modifications
+
 
   enum {MOVETO, LINETO, CURVE3, CURVE4, ENDPOLY};
   FT_Outline& outline = face->glyph->outline;
@@ -596,7 +598,7 @@ FT2Font::set_charmap(const Py::Tuple & args) {
 }
 
 FT_BBox
-FT2Font::compute_string_bbox( ) {
+FT2Font::compute_string_bbox(  ) {
   _VERBOSE("FT2Font::compute_string_bbox");
   
   FT_BBox bbox;
@@ -640,12 +642,12 @@ FT2Font::get_kerning(const Py::Tuple & args) {
 
   if (!FT_HAS_KERNING( face )) return Py::Int(0);
   FT_Vector delta;
-  
-  if (FT_Get_Kerning( face, left, right, mode, &delta )) {    
-    return Py::Int(0);
+   
+  if (!FT_Get_Kerning( face, left, right, mode, &delta )) {    
+    return Py::Int(delta.x);
   }
   else {
-    return Py::Int(delta.x);
+    return Py::Int(0);
 
   }
 }
@@ -842,6 +844,8 @@ FT2Font::get_width_height(const Py::Tuple & args) {
   _VERBOSE("FT2Font::get_width_height");
   args.verify_length(0);
   
+
+
   FT_BBox bbox = compute_string_bbox();
   
   Py::Tuple ret(2);

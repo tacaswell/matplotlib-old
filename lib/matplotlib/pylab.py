@@ -37,7 +37,7 @@ _Plotting commands
   gca      - return the current axes
   gcf      - return the current figure
   gci      - get the current image, or None
-  get      - get a handle graphics property
+  getp      - get a handle graphics property
   grid     - set whether gridding is on
   hist     - make a histogram
   hold     - set the axes hold state
@@ -53,6 +53,7 @@ _Plotting commands
   pcolor   - make a pseudocolor plot
   pie      - make a pie chart
   plot     - make a line plot
+  plot_date - plot dates
   pie      - pie charts
   polar    - make a polar plot on a PolarAxes
   psd      - make a plot of power spectral density
@@ -61,7 +62,7 @@ _Plotting commands
   rgrids   - customize the radial grids and labels for polar
   savefig  - save the current figure
   scatter  - make a scatter plot
-  set      - set a handle graphics property
+  setp      - set a handle graphics property
   semilogx - log x axis
   semilogy - log y axis
   show     - show the figures
@@ -186,8 +187,7 @@ John D. Hunter <jdhunter@ace.bsd.uhicago.edu>
 Most of the other commands are from Numeric, MLab and FFT, with the
 exception of those in mlab.py provided by matplotlib.
 """
-
-import gzip
+import warnings
 import cm
 import _pylab_helpers
 import mlab  #so I can override hist, psd, etc...
@@ -204,8 +204,11 @@ from figure import Figure, figaspect
 import image
 from matplotlib import rcParams, rcParamsDefault, get_backend
 from backend_bases import FigureCanvasBase
-from artist import ArtistInspector, get
-from artist import set as _set
+from artist import ArtistInspector, getp, get
+from artist import setp as _setp
+
+
+
 
 from image import imread as _imread
 from lines import Line2D
@@ -449,6 +452,7 @@ def colormaps():
     pass
 
 
+
 def get_current_fig_manager():
     figManager = _pylab_helpers.Gcf.get_active()
     if figManager is None:
@@ -456,13 +460,18 @@ def get_current_fig_manager():
         figManager = _pylab_helpers.Gcf.get_active()
     return figManager
 
+
+# note we check for __doc__ is not None since py2exe optimize removes
+# the docstrings
 def connect(s, func):
     return get_current_fig_manager().canvas.mpl_connect(s, func)
-connect.__doc__ = FigureCanvasBase.mpl_connect.__doc__
+if FigureCanvasBase.mpl_connect.__doc__ is not None:
+    connect.__doc__ = FigureCanvasBase.mpl_connect.__doc__
 
 def disconnect(cid):
     return get_current_fig_manager().canvas.mpl_disconnect(cid)
-disconnect.__doc__ = FigureCanvasBase.mpl_disconnect.__doc__
+if FigureCanvasBase.mpl_disconnect.__doc__ is not None:
+    disconnect.__doc__ = FigureCanvasBase.mpl_disconnect.__doc__
 
 def get_plot_commands(): return ( 'axes', 'axis', 'bar', 'boxplot', 'cla', 'clf',
     'close', 'colorbar', 'cohere', 'csd', 'draw', 'errorbar',
@@ -698,7 +707,8 @@ def figtext(*args, **kwargs):
     ret =  gcf().text(*args, **kwargs)
     draw_if_interactive()
     return ret
-figtext.__doc__ = Figure.text.__doc__
+if Figure.text.__doc__ is not None:
+    figtext.__doc__ = Figure.text.__doc__
 
 def figimage(*args, **kwargs):
     # allow callers to override the hold state by passing hold=True|False
@@ -706,7 +716,8 @@ def figimage(*args, **kwargs):
     draw_if_interactive()
     gci._current = ret
     return ret
-figimage.__doc__ = Figure.figimage.__doc__ + """
+if Figure.figimage.__doc__ is not None:
+    figimage.__doc__ = Figure.figimage.__doc__ + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 def figlegend(handles, labels, loc, **kwargs):
@@ -732,7 +743,8 @@ def figlegend(handles, labels, loc, **kwargs):
 def savefig(*args, **kwargs):
     fig = gcf()
     return fig.savefig(*args, **kwargs)
-savefig.__doc__ = Figure.savefig.__doc__
+if Figure.savefig.__doc__ is not None:
+    savefig.__doc__ = Figure.savefig.__doc__
 
 
 def figure(num=None, # autoincrement if None, else integer from 1-N
@@ -759,7 +771,7 @@ def figure(num=None, # autoincrement if None, else integer from 1-N
 
     kwargs:
 
-      figsize - width in height x inches; defaults to rc figure.figsize
+      figsize - width x height in inches; defaults to rc figure.figsize
       dpi     - resolution; defaults to rc figure.dpi
       facecolor - the background color; defaults to rc figure.facecolor
       edgecolor - the border color; defaults to rc figure.edgecolor
@@ -840,6 +852,10 @@ def hold(b=None):
     hold()      # toggle hold
     hold(True)  # hold is on
     hold(False) # hold is off
+
+    When hold is True, subsequent plot commands will be added to the
+    current axes.  When hold is False, the current axes and figure
+    will be cleared on the next plot command
     """
 
     gcf().hold(b)
@@ -860,10 +876,11 @@ def isinteractive():
 
 def imread(*args, **kwargs):
     return _imread(*args, **kwargs)
-imread.__doc__ = _imread.__doc__
+if _imread.__doc__ is not None:
+    imread.__doc__ = _imread.__doc__
 
 
-def load(fname,comments='%'):
+def load(fname,comments='%',delimiter=None):
     """
     Load ASCII data from fname into an array and return the array.
 
@@ -892,11 +909,16 @@ def load(fname,comments='%'):
 
     comments is the character used to indicate the start of a comment
     in the file
+    
+    delimiter is a string-like character used to seperate values in the
+    file. If delimiter is unspecified or none, any whitespace string is 
+    a separator.
 
     """
 
     if is_string_like(fname):
         if fname.endswith('.gz'):
+            import gzip
             fh = gzip.open(fname)
         else:
             fh = file(fname)
@@ -909,7 +931,7 @@ def load(fname,comments='%'):
     for line in fh:
         line = line[:line.find(comments)].strip()
         if not len(line): continue
-        row = [float(val) for val in line.split()]
+        row = [float(val) for val in line.split(delimiter)]
         thisLen = len(row)
         if numCols is not None and thisLen != numCols:
             raise ValueError('All rows must have the same number of columns')
@@ -924,12 +946,14 @@ def load(fname,comments='%'):
 
 def rc(*args, **kwargs):
     matplotlib.rc(*args, **kwargs)
-rc.__doc__ =   matplotlib.rc.__doc__
+if matplotlib.rc.__doc__ is not None:
+    rc.__doc__ =   matplotlib.rc.__doc__
 
 def rcdefaults():
     matplotlib.rcdefaults()
     draw_if_interactive()
-rcdefaults.__doc__ =   matplotlib.rcdefaults.__doc__
+if matplotlib.rcdefaults.__doc__ is not None:
+    rcdefaults.__doc__ =   matplotlib.rcdefaults.__doc__
 
 def save(fname, X, fmt='%.18e'):
     """
@@ -951,6 +975,7 @@ def save(fname, X, fmt='%.18e'):
 
     if is_string_like(fname):
         if fname.endswith('.gz'):
+            import gzip
             fh = gzip.open(fname,'wb')
         else:
             fh = file(fname,'w')
@@ -1457,14 +1482,22 @@ def matshow(*args,**kw):
         return fig
 
 def set(*args, **kwargs):
-    ret = _set(*args, **kwargs)
+    message = 'set deprecated because it overrides python2.4 builtin set.  Use setp'
+    warnings.warn(message, DeprecationWarning, stacklevel=2)
+
+    return setp(*args, **kwargs)
+
+
+
+def setp(*args, **kwargs):
+    ret = _setp(*args, **kwargs)
     draw_if_interactive()
     return ret
-set.__doc__ = _set.__doc__
+if _setp.__doc__ is not None:
+    setp.__doc__ = _setp.__doc__
 
 ### The following functions were autogenerated by the boilerplate.py
 ### script.  They are simple wrappers around the Axes methods of the
-### same name
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -1483,7 +1516,8 @@ def axhline(*args, **kwargs):
     
     hold(b)
     return ret
-axhline.__doc__ = _shift_string(Axes.axhline.__doc__) + """
+if Axes.axhline.__doc__ is not None:
+    axhline.__doc__ = _shift_string(Axes.axhline.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1503,7 +1537,8 @@ def axhspan(*args, **kwargs):
     
     hold(b)
     return ret
-axhspan.__doc__ = _shift_string(Axes.axhspan.__doc__) + """
+if Axes.axhspan.__doc__ is not None:
+    axhspan.__doc__ = _shift_string(Axes.axhspan.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1523,7 +1558,8 @@ def axvline(*args, **kwargs):
     
     hold(b)
     return ret
-axvline.__doc__ = _shift_string(Axes.axvline.__doc__) + """
+if Axes.axvline.__doc__ is not None:
+    axvline.__doc__ = _shift_string(Axes.axvline.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1543,7 +1579,8 @@ def axvspan(*args, **kwargs):
     
     hold(b)
     return ret
-axvspan.__doc__ = _shift_string(Axes.axvspan.__doc__) + """
+if Axes.axvspan.__doc__ is not None:
+    axvspan.__doc__ = _shift_string(Axes.axvspan.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1563,7 +1600,29 @@ def bar(*args, **kwargs):
     
     hold(b)
     return ret
-bar.__doc__ = _shift_string(Axes.bar.__doc__) + """
+if Axes.bar.__doc__ is not None:
+    bar.__doc__ = _shift_string(Axes.bar.__doc__) + """
+Addition kwargs: hold = [True|False] overrides default hold state"""
+
+# This function was autogenerated by boilerplate.py.  Do not edit as
+# changes will be lost
+def barh(*args, **kwargs):
+    # allow callers to override the hold state by passing hold=True|False
+    b = ishold()
+    h = popd(kwargs, 'hold', None)
+    if h is not None:
+        hold(h)
+    try:
+        ret =  gca().barh(*args, **kwargs)
+        draw_if_interactive()
+    except:
+        hold(b)
+        raise
+    
+    hold(b)
+    return ret
+if Axes.barh.__doc__ is not None:
+    barh.__doc__ = _shift_string(Axes.barh.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1583,28 +1642,8 @@ def boxplot(*args, **kwargs):
     
     hold(b)
     return ret
-boxplot.__doc__ = _shift_string(Axes.boxplot.__doc__) + """
-Addition kwargs: hold = [True|False] overrides default hold state"""
-
-
-# This function was autogenerated by boilerplate.py.  Do not edit as
-# changes will be lost
-def barh(*args, **kwargs):
-    # allow callers to override the hold state by passing hold=True|False
-    b = ishold()
-    h = popd(kwargs, 'hold', None)
-    if h is not None:
-        hold(h)
-    try:
-        ret =  gca().barh(*args, **kwargs)
-        draw_if_interactive()
-    except:
-        hold(b)
-        raise
-    
-    hold(b)
-    return ret
-barh.__doc__ = _shift_string(Axes.barh.__doc__) + """
+if Axes.boxplot.__doc__ is not None:
+    boxplot.__doc__ = _shift_string(Axes.boxplot.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1624,7 +1663,8 @@ def cohere(*args, **kwargs):
     
     hold(b)
     return ret
-cohere.__doc__ = _shift_string(Axes.cohere.__doc__) + """
+if Axes.cohere.__doc__ is not None:
+    cohere.__doc__ = _shift_string(Axes.cohere.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1644,7 +1684,8 @@ def clabel(*args, **kwargs):
     if ret.mappable is not None: gci._current = ret.mappable
     hold(b)
     return ret
-clabel.__doc__ = _shift_string(Axes.clabel.__doc__) + """
+if Axes.clabel.__doc__ is not None:
+    clabel.__doc__ = _shift_string(Axes.clabel.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1664,7 +1705,8 @@ def contour(*args, **kwargs):
     if ret[1].mappable is not None: gci._current = ret[1].mappable
     hold(b)
     return ret
-contour.__doc__ = _shift_string(Axes.contour.__doc__) + """
+if Axes.contour.__doc__ is not None:
+    contour.__doc__ = _shift_string(Axes.contour.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1684,7 +1726,8 @@ def contourf(*args, **kwargs):
     if ret[1].mappable is not None: gci._current = ret[1].mappable
     hold(b)
     return ret
-contourf.__doc__ = _shift_string(Axes.contourf.__doc__) + """
+if Axes.contourf.__doc__ is not None:
+    contourf.__doc__ = _shift_string(Axes.contourf.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1704,7 +1747,8 @@ def csd(*args, **kwargs):
     
     hold(b)
     return ret
-csd.__doc__ = _shift_string(Axes.csd.__doc__) + """
+if Axes.csd.__doc__ is not None:
+    csd.__doc__ = _shift_string(Axes.csd.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1724,7 +1768,8 @@ def errorbar(*args, **kwargs):
     
     hold(b)
     return ret
-errorbar.__doc__ = _shift_string(Axes.errorbar.__doc__) + """
+if Axes.errorbar.__doc__ is not None:
+    errorbar.__doc__ = _shift_string(Axes.errorbar.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1744,7 +1789,8 @@ def fill(*args, **kwargs):
     
     hold(b)
     return ret
-fill.__doc__ = _shift_string(Axes.fill.__doc__) + """
+if Axes.fill.__doc__ is not None:
+    fill.__doc__ = _shift_string(Axes.fill.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1764,7 +1810,8 @@ def hist(*args, **kwargs):
     
     hold(b)
     return ret
-hist.__doc__ = _shift_string(Axes.hist.__doc__) + """
+if Axes.hist.__doc__ is not None:
+    hist.__doc__ = _shift_string(Axes.hist.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1784,7 +1831,8 @@ def hlines(*args, **kwargs):
     
     hold(b)
     return ret
-hlines.__doc__ = _shift_string(Axes.hlines.__doc__) + """
+if Axes.hlines.__doc__ is not None:
+    hlines.__doc__ = _shift_string(Axes.hlines.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1804,7 +1852,8 @@ def imshow(*args, **kwargs):
     gci._current = ret
     hold(b)
     return ret
-imshow.__doc__ = _shift_string(Axes.imshow.__doc__) + """
+if Axes.imshow.__doc__ is not None:
+    imshow.__doc__ = _shift_string(Axes.imshow.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1824,7 +1873,8 @@ def loglog(*args, **kwargs):
     
     hold(b)
     return ret
-loglog.__doc__ = _shift_string(Axes.loglog.__doc__) + """
+if Axes.loglog.__doc__ is not None:
+    loglog.__doc__ = _shift_string(Axes.loglog.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1844,7 +1894,8 @@ def pcolor(*args, **kwargs):
     gci._current = ret
     hold(b)
     return ret
-pcolor.__doc__ = _shift_string(Axes.pcolor.__doc__) + """
+if Axes.pcolor.__doc__ is not None:
+    pcolor.__doc__ = _shift_string(Axes.pcolor.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1864,7 +1915,8 @@ def pcolor_classic(*args, **kwargs):
     
     hold(b)
     return ret
-pcolor_classic.__doc__ = _shift_string(Axes.pcolor_classic.__doc__) + """
+if Axes.pcolor_classic.__doc__ is not None:
+    pcolor_classic.__doc__ = _shift_string(Axes.pcolor_classic.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1884,7 +1936,8 @@ def pie(*args, **kwargs):
     
     hold(b)
     return ret
-pie.__doc__ = _shift_string(Axes.pie.__doc__) + """
+if Axes.pie.__doc__ is not None:
+    pie.__doc__ = _shift_string(Axes.pie.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1904,7 +1957,8 @@ def plot(*args, **kwargs):
     
     hold(b)
     return ret
-plot.__doc__ = _shift_string(Axes.plot.__doc__) + """
+if Axes.plot.__doc__ is not None:
+    plot.__doc__ = _shift_string(Axes.plot.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1924,7 +1978,8 @@ def plot_date(*args, **kwargs):
     
     hold(b)
     return ret
-plot_date.__doc__ = _shift_string(Axes.plot_date.__doc__) + """
+if Axes.plot_date.__doc__ is not None:
+    plot_date.__doc__ = _shift_string(Axes.plot_date.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1944,7 +1999,8 @@ def psd(*args, **kwargs):
     
     hold(b)
     return ret
-psd.__doc__ = _shift_string(Axes.psd.__doc__) + """
+if Axes.psd.__doc__ is not None:
+    psd.__doc__ = _shift_string(Axes.psd.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1964,7 +2020,8 @@ def scatter(*args, **kwargs):
     gci._current = ret
     hold(b)
     return ret
-scatter.__doc__ = _shift_string(Axes.scatter.__doc__) + """
+if Axes.scatter.__doc__ is not None:
+    scatter.__doc__ = _shift_string(Axes.scatter.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -1984,7 +2041,8 @@ def scatter_classic(*args, **kwargs):
     
     hold(b)
     return ret
-scatter_classic.__doc__ = _shift_string(Axes.scatter_classic.__doc__) + """
+if Axes.scatter_classic.__doc__ is not None:
+    scatter_classic.__doc__ = _shift_string(Axes.scatter_classic.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2004,7 +2062,8 @@ def semilogx(*args, **kwargs):
     
     hold(b)
     return ret
-semilogx.__doc__ = _shift_string(Axes.semilogx.__doc__) + """
+if Axes.semilogx.__doc__ is not None:
+    semilogx.__doc__ = _shift_string(Axes.semilogx.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2024,7 +2083,8 @@ def semilogy(*args, **kwargs):
     
     hold(b)
     return ret
-semilogy.__doc__ = _shift_string(Axes.semilogy.__doc__) + """
+if Axes.semilogy.__doc__ is not None:
+    semilogy.__doc__ = _shift_string(Axes.semilogy.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2044,7 +2104,8 @@ def specgram(*args, **kwargs):
     gci._current = ret[-1]
     hold(b)
     return ret
-specgram.__doc__ = _shift_string(Axes.specgram.__doc__) + """
+if Axes.specgram.__doc__ is not None:
+    specgram.__doc__ = _shift_string(Axes.specgram.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2064,7 +2125,8 @@ def spy(*args, **kwargs):
     
     hold(b)
     return ret
-spy.__doc__ = _shift_string(Axes.spy.__doc__) + """
+if Axes.spy.__doc__ is not None:
+    spy.__doc__ = _shift_string(Axes.spy.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2084,7 +2146,8 @@ def spy2(*args, **kwargs):
     gci._current = ret
     hold(b)
     return ret
-spy2.__doc__ = _shift_string(Axes.spy2.__doc__) + """
+if Axes.spy2.__doc__ is not None:
+    spy2.__doc__ = _shift_string(Axes.spy2.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2104,7 +2167,8 @@ def stem(*args, **kwargs):
     
     hold(b)
     return ret
-stem.__doc__ = _shift_string(Axes.stem.__doc__) + """
+if Axes.stem.__doc__ is not None:
+    stem.__doc__ = _shift_string(Axes.stem.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2124,7 +2188,8 @@ def vlines(*args, **kwargs):
     
     hold(b)
     return ret
-vlines.__doc__ = _shift_string(Axes.vlines.__doc__) + """
+if Axes.vlines.__doc__ is not None:
+    vlines.__doc__ = _shift_string(Axes.vlines.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
@@ -2141,12 +2206,12 @@ def quiver(*args, **kwargs):
     except:
         hold(b)
         raise
-
+    
     hold(b)
     return ret
-quiver.__doc__ = _shift_string(Axes.quiver.__doc__) + """
+if Axes.quiver.__doc__ is not None:
+    quiver.__doc__ = _shift_string(Axes.quiver.__doc__) + """
 Addition kwargs: hold = [True|False] overrides default hold state"""
-
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2155,7 +2220,8 @@ def cla(*args, **kwargs):
     ret =  gca().cla(*args, **kwargs)
     draw_if_interactive()
     return ret
-cla.__doc__ = _shift_string(Axes.cla.__doc__)
+if Axes.cla.__doc__ is not None:
+    cla.__doc__ = _shift_string(Axes.cla.__doc__)
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2164,7 +2230,8 @@ def grid(*args, **kwargs):
     ret =  gca().grid(*args, **kwargs)
     draw_if_interactive()
     return ret
-grid.__doc__ = _shift_string(Axes.grid.__doc__)
+if Axes.grid.__doc__ is not None:
+    grid.__doc__ = _shift_string(Axes.grid.__doc__)
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2173,7 +2240,8 @@ def legend(*args, **kwargs):
     ret =  gca().legend(*args, **kwargs)
     draw_if_interactive()
     return ret
-legend.__doc__ = _shift_string(Axes.legend.__doc__)
+if Axes.legend.__doc__ is not None:
+    legend.__doc__ = _shift_string(Axes.legend.__doc__)
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2182,7 +2250,8 @@ def table(*args, **kwargs):
     ret =  gca().table(*args, **kwargs)
     draw_if_interactive()
     return ret
-table.__doc__ = _shift_string(Axes.table.__doc__)
+if Axes.table.__doc__ is not None:
+    table.__doc__ = _shift_string(Axes.table.__doc__)
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost
@@ -2191,7 +2260,8 @@ def text(*args, **kwargs):
     ret =  gca().text(*args, **kwargs)
     draw_if_interactive()
     return ret
-text.__doc__ = _shift_string(Axes.text.__doc__)
+if Axes.text.__doc__ is not None:
+    text.__doc__ = _shift_string(Axes.text.__doc__)
 
 # This function was autogenerated by boilerplate.py.  Do not edit as
 # changes will be lost

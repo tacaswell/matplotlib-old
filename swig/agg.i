@@ -2,13 +2,31 @@
 %module agg
 %{
 #include "agg_basics.h"
+#include "agg_color_rgba.h"
+#include "agg_pixfmt_rgba.h"
 #include "agg_trans_affine.h"
 #include "agg_path_storage.h"  
-  
-using namespace agg;
-  
-  %}	
+#include "agg_buffer.h"   // my own buffer wrapper
+#include "agg_rendering_buffer.h"  
+#include "agg_renderer_base.h"
+#include "agg_math_stroke.h"
+#include "agg_conv_stroke.h"
+#include "agg_conv_transform.h"
+#include "agg_conv_curve.h"
+#include "agg_vcgen_stroke.h"  
+#include "agg_rasterizer_scanline_aa.h"
+#include "agg_renderer_scanline.h"
+#include "agg_render_scanlines.h"
+#include "agg_scanline_bin.h"
+#include "agg_scanline_p.h"
 
+using namespace agg;
+
+#include "agg_typedefs.h"
+ %}	
+
+
+%include "agg_typedefs.h"
 %include "agg_basics.i"
 
 
@@ -23,31 +41,57 @@ using namespace agg;
   $result = ret;
 }
 
-// typemap for an incoming buffer
-%typemap(in) (char *rbuffer, unsigned len) {
-   if (!PyInt_Check($input)) {
-       PyErr_SetString(PyExc_ValueError, "Expecting an integer");
-       return NULL;
-   }
-   $2 = PyInt_AsLong($input);
-   if ($2 < 0) {
-       PyErr_SetString(PyExc_ValueError, "Positive integer expected");
-       return NULL;
-   }
-   $1 = (char *) malloc($2);
+
+%typemap(python,in) (unsigned char *bytes, int len)
+{
+  if (!PyString_Check($input)) {
+    PyErr_SetString(PyExc_ValueError,"Expected a string");
+    return NULL;
+  }
+  $1 = PyString_AsString($input);
+  $2 = PyString_Size($input);
 }
 
-// Return the buffer.  Discarding any previous return result
-%typemap(argout) (char *rbuffer, unsigned len) {
-   Py_XDECREF($result);   /* Blow away any previous result */
-   if ($result < 0) {      /* Check for I/O error */
-       free($1);
-       PyErr_SetFromErrno(PyExc_IOError);
-       return NULL;
-   }
-   $result = PyString_FromStringAndSize($1,$result);
-   free($1);
+%typemap(out) agg::binary_data {
+    $result = PyString_FromStringAndSize((const char*)$1.data,$1.size);
 }
 
+%include "agg_buffer.h"
+%include "agg_color_rgba.h"
 %include "agg_trans_affine.i"
 %include "agg_path_storage.i"
+%include "agg_math_stroke.h"
+
+
+
+%include "agg_rendering_buffer.h"
+%template(rendering_buffer) agg::row_ptr_cache<agg::int8u>;
+%extend agg::row_ptr_cache<agg::int8u> { 
+  void attachb(buffer *buf) {
+    self->attach(buf->data, buf->width, buf->height, buf->stride);
+  }
+}
+
+%include "agg_pixfmt_rgba.h"
+%template(pixel_format_rgba) agg::pixel_formats_rgba<agg::blender_rgba32, agg::pixel32_type>;
+
+
+%include "agg_renderer_base.i"
+%include "agg_conv_curve.i"
+%include "agg_conv_transform.i"
+%include "agg_conv_stroke.i"
+
+%include "agg_rasterizer_scanline_aa.i"
+%include "agg_renderer_scanline.i"
+
+
+%include "agg_scanline_p.h"
+%template(scanline_p8) agg::scanline_p<agg::int8u>;
+
+%include "agg_scanline_bin.i"
+
+%include "agg_render_scanlines.h"
+%template(render_scanlines_rgba) agg::render_scanlines<
+  agg::rasterizer_scanline_aa<>,
+  agg::scanline_p<agg::int8u>,
+  agg::renderer_scanline_aa_solid<renderer_base_rgba_t> >;

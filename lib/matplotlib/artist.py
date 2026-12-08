@@ -2,7 +2,7 @@ from __future__ import division
 import sys
 from cbook import iterable, flatten
 from transforms import identity_transform
-
+import warnings
 ## Note, matplotlib artists use the doc strings for set and get
 # methods to enable the introspection methods of set and get in the
 # matlab interface Every set_ to be controlled by the set function
@@ -216,6 +216,19 @@ ACCEPTS: any number
         self._label = other._label
         self.pchanged()
 
+
+    def set(self, **kwargs):
+        """
+        A tkstyle set command, pass kwargs to set properties
+        """
+        ret = []
+        for k,v in kwargs.items():
+            k = k.lower()
+            funcName = "set_%s"%k
+            func = getattr(self,funcName)
+            ret.extend( [func(v)] )
+        return ret
+
 class ArtistInspector:
     """
     A helper class to insect an Artist and return information about
@@ -359,7 +372,7 @@ class ArtistInspector:
         return lines
 
 
-def get(o, *args):
+def getp(o, *args):
     """
     Return the value of handle property s
 
@@ -390,7 +403,17 @@ def get(o, *args):
     func = getattr(o, 'get_' + name)
     return func()
 
-def set(h, *args, **kwargs):
+def get(o, *args, **kwargs):
+    return geto(o, *args, **kwargs)
+get.__doc__ = getp.__doc__
+                        
+def set(*args, **kwargs):
+    message = 'set deprecated because it overrides python2.4 builtin set.  Use setp'
+    warnings.warn(message, DeprecationWarning, stacklevel=2)
+
+    return setp(*args, **kwargs)
+    
+def setp(h, *args, **kwargs):
     """
     matlab(TM) and pylab allow you to use set and get to set and get
     object properties, as well as to do introspection on the object

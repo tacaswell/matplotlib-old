@@ -142,9 +142,9 @@ the exception of those in mlab.py provided by matplotlib.
 """
 from __future__ import generators
 
-__version__  = '0.80'
-__revision__ = '$Revision: 1.49 $'
-__date__     = '$Date: 2005/04/12 14:45:58 $'
+__version__  = '0.81'
+__revision__ = '$Revision: 1.60 $'
+__date__     = '$Date: 2005/06/06 19:40:44 $'
 
 import sys, os, warnings
 import distutils.sysconfig
@@ -302,7 +302,6 @@ def _get_data_path():
                         'share','matplotlib')
     if os.path.isdir(path): return path
 
-	
     # CODE ADDED TO SUPPORT PY2EXE - you will need to copy
     # C:\Python23\share\matplotlib into your dist dir.  See
     # http://starship.python.net/crew/theller/moin.cgi/MatPlotLib
@@ -451,6 +450,27 @@ def validate_verbose_fileo(s):
         else:
             verbose.fileo = fileo
     return verbose.fileo
+    
+    
+def validate_ps_papersize(s):
+    papertypes = [
+        'executive', 'letter', 'legal', 'ledger',
+        'a0', 'a1', 'a2','a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10',
+        'b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6',
+        'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'
+        ]
+    s = s.lower()
+    if s in papertypes:
+        return s
+    else:
+        raise ValueError('ps.papersize must be one of: %s'% ', '.join(papertypes))
+        
+
+def validate_tex_engine(s):
+    if s.lower() in ['tex', 'latex']:
+        return s
+    else:
+        raise ValueError('text.tex.engine must be one of: tex, latex')
 
 
 # a map from key -> value, converter
@@ -497,9 +517,12 @@ defaultParams = {
     'font.cursive'      : ['cursive', validate_comma_sep_str],
     'font.fantasy'      : ['fantasy', validate_comma_sep_str],
     'font.monospace'    : ['monospace', validate_comma_sep_str],
+    'font.latex.package': ['type1cm', str],          # LaTeX font package: txfonts, pslatex, ...
 
     # text props
     'text.color'        : ['k', validate_color],     # black
+    'text.usetex'       : [False, validate_bool],
+    'text.tex.engine'   : ['tex', validate_tex_engine], # TeX or LaTeX
     'text.fontstyle'    : ['normal', str],
     'text.fontangle'    : ['normal', str],
     'text.fontvariant'  : ['normal', str],
@@ -514,7 +537,7 @@ defaultParams = {
     'image.origin'    : ['upper', str],  # lookup table    
 
     # axes props
-    'axes.hold'         : [True, validate_bool],    # background color; white    
+    'axes.hold'         : [True, validate_bool],    
     'axes.facecolor'    : ['w', validate_color],    # background color; white
     'axes.edgecolor'    : ['k', validate_color],    # edge color; black
     'axes.linewidth'    : [1.0, validate_float],    # edge linewidth
@@ -523,7 +546,7 @@ defaultParams = {
     'axes.labelsize'    : ['medium', validate_fontsize], # fontsize of the x any y labels
     'axes.labelcolor'   : ['k', validate_color],    # color of axis label
 
-    'polaraxes.grid'         : [True, validate_bool],   # display grid or not    
+    'polaraxes.grid'         : [True, validate_bool],   # display polar grid or not    
 
     # tick properties
     'tick.major.size'   : [5, validate_float],      # major tick size in points
@@ -552,7 +575,10 @@ defaultParams = {
 
     'tk.window_focus'   : [ False, validate_bool],  # Maintain shell focus for TkAgg
     'tk.pythoninspect'   : [ False, validate_bool],  # Set PYTHONINSPECT
+    'ps.papersize'      : [ 'letter', validate_ps_papersize], # Set the papersize/type
     'ps.useafm'   : [ False, validate_bool],  # Set PYTHONINSPECT
+    'ps.usedistiller'   : [ False, validate_bool],  # use ghostscript to distill ps output
+    'ps.distiller.res'  : [6000, validate_int],       # dpi
     'plugins.directory' : ['.matplotlib_plugins', str], # where plugin directory is locate
 
     }
@@ -756,8 +782,8 @@ def rcdefaults():
 # flag)
 
 _knownBackends = {
-    'Agg':1, 'Cairo':1, 'FltkAgg':1, 'GD':1, 'GDK':1, 'GTK':1, 'GTKAgg':1,
-    'GTKCairo':1, 'Paint':1, 'PS':1, 'QtAgg':1, 'SVG':1, 'Template':1,
+    'Agg2':1, 'Agg':1, 'Cairo':1, 'FltkAgg':1, 'GD':1, 'GDK':1, 'GTK':1, 'GTKAgg':1,
+    'GTKCairo':1, 'Paint':1, 'PS':1, 'LaTeX':1, 'QtAgg':1, 'SVG':1, 'Template':1,
     'TkAgg':1, 'WX':1, 'WXAgg':1, }
 
 
@@ -805,7 +831,7 @@ def tk_window_focus():
      This currently works only for python.exe and IPython.exe.
      Both IDLE and Pythonwin.exe fail badly when tk_window_focus is on."""
     if rcParams['backend'] != 'TkAgg':
-	return False    
+        return False    
     return rcParams['tk.window_focus']
 
 

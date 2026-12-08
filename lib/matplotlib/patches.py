@@ -401,6 +401,10 @@ class Rectangle(Patch):
         return self._rect_transform
 
     def contains(self, mouseevent):
+        # special case the degernate rectangle
+        if self._width==0 or self._height==0:
+            return False, {}
+
         x, y = self.get_transform().inverted().transform_point(
             (mouseevent.x, mouseevent.y))
         return (x >= 0.0 and x <= 1.0 and y >= 0.0 and y <= 1.0), {}
@@ -627,7 +631,7 @@ class Polygon(Patch):
 
 class Wedge(Patch):
     def __str__(self):
-        return "Wedge(%g,%g)"%self.xy[0]
+        return "Wedge(%g,%g)"%(self.theta1,self.theta2)
 
     def __init__(self, center, r, theta1, theta2, **kwargs):
         """
@@ -858,6 +862,12 @@ class YAArrow(Patch):
         *y2*) of the returned points is *k*.
         """
         x1,y1,x2,y2,k = map(float, (x1,y1,x2,y2,k))
+
+        if y2-y1 == 0:
+            return x2, y2+k, x2, y2-k
+        elif x2-x1 == 0:
+            return x2+k, y2, x2-k, y2
+
         m = (y2-y1)/(x2-x1)
         pm = -1./m
         a = 1

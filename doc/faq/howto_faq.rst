@@ -7,6 +7,61 @@ Howto
 .. contents::
 
 
+.. _howto-findobj:
+
+How do I find all the objects in my figure of a certain type?
+=============================================================
+
+Every matplotlib artist (see :ref:`artist-tutorial`) has a method
+called :meth:`~matplotlib.artist.Artist.findobj` that can be used to
+recursively search the artist for any artists it may contain that meet
+some criteria (eg match all :class:`~matplotlib.lines.Line2D`
+instances or match some arbitrary filter function).  For example, the
+following snippet finds every object in the figure which has a
+`set_color` property and makes the object blue::
+
+    def myfunc(x):
+	return hasattr(x, 'set_color')
+
+    for o in fig.findobj(myfunc):
+	o.set_color('blue')
+
+You can also filter on class instances::
+
+    import matplotlib.text as text
+    for o in fig.findobj(text.Text):
+	o.set_fontstyle('italic')
+
+
+.. _howto-transparent:
+
+How do I save transparent figures?
+==================================
+
+The :meth:`~matplotlib.pyplot.savefig` command has a keyword argument
+*transparent* which, if True, will make the figure and axes
+backgrounds transparent when saving, but will not affect the displayed
+image on the screen.  If you need finer grained control, eg you do not
+want full transparency or you to affect the screen displayed version
+as well, you can set the alpha properties directly.  The figure has a
+:class:`matplotlib.patches.Rectangle` instance called *patch*
+and the axes has a Rectangle instance called *patch*.  You can set
+any property on them directly (*facecolor*, *edgecolor*, *linewidth*,
+*linestyle*, *alpha*).  Eg::
+
+    fig = plt.figure()
+    fig.patch.set_alpha(0.5)
+    ax = fig.add_subplot(111)
+    ax.patch.set_alpha(0.5)
+
+If you need *all* the figure elements to be transparent, there is
+currently no global alpha setting, but you can set the alpha channel
+on individual elements, eg::
+
+   ax.plot(x, y, alpha=0.5)
+   ax.set_xlabel('volts', alpha=0.5)
+
+
 .. _howto-subplots-adjust:
 
 How do I move the edge of my axes area over to make room for my tick labels?
@@ -84,9 +139,9 @@ connecting
 get the window extent there, and then do something with it, eg move
 the left of the canvas over; see :ref:`event-handling-tutorial`.
 
-Here is a recursive, iterative solution that will gradually move the
-left of the subplot over until the label fits w/o going outside the
-figure border (requires matplotlib 0.98)
+Here is that gets a bounding box in relative figure coordinates (0..1)
+of each of the labels and uses it to move the left of the subplots
+over so that the tick labels fit in the figure
 
 .. plot:: auto_subplots_adjust.py
    :include-source:

@@ -33,13 +33,18 @@ pylab_files = [
     'axhspan_demo.py',
     'bar_stacked.py',
     'barchart_demo.py',
+    'barb_demo.py',
+    'barcode_demo.py',
     'boxplot_demo.py',
     'broken_barh.py',
     'barh_demo.py',
     'color_demo.py',
     'cohere_demo.py',
     'contour_demo.py',
+    'contour_label_demo.py',
     'contourf_demo.py',
+    'geo_demo.py',
+    'griddata_demo.py',
     'csd_demo.py',
     'custom_ticker1.py',
     'customize_rc.py',
@@ -54,6 +59,7 @@ pylab_files = [
     'finance_demo.py',
     'fonts_demo_kw.py',
     'hexbin_demo.py',
+    'hexbin_demo2.py',
     'histogram_demo.py',
     'hline_demo.py',
     'image_demo.py',
@@ -76,6 +82,7 @@ pylab_files = [
     'mathtext_demo.py',
     'mri_with_eeg.py',
     'multiple_figs_demo.py',
+    'multi_image.py',
     'nan_test.py',
     'pcolor_demo.py',
     'pcolor_demo2.py',
@@ -96,9 +103,11 @@ pylab_files = [
     'spy_demos.py',
     'stem_plot.py',
     'step_demo.py',
+    'stix_fonts_demo.py',
     'stock_demo.py',
     'subplot_demo.py',
-#    'set_and_get.py',
+    'symlog_demo.py',
+    #    'set_and_get.py',
     'table_demo.py',
     'text_handles.py',
     'text_rotation.py',
@@ -118,9 +127,51 @@ api_files = [
     'color_cycle.py',
 ]
 
+units_dir = os.path.join('..', 'units')
+units_files = [
+    'annotate_with_units.py',
+    #'artist_tests.py',  # broken, fixme
+    'bar_demo2.py',
+    #'bar_unit_demo.py', # broken, fixme
+    #'ellipse_with_units.py',  # broken, fixme
+    'radian_demo.py',
+    'units_sample.py',
+    #'units_scatter.py', # broken, fixme
+
+    ]
+
+# dict from dir to files we know we don't want to test (eg examples
+# not using pyplot, examples requiring user input, animation examples,
+# examples that may only work in certain environs (usetex examples?),
+# examples that generate multiple figures
+
+excluded = {
+    pylab_dir : ['__init__.py', 'toggle_images.py',],
+    units_dir : ['__init__.py', 'date_support.py',],
+}
+
+def report_missing(dir, flist):
+    'report the py files in dir that are not in flist'
+    globstr = os.path.join(dir, '*.py')
+    fnames = glob.glob(globstr)
+
+    pyfiles = set([os.path.split(fullpath)[-1] for fullpath in set(fnames)])
+
+    exclude = set(excluded.get(dir, []))
+    flist = set(flist)
+    missing = list(pyfiles-flist-exclude)
+    missing.sort()
+    print '%s files not tested: %s'%(dir, ', '.join(missing))
+
+
+report_missing(pylab_dir, pylab_files)
+report_missing(api_dir, api_files)
+report_missing(units_dir, units_files)
 
 files = [os.path.join(pylab_dir, fname) for fname in pylab_files] +\
-    [os.path.join(api_dir, fname) for fname in api_files]
+    [os.path.join(api_dir, fname) for fname in api_files] +\
+    [os.path.join(units_dir, fname) for fname in units_files]
+
 # tests known to fail on a given backend
 
 

@@ -31,41 +31,6 @@ iterable = cbook.iterable
 is_string_like = cbook.is_string_like
 
 
-def delete_masked_points(*args):
-    """
-    Find all masked points in a set of arguments, and return
-    the arguments with only the unmasked points remaining.
-
-    The overall mask is calculated from any masks that are present.
-    If a mask is found, any argument that does not have the same
-    dimensions is left unchanged; therefore the argument list may
-    include arguments that can take string or array values, for
-    example.
-
-    Array arguments must have the same length; masked arguments must
-    be one-dimensional.
-
-    Written as a helper for scatter, but may be more generally
-    useful.
-    """
-    masks = [ma.getmaskarray(x) for x in args if hasattr(x, 'mask')]
-    if len(masks) == 0:
-        return args
-    mask = reduce(ma.mask_or, masks)
-    margs = []
-    for x in args:
-        if (not is_string_like(x)
-            and iterable(x)
-            and len(x) == len(mask)):
-            if (hasattr(x, 'get_compressed_copy')):
-                compressed_x = x.get_compressed_copy(mask)
-            else:
-                compressed_x = ma.masked_array(x, mask=mask).compressed()
-            margs.append(compressed_x)
-        else:
-            margs.append(x)
-    return margs
-
 def _process_plot_format(fmt):
     """
     Process a matlab(TM) style color/line style format string.  Return a
@@ -813,9 +778,10 @@ class Axes(martist.Artist):
         a.set_figure(self.figure)
         if not a.is_transform_set():
             a.set_transform(self.transData)
-        a.axes = self
 
-    def get_axes_patch(self):
+        a.set_axes(self)
+
+    def _gen_axes_patch(self):
         """
         Returns the patch used to draw the background of the axes.  It
         is also used as the clipping path for any data elements on the
@@ -878,25 +844,35 @@ class Axes(martist.Artist):
 
         self._set_artist_props(self.title)
 
-        self.axesPatch = self.get_axes_patch()
-        self.axesPatch.set_figure(self.figure)
-        self.axesPatch.set_facecolor(self._axisbg)
-        self.axesPatch.set_edgecolor(rcParams['axes.edgecolor'])
-        self.axesPatch.set_linewidth(rcParams['axes.linewidth'])
-        self.axesPatch.set_transform(self.transAxes)
+        # the patch draws the background of the axes.  we want this to
+        # be below the other artists; the axesPatch name is
+        # deprecated.  We use the frame to draw the edges so we are
+        # setting the edgecolor to None
+        self.patch = self.axesPatch = self._gen_axes_patch()
+        self.patch.set_figure(self.figure)
+        self.patch.set_facecolor(self._axisbg)
+        self.patch.set_edgecolor('None')
+        self.patch.set_linewidth(0)
+        self.patch.set_transform(self.transAxes)
 
-        self.axesFrame = self.get_axes_patch()
-        self.axesFrame.set_figure(self.figure)
-        self.axesFrame.set_facecolor('none')
-        self.axesFrame.set_edgecolor(rcParams['axes.edgecolor'])
-        self.axesFrame.set_linewidth(rcParams['axes.linewidth'])
-        self.axesFrame.set_transform(self.transAxes)
-        self.axesFrame.set_zorder(2.5)
+        # the frame draws the border around the axes and we want this
+        # above.  this is a place holder for a more sophisticated
+        # artist that might just draw a left, bottom frame, or a
+        # centered frame, etc the axesFrame name is deprecated
+        self.frame = self.axesFrame = self._gen_axes_patch()
+        self.frame.set_figure(self.figure)
+        self.frame.set_facecolor('none')
+        self.frame.set_edgecolor(rcParams['axes.edgecolor'])
+        self.frame.set_linewidth(rcParams['axes.linewidth'])
+        self.frame.set_transform(self.transAxes)
+        self.frame.set_zorder(2.5)
         self.axison = True
 
-        self.xaxis.set_clip_path(self.axesPatch)
-        self.yaxis.set_clip_path(self.axesPatch)
+        self.xaxis.set_clip_path(self.patch)
+        self.yaxis.set_clip_path(self.patch)
 
+        self._shared_x_axes.clean()
+        self._shared_y_axes.clean()
 
     def clear(self):
         'clear the axes'
@@ -1211,7 +1187,8 @@ class Axes(martist.Artist):
 
     def get_frame(self):
         'Return the axes Rectangle frame'
-        return self.axesPatch
+        warnings.warn('use ax.patch instead', DeprecationWarning)
+        return self.patch
 
     def get_legend(self):
         'Return the legend.Legend instance, or None if no legend is defined'
@@ -1271,7 +1248,7 @@ class Axes(martist.Artist):
         a.set_axes(self)
         self.artists.append(a)
         self._set_artist_props(a)
-        a.set_clip_path(self.axesPatch)
+        a.set_clip_path(self.patch)
         a._remove_method = lambda h: self.artists.remove(h)
 
     def add_collection(self, collection, autolim=True):
@@ -1284,7 +1261,7 @@ class Axes(martist.Artist):
             collection.set_label('collection%d'%len(self.collections))
         self.collections.append(collection)
         self._set_artist_props(collection)
-        collection.set_clip_path(self.axesPatch)
+        collection.set_clip_path(self.patch)
         if autolim:
             if collection._paths and len(collection._paths):
                 self.update_datalim(collection.get_datalim(self.transData))
@@ -1296,7 +1273,7 @@ class Axes(martist.Artist):
         lines
         '''
         self._set_artist_props(line)
-        line.set_clip_path(self.axesPatch)
+        line.set_clip_path(self.patch)
 
         self._update_line_limits(line)
         if not line.get_label():
@@ -1317,7 +1294,7 @@ class Axes(martist.Artist):
         """
 
         self._set_artist_props(p)
-        p.set_clip_path(self.axesPatch)
+        p.set_clip_path(self.patch)
         self._update_patch_limits(p)
         self.patches.append(p)
         p._remove_method = lambda h: self.patches.remove(h)
@@ -1345,7 +1322,7 @@ class Axes(martist.Artist):
         '''
         self._set_artist_props(tab)
         self.tables.append(tab)
-        tab.set_clip_path(self.axesPatch)
+        tab.set_clip_path(self.patch)
         tab._remove_method = lambda h: self.tables.remove(h)
 
     def relim(self):
@@ -1386,7 +1363,7 @@ class Axes(martist.Artist):
         Update the datalim to include the given
         :class:`~matplotlib.transforms.Bbox` *bounds*
         '''
-        self.dataLim.set(Bbox.union([self.dataLim, bounds]))
+        self.dataLim.set(mtransforms.Bbox.union([self.dataLim, bounds]))
 
     def _process_unit_info(self, xdata=None, ydata=None, kwargs=None):
         'look for unit *kwargs* and update the axis instances as necessary'
@@ -1419,7 +1396,7 @@ class Axes(martist.Artist):
         return *True* if the given *mouseevent* (in display coords)
         is in the Axes
         '''
-        return self.axesPatch.contains(mouseevent)[0]
+        return self.patch.contains(mouseevent)[0]
 
     def get_autoscale_on(self):
         """
@@ -1474,8 +1451,10 @@ class Axes(martist.Artist):
 
         self.apply_aspect(self.get_position(True))
 
+        # the patch draws the background rectangle -- the frame below
+        # will draw the edges
         if self.axison and self._frameon:
-            self.axesPatch.draw(renderer)
+            self.patch.draw(renderer)
 
         artists = []
 
@@ -1508,8 +1487,8 @@ class Axes(martist.Artist):
             # respect z-order for now
             renderer.draw_image(
                 round(l), round(b), im, self.bbox,
-                self.axesPatch.get_path(),
-                self.axesPatch.get_transform())
+                self.patch.get_path(),
+                self.patch.get_transform())
 
         artists.extend(self.collections)
         artists.extend(self.patches)
@@ -1528,8 +1507,13 @@ class Axes(martist.Artist):
         artists.extend(self.tables)
         if self.legend_ is not None:
             artists.append(self.legend_)
+
+        # the frame draws the edges around the axes patch -- we
+        # decouple these so the patch can be in the background and the
+        # frame in the foreground.
         if self.axison and self._frameon:
-            artists.append(self.axesFrame)
+            artists.append(self.frame)
+
 
         dsu = [ (a.zorder, i, a) for i, a in enumerate(artists)
                 if not a.get_animated() ]
@@ -1696,7 +1680,7 @@ class Axes(martist.Artist):
         """
 
         self._axisbg = color
-        self.axesPatch.set_facecolor(color)
+        self.patch.set_facecolor(color)
 
     ### data limits, ticks, tick labels, and formatting
 
@@ -2085,7 +2069,7 @@ class Axes(martist.Artist):
 
         formatter = self.xaxis.get_major_formatter()
         if not isinstance(formatter, mdates.DateFormatter):
-            formatter = mdates.AutoDateFormatter(locator)
+            formatter = mdates.AutoDateFormatter(locator, tz)
             self.xaxis.set_major_formatter(formatter)
 
     def yaxis_date(self, tz=None):
@@ -2122,7 +2106,7 @@ class Axes(martist.Artist):
 
         formatter = self.xaxis.get_major_formatter()
         if not isinstance(formatter, mdates.DateFormatter):
-            formatter = mdates.AutoDateFormatter(locator)
+            formatter = mdates.AutoDateFormatter(locator, tz)
             self.yaxis.set_major_formatter(formatter)
 
     def format_xdata(self, x):
@@ -2364,8 +2348,8 @@ class Axes(martist.Artist):
             children.append(self.legend_)
         children.extend(self.collections)
         children.append(self.title)
-        children.append(self.axesPatch)
-        children.append(self.axesFrame)
+        children.append(self.patch)
+        children.append(self.frame)
         return children
 
     def contains(self,mouseevent):
@@ -2375,8 +2359,7 @@ class Axes(martist.Artist):
         """
         if callable(self._contains): return self._contains(self,mouseevent)
 
-        inside = self.axesPatch.contains(mouseevent.x, mouseevent.y)
-        return inside,{}
+        return self.patch.contains(mouseevent)
 
     def pick(self, *args):
         """
@@ -2647,7 +2630,7 @@ class Axes(martist.Artist):
         a = mtext.Annotation(*args, **kwargs)
         a.set_transform(mtransforms.IdentityTransform())
         self._set_artist_props(a)
-        if kwargs.has_key('clip_on'):  a.set_clip_path(self.axesPatch)
+        if kwargs.has_key('clip_on'):  a.set_clip_path(self.patch)
         self.texts.append(a)
         return a
     annotate.__doc__ = cbook.dedent(annotate.__doc__) % martist.kwdocd
@@ -2690,6 +2673,8 @@ class Axes(martist.Artist):
         Valid kwargs are :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        See :meth:`axhspan` for example plot and source code
         """
 
         ymin, ymax = self.get_ylim()
@@ -2740,6 +2725,8 @@ class Axes(martist.Artist):
         Valid kwargs are :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        See :meth:`axhspan` for example plot and source code
         """
 
         xmin, xmax = self.get_xlim()
@@ -2786,6 +2773,11 @@ class Axes(martist.Artist):
         Valid kwargs are :class:`~matplotlib.patches.Polygon` properties:
 
         %(Polygon)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/axhspan_demo.py
+
         """
         # convert y axis units
         trans = mtransforms.blended_transform_factory(
@@ -2829,6 +2821,8 @@ class Axes(martist.Artist):
         properties:
 
         %(Polygon)s
+
+        See :meth:`axhspan` for example plot and source code
         """
         # convert x axis units
         trans = mtransforms.blended_transform_factory(
@@ -2872,6 +2866,9 @@ class Axes(martist.Artist):
           *linestyle*:
             [ 'solid' | 'dashed' | 'dashdot' | 'dotted' ]
 
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/hline_demo.py
         """
         if kwargs.get('fmt') is not None:
             raise DeprecationWarning(
@@ -3204,6 +3201,11 @@ class Axes(martist.Artist):
         :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/log_demo.py
+
         """
         if not self._hold: self.cla()
 
@@ -3252,6 +3254,8 @@ class Axes(martist.Artist):
         :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        See :meth:`loglog` for example code and figure
         """
         if not self._hold: self.cla()
         d = {'basex': kwargs.pop( 'basex', 10),
@@ -3293,6 +3297,8 @@ class Axes(martist.Artist):
         :class:`~matplotlib.lines.Line2D` properties:
 
         %(Line2D)s
+
+        See :meth:`loglog` for example code and figure
         """
         if not self._hold: self.cla()
         d = {'basey': kwargs.pop('basey', 10),
@@ -3311,7 +3317,7 @@ class Axes(martist.Artist):
         """
         call signature::
 
-          acorr(x, normed=False, detrend=mlab.detrend_none, usevlines=False,
+            acorr(x, normed=False, detrend=mlab.detrend_none, usevlines=False,
                 maxlags=None, **kwargs)
 
         Plot the autocorrelation of *x*.  If *normed* = *True*,
@@ -3322,31 +3328,29 @@ class Axes(martist.Artist):
 
         Return value is a tuple (*lags*, *c*, *line*) where:
 
-          - *lags* are a length 2*maxlags+1 lag vector
+        - *lags* are a length 2*maxlags+1 lag vector
 
-          - *c* is the 2*maxlags+1 auto correlation vector
+        - *c* is the 2*maxlags+1 auto correlation vector
 
-          - *line* is a :class:`~matplotlib.lines.Line2D` instance
-            returned by :meth:`plot`
+        - *line* is a :class:`~matplotlib.lines.Line2D` instance
+           returned by :meth:`plot`
 
         The default *linestyle* is None and the default *marker* is
         ``'o'``, though these can be overridden with keyword args.
         The cross correlation is performed with :func:`numpy.correlate` with
         *mode* = 2.
 
-        If *usevlines* is *True*:
+        If *usevlines* is *True*, :meth:`~matplotlib.axes.Axes.vlines`
+        rather than :meth:`~matplotlib.axes.Axes.plot` is used to draw
+        vertical lines from the origin to the acorr.  Otherwise, the
+        plot style is determined by the kwargs, which are
+        :class:`~matplotlib.lines.Line2D` properties.  The return
+        value is a tuple (*lags*, *c*, *linecol*, *b*) where
 
-            :meth:`~matplotlib.axes.Axes.vlines` rather than
-            :meth:`~matplotlib.axes.Axes.plot` is used to draw
-            vertical lines from the origin to the acorr.  Otherwise,
-            the plot style is determined by the kwargs, which are
-            :class:`~matplotlib.lines.Line2D` properties.  The return
-            value is a tuple (*lags*, *c*, *linecol*, *b*) where
+        - *linecol* is the
+          :class:`~matplotlib.collections.LineCollection`
 
-              - *linecol* is the
-                :class:`~matplotlib.collections.LineCollection`
-
-              - *b* is the *x*-axis.
+        - *b* is the *x*-axis.
 
         *maxlags* is a positive integer detailing the number of lags
         to show.  The default value of *None* will return all
@@ -3355,6 +3359,15 @@ class Axes(martist.Artist):
         See the respective :meth:`~matplotlib.axes.Axes.plot` or
         :meth:`~matplotlib.axes.Axes.vlines` functions for
         documentation on valid kwargs.
+
+        **Example:**
+
+        :func:`~matplotlib.pyplot.xcorr` above, and
+        :func:`~matplotlib.pyplot.acorr` below.
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/xcorr_demo.py
         """
         return self.xcorr(x, x, **kwargs)
     acorr.__doc__ = cbook.dedent(acorr.__doc__) % martist.kwdocd
@@ -3403,6 +3416,15 @@ class Axes(martist.Artist):
 
         *maxlags* is a positive integer detailing the number of lags to show.
         The default value of *None* will return all ``(2*len(x)-1)`` lags.
+
+        **Example:**
+
+        :func:`~matplotlib.pyplot.xcorr` above, and
+        :func:`~matplotlib.pyplot.acorr` below.
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/xcorr_demo.py
         """
 
         Nx = len(x)
@@ -3541,6 +3563,10 @@ class Axes(martist.Artist):
           *axespad*: [ None | scalar ]
             The border between the axes and legend edge. If *None*, use rc
             settings.
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/api/legend_demo.py
         """
 
         def get_handles():
@@ -3699,6 +3725,10 @@ class Axes(martist.Artist):
         Other optional kwargs:
 
         %(Rectangle)s
+
+        **Example:** A stacked bar chart.
+
+        .. plot:: ../mpl_examples/pylab_examples/bar_stacked.py
         """
         if not self._hold: self.cla()
 
@@ -3991,6 +4021,10 @@ class Axes(martist.Artist):
         or a sequence of arguments for the various bars, ie::
 
           facecolors = ('black', 'red', 'green')
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/broken_barh.py
         """
         col = mcoll.BrokenBarHCollection(xranges, yrange, **kwargs)
         self.add_collection(col, autolim=True)
@@ -4261,6 +4295,11 @@ class Axes(martist.Artist):
         the third element is a list of
         :class:`~matplotlib.collections.LineCollection` instances for
         the horizontal and vertical error ranges.
+
+        **Example:**
+
+        .. plot:: errorbar_demo.py
+
         """
 
         self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
@@ -4462,6 +4501,9 @@ class Axes(martist.Artist):
         Returns a list of the :class:`matplotlib.lines.Line2D`
         instances added.
 
+        **Example:**
+
+        .. plot:: boxplot_demo.py
         """
         if not self._hold: self.cla()
         holdStatus = self._hold
@@ -4688,7 +4730,7 @@ class Axes(martist.Artist):
         arguments will be used only if *c* is an array of floats.
 
           *cmap*: [ None | Colormap ]
-            A :class:`matplotlib.cm.Colormap` instance. If *None*,
+            A :class:`matplotlib.colors.Colormap` instance. If *None*,
             defaults to rc ``image.cmap``. *cmap* is only used if *c*
             is an array of floats.
 
@@ -4752,7 +4794,7 @@ class Axes(martist.Artist):
 
         self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
 
-        x, y, s, c = delete_masked_points(x, y, s, c)
+        x, y, s, c = cbook.delete_masked_points(x, y, s, c)
 
         # The inherent ambiguity is resolved in favor of color
         # mapping, not interpretation as rgb or rgba.
@@ -4908,24 +4950,35 @@ class Axes(martist.Artist):
 
     scatter.__doc__ = cbook.dedent(scatter.__doc__) % martist.kwdocd
 
-    def hexbin(self, x, y, gridsize = 100, bins = None,
+    def hexbin(self, x, y, C = None, gridsize = 100, bins = None,
                     xscale = 'linear', yscale = 'linear',
                     cmap=None, norm=None, vmin=None, vmax=None,
                     alpha=1.0, linewidths=None, edgecolors='none',
+                    reduce_C_function = np.mean,
                     **kwargs):
         """
         call signature::
 
-          hexbin(x, y, gridsize = 100, bins = None,
+          hexbin(x, y, C = None, gridsize = 100, bins = None,
                  xscale = 'linear', yscale = 'linear',
                  cmap=None, norm=None, vmin=None, vmax=None,
                  alpha=1.0, linewidths=None, edgecolors='none'
+                 reduce_C_function = np.mean,
                  **kwargs)
 
         Make a hexagonal binning plot of *x* versus *y*, where *x*,
-        *y* are 1-D sequences of the same length, *N*.
+        *y* are 1-D sequences of the same length, *N*. If *C* is None
+        (the default), this is a histogram of the number of occurences
+        of the observations at (x[i],y[i]).
 
-        *x* and/or *y* may be masked arrays, in which case only
+        If *C* is specified, it specifies values at the coordinate
+        (x[i],y[i]). These values are accumulated for each hexagonal
+        bin and then reduced according to *reduce_C_function*, which
+        defaults to numpy's mean function (np.mean). (If *C* is
+        specified, it must also be a 1-D sequence of the same length
+        as *x* and *y*.)
+
+        *x*, *y* and/or *C* may be masked arrays, in which case only
         unmasked points will be plotted.
 
         Optional keyword arguments:
@@ -5006,13 +5059,17 @@ class Axes(martist.Artist):
         :meth:`~matplotlib.collection.PolyCollection.get_array` on
         this :class:`~matplotlib.collections.PolyCollection` to get
         the counts in each hexagon.
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/hexbin_demo.py
         """
 
         if not self._hold: self.cla()
 
         self._process_unit_info(xdata=x, ydata=y, kwargs=kwargs)
 
-        x, y = delete_masked_points(x, y)
+        x, y, C = cbook.delete_masked_points(x, y, C)
 
         # Set the size of the hexagon grid
         if iterable(gridsize):
@@ -5050,21 +5107,58 @@ class Axes(martist.Artist):
         nx2 = nx
         ny2 = ny
         n = nx1*ny1+nx2*ny2
-        counts = np.zeros(n)
-        lattice1 = counts[:nx1*ny1]
-        lattice2 = counts[nx1*ny1:]
-        lattice1.shape = (nx1,ny1)
-        lattice2.shape = (nx2,ny2)
 
         d1 = (x-ix1)**2 + 3.0 * (y-iy1)**2
         d2 = (x-ix2-0.5)**2 + 3.0 * (y-iy2-0.5)**2
         bdist = (d1<d2)
 
-        for i in range(len(x)):
-            if bdist[i]:
-                lattice1[ix1[i], iy1[i]]+=1
-            else:
-                lattice2[ix2[i], iy2[i]]+=1
+        if C is None:
+            accum = np.zeros(n)
+            # Create appropriate views into "accum" array.
+            lattice1 = accum[:nx1*ny1]
+            lattice2 = accum[nx1*ny1:]
+            lattice1.shape = (nx1,ny1)
+            lattice2.shape = (nx2,ny2)
+
+            for i in xrange(len(x)):
+                if bdist[i]:
+                    lattice1[ix1[i], iy1[i]]+=1
+                else:
+                    lattice2[ix2[i], iy2[i]]+=1
+        else:
+            # create accumulation arrays
+            lattice1 = np.empty((nx1,ny1),dtype=object)
+            for i in xrange(nx1):
+                for j in xrange(ny1):
+                    lattice1[i,j] = []
+            lattice2 = np.empty((nx2,ny2),dtype=object)
+            for i in xrange(nx2):
+                for j in xrange(ny2):
+                    lattice2[i,j] = []
+
+            for i in xrange(len(x)):
+                if bdist[i]:
+                    lattice1[ix1[i], iy1[i]].append( C[i] )
+                else:
+                    lattice2[ix2[i], iy2[i]].append( C[i] )
+
+            for i in xrange(nx1):
+                for j in xrange(ny1):
+                    vals = lattice1[i,j]
+                    if len(vals):
+                        lattice1[i,j] = reduce_C_function( vals )
+                    else:
+                        lattice1[i,j] = np.nan
+            for i in xrange(nx2):
+                for j in xrange(ny2):
+                    vals = lattice2[i,j]
+                    if len(vals):
+                        lattice2[i,j] = reduce_C_function( vals )
+                    else:
+                        lattice2[i,j] = np.nan
+
+            accum = np.hstack(( lattice1.astype(float).ravel(), lattice2.astype(float).ravel() ))
+            good_idxs = ~np.isnan(accum)
 
         px = xmin + sx * np.array([ 0.5, 0.5, 0.0, -0.5, -0.5,  0.0])
         py = ymin + sy * np.array([-0.5, 0.5, 1.0,  0.5, -0.5, -1.0]) / 3.0
@@ -5074,6 +5168,11 @@ class Axes(martist.Artist):
         polygons[:,:nx1*ny1,1] = np.tile(np.arange(ny1), nx1)
         polygons[:,nx1*ny1:,0] = np.repeat(np.arange(nx2) + 0.5, ny2)
         polygons[:,nx1*ny1:,1] = np.tile(np.arange(ny2), nx2) + 0.5
+
+        if C is not None:
+            # remove accumulation bins with no data
+            polygons = polygons[:,good_idxs,:]
+            accum = accum[good_idxs]
 
         polygons = np.transpose(polygons, axes=[1,0,2])
         polygons[:,:,0] *= sx
@@ -5113,20 +5212,20 @@ class Axes(martist.Artist):
                         transOffset = self.transData,
                         )
 
-        # Transform the counts if needed
+        # Transform accum if needed
         if bins=='log':
-            counts = np.log10(counts+1)
+            accum = np.log10(accum+1)
         elif bins!=None:
             if not iterable(bins):
-                minimum, maximum = min(counts), max(counts)
+                minimum, maximum = min(accum), max(accum)
                 bins-=1 # one less edge than bins
                 bins = minimum + (maximum-minimum)*np.arange(bins)/bins
             bins = np.sort(bins)
-            counts = bins.searchsorted(counts)
+            accum = bins.searchsorted(accum)
 
         if norm is not None: assert(isinstance(norm, mcolors.Normalize))
         if cmap is not None: assert(isinstance(cmap, mcolors.Colormap))
-        collection.set_array(counts)
+        collection.set_array(accum)
         collection.set_cmap(cmap)
         collection.set_norm(norm)
         collection.set_alpha(alpha)
@@ -5159,6 +5258,10 @@ class Axes(martist.Artist):
 
         Optional kwargs control the arrow properties:
         %(FancyArrow)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/arrow_demo.py
         """
         a = mpatches.FancyArrow(x, y, dx, dy, **kwargs)
         self.add_artist(a)
@@ -5179,6 +5282,15 @@ class Axes(martist.Artist):
         self.autoscale_view()
         return q
     quiver.__doc__ = mquiver.Quiver.quiver_doc
+
+    def barbs(self, *args, **kw):
+        if not self._hold: self.cla()
+        b = mquiver.Barbs(self, *args, **kw)
+        self.add_collection(b)
+        self.update_datalim(b.get_offsets())
+        self.autoscale_view()
+        return b
+    barbs.__doc__ = mquiver.Barbs.barbs_doc
 
     def fill(self, *args, **kwargs):
         """
@@ -5218,6 +5330,10 @@ class Axes(martist.Artist):
         kwargs control the Polygon properties:
 
         %(Polygon)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/fill_demo.py
         """
         if not self._hold: self.cla()
 
@@ -5327,6 +5443,10 @@ class Axes(martist.Artist):
         Additional kwargs are :class:`~matplotlib.artist.Artist` properties:
 
         %(Artist)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/image_demo.py
         """
 
         if not self._hold: self.cla()
@@ -5342,7 +5462,7 @@ class Axes(martist.Artist):
         im.set_data(X)
         im.set_alpha(alpha)
         self._set_artist_props(im)
-        im.set_clip_path(self.axesPatch)
+        im.set_clip_path(self.patch)
         #if norm is None and shape is None:
         #    im.set_clim(vmin, vmax)
         if vmin is not None or vmax is not None:
@@ -5563,8 +5683,8 @@ class Axes(martist.Artist):
             edgecolors = (0,0,0,1),
             linewidths = (0.25,)
         else:
-            edgecolors = 'None'
-            linewidths = (0.0,)
+            edgecolors = 'face'
+            linewidths = (1.0,)
         kwargs.setdefault('edgecolors', edgecolors)
         kwargs.setdefault('antialiaseds', (0,))
         kwargs.setdefault('linewidths', linewidths)
@@ -5607,8 +5727,8 @@ class Axes(martist.Artist):
 
         *C* may be a masked array, but *X* and *Y* may not.  Masked
         array support is implemented via *cmap* and *norm*; in
-        contrast, *pcolor* simply does not draw quadrilaterals with
-        masked colors or vertices.
+        contrast, :func:`~matplotlib.pyplot.pcolor` simply does not
+        draw quadrilaterals with masked colors or vertices.
 
         Keyword arguments:
 
@@ -5646,7 +5766,7 @@ class Axes(martist.Artist):
           *alpha*: 0 <= scalar <= 1
             the alpha blending value
 
-        Return value is a :class:`matplotlib.collection.Collection`
+        Return value is a :class:`matplotlib.collection.QuadMesh`
         object.
 
         See :func:`~matplotlib.pyplot.pcolor` for an explanation of
@@ -6005,10 +6125,12 @@ class Axes(martist.Artist):
             is an integer input argument=numbins, *bins* + 1 bin edges
             will be returned, compatible with the semantics of
             :func:`numpy.histogram` with the *new* = True argument.
+            Unequally spaced bins are supported if *bins* is a sequence.
 
           *range*:
             The lower and upper range of the bins. Lower and upper outliers
             are ignored. If not provided, *range* is (x.min(), x.max()).
+            Range has no effect if *bins* is a sequence.
 
           *normed*:
             If *True*, the first element of the return tuple will
@@ -6025,7 +6147,7 @@ class Axes(martist.Artist):
             gives the counts in that bin plus all bins for smaller values.
             The last bin gives the total number of datapoints.  If *normed*
             is also *True* then the histogram is normalized such that the
-            last bin equals one. If *cumulative* evaluates to less that 1
+            last bin equals one. If *cumulative* evaluates to less than 0
             (e.g. -1), the direction of accumulation is reversed.  In this
             case, if *normed* is also *True*, then the histogram is normalized
             such that the first bin equals 1.
@@ -6045,8 +6167,7 @@ class Axes(martist.Artist):
                 filled.
 
           *align*: ['left' | 'mid' | 'right' ]
-            Controls how the histogram is
-            plotted.
+            Controls how the histogram is plotted.
 
               - 'left': bars are centered on the left bin edges
 
@@ -6056,7 +6177,8 @@ class Axes(martist.Artist):
 
           *orientation*: [ 'horizontal' | 'vertical' ]
             If 'horizontal', :func:`~matplotlib.pyplot.barh` will be
-            used and the *bottom* kwarg will be the left edges.
+            used for bar-type histograms and the *bottom* kwarg will be
+            the left edges.
 
           *rwidth*:
             the relative width of the bars as a fraction of the bin
@@ -6074,42 +6196,6 @@ class Axes(martist.Artist):
 
         %(Rectangle)s
 
-        Here is an example which generates a histogram of normally
-        distributed random numbers and plot the analytic PDF over it::
-
-            import numpy as np
-            import matplotlib.pyplot as plt
-            import matplotlib.mlab as mlab
-
-            mu, sigma = 100, 15
-            x = mu + sigma * np.random.randn(10000)
-
-            fig = plt.figure()
-            ax = fig.add_subplot(111)
-
-            # the histogram of the data
-            n, bins, patches = ax.hist(x, 50, normed=1, facecolor='green', alpha=0.75)
-
-            # hist uses np.histogram under the hood to create 'n' and 'bins'.
-            # np.histogram returns the bin edges, so there will be 50 probability
-            # density values in n, 51 bin edges in bins and 50 patches.  To get
-            # everything lined up, we'll compute the bin centers
-            bincenters = 0.5*(bins[1:]+bins[:-1])
-
-            # add a 'best fit' line for the normal PDF
-            y = mlab.normpdf( bincenters, mu, sigma)
-            l = ax.plot(bincenters, y, 'r--', linewidth=1)
-
-            ax.set_xlabel('Smarts')
-            ax.set_ylabel('Probability')
-            ax.set_title(r'$\mathrm{Histogram\ of\ IQ:}\ \mu=100,\ \sigma=15$')
-            ax.set_xlim(40, 160)
-            ax.set_ylim(0, 0.03)
-            ax.grid(True)
-
-            #fig.savefig('histogram_demo',dpi=72)
-            plt.show()
-
         You can use labels for your histogram, and only the first
         :class:`~matplotlib.patches.Rectangle` gets the label (the
         others get the magic string '_nolegend_'.  This will make the
@@ -6119,6 +6205,9 @@ class Axes(martist.Artist):
             ax.hist(12+3*np.random.randn(1000), label='women', alpha=0.5)
             ax.legend()
 
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/histogram_demo.py
         """
         if not self._hold: self.cla()
 
@@ -6406,6 +6495,10 @@ class Axes(martist.Artist):
         kwargs control the Line2D properties:
 
         %(Line2D)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/csd_demo.py
         """
         if not self._hold: self.cla()
         pxy, freqs = mlab.csd(x, y, NFFT, Fs, detrend, window, noverlap)
@@ -6459,6 +6552,10 @@ class Axes(martist.Artist):
         properties of the coherence plot:
 
         %(Line2D)s
+
+        **Example:**
+
+        .. plot:: ../mpl_examples/pylab_examples/cohere_demo.py
         """
         if not self._hold: self.cla()
         cxy, freqs = mlab.cohere(x, y, NFFT, Fs, detrend, window, noverlap)

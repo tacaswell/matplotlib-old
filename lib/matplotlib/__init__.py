@@ -55,9 +55,9 @@ gmail.com and a host of others).
 """
 from __future__ import generators
 
-__version__  = '0.91.0'
-__revision__ = '$Revision: 4472 $'
-__date__     = '$Date: 2007-11-27 13:34:38 -0500 (Tue, 27 Nov 2007) $'
+__version__  = '0.91.1'
+__revision__ = '$Revision: 4514 $'
+__date__     = '$Date: 2007-11-29 21:47:06 -0500 (Thu, 29 Nov 2007) $'
 
 import md5, os, re, shutil, sys, warnings
 import distutils.sysconfig

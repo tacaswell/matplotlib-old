@@ -81,10 +81,9 @@ class InheritanceGraph(object):
             raise ValueError(
                 "Invalid class or module '%s' specified for inheritance diagram" % name)
         fullname = (path or '') + base
-        path = path and path.rstrip('.')
+        path = (path and path.rstrip('.'))
         if not path:
-            raise ValueError(
-                "Invalid class or module '%s' specified for inheritance diagram" % name)
+            path = base
         try:
             module = __import__(path, None, None, [])
         except ImportError:
@@ -346,7 +345,7 @@ def latex_output_graph(self, node):
     parts = node['parts']
 
     graph_hash = get_graph_hash(node)
-    name = "inheritance%s"
+    name = "inheritance%s" % graph_hash
     pdf_path = os.path.join('_static', name + ".pdf")
 
     graph.run_dot(['-Tpdf', '-o%s' % pdf_path],

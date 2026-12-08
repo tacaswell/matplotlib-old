@@ -16,17 +16,32 @@ def check_build():
 
 def sf():
     'push a copy to the sf site'
-    os.system('cd build; rsync -avz html jdh2358@matplotlib.sf.net:/home/groups/m/ma/matplotlib/htdocs/doc/ -essh')
+    shutil.copy('../CHANGELOG', 'build/html/_static/CHANGELOG')
+    os.system('cd build/html; rsync -avz . jdh2358,matplotlib@web.sf.net:/home/groups/m/ma/matplotlib/htdocs/ -essh --cvs-exclude')
 
 def sfpdf():
     'push a copy to the sf site'
-    os.system('cd build/latex; scp Matplotlib.pdf jdh2358@matplotlib.sf.net:/home/groups/m/ma/matplotlib/htdocs/doc/')
+    os.system('cd build/latex; scp Matplotlib.pdf jdh2358,matplotlib@web.sf.net:/home/groups/m/ma/matplotlib/htdocs/')
 
 def figs():
     os.system('cd users/figures/ && python make.py')
 
+def examples():
+    'make the rest examples'
+
+    os.system('cd examples; svn-clean; python gen_rst.py')
+    #pass
+
+def gallery():
+    'make the thumbnail gallery'
+    os.system('cd _templates; python gen_gallery.py')
+
+
 def html():
     check_build()
+    if not os.path.exists('examples/index.rst'):
+        examples()
+    shutil.copy('mpl_data/matplotlibrc', '_static/matplotlibrc')
     #figs()
     if os.system('sphinx-build -b html -d build/doctrees . build/html'):
         raise SystemExit("Building HTML failed.")
@@ -35,6 +50,10 @@ def html():
     if os.path.exists(figures_dest_path):
         shutil.rmtree(figures_dest_path)
     shutil.copytree('pyplots', figures_dest_path)
+
+    # rebuild the gallery
+    gallery()
+    print 'Just rebuilt gallery, you may need to make html again'
 
 def latex():
     check_build()
@@ -60,32 +79,33 @@ def latex():
         print 'latex build has not been tested on windows'
 
 def clean():
-    if os.path.exists('build'):
-        shutil.rmtree('build')
-    for fname in glob.glob('pyplots/*.png') + glob.glob('pyplots/*.pdf'):
-        os.remove(fname)
+    os.system('svn-clean')
 
 def all():
     #figs()
+    examples()
     html()
     latex()
 
 
-funcd = {'figs':figs,
-         'html':html,
-         'latex':latex,
-         'clean':clean,
-         'sf':sf,
-         'sfpdf':sfpdf,
-         'all':all,
-         }
+funcd = {
+    'figs'     : figs,
+    'html'     : html,
+    'latex'    : latex,
+    'clean'    : clean,
+    'sf'       : sf,
+    'sfpdf'    : sfpdf,
+    'examples' : examples,
+    'gallery'  : gallery,
+    'all'      : all,
+    }
 
 
 if len(sys.argv)>1:
     for arg in sys.argv[1:]:
         func = funcd.get(arg)
         if func is None:
-            raise SystemExit('Do not know how to handle %s; valid args are'%(
+            raise SystemExit('Do not know how to handle %s; valid args are %s'%(
                     arg, funcd.keys()))
         func()
 else:

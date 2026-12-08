@@ -20,7 +20,8 @@ from matplotlib.widgets import SubplotTool
 
 from backend_gdk import RendererGDK
 
-pygtk_version_required = (1,99,16)
+
+pygtk_version_required = (2,0,0)
 try:
     import pygtk
     if not matplotlib.FROZEN:
@@ -31,8 +32,9 @@ except:
                      'the GTK Matplotlib backends'
                      % pygtk_version_required)
 
-import gtk, gobject, pango
-from gtk import gdk
+import gobject
+import gtk; gdk = gtk.gdk
+import pango
 
 if gtk.pygtk_version < pygtk_version_required:
     raise SystemExit ("PyGTK %d.%d.%d is installed\n"
@@ -147,7 +149,8 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             gdk.LEAVE_NOTIFY_MASK   |
             gdk.BUTTON_PRESS_MASK   |
             gdk.BUTTON_RELEASE_MASK |
-            gdk.POINTER_MOTION_MASK  )
+            gdk.POINTER_MOTION_MASK |
+            gdk.POINTER_MOTION_HINT_MASK)
 
         self._renderer_init()
 
@@ -156,18 +159,29 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.y
         FigureCanvasBase.button_press_event(self, x, y, event.button)
+        return True
         
     def button_release_event(self, widget, event):
         x = event.x
         # flipy so y=0 is bottom of canvas
         y = self.figure.bbox.height() - event.y
         FigureCanvasBase.button_release_event(self, x, y, event.button)
+        return True
 
     def motion_notify_event(self, widget, event):
-        x = event.x
+        if event.is_hint:
+            x, y, state = event.window.get_pointer()
+        else:
+            x = event.x
+            y = event.y
+            state = event.state
+
         # flipy so y=0 is bottom of canvas
-        y = self.figure.bbox.height() - event.y
-        FigureCanvasBase.motion_notify_event(self, x, y)
+        y = self.figure.bbox.height() - y
+
+        if state:
+            FigureCanvasBase.motion_notify_event(self, x, y)
+        return True
 
     def _get_key(self, event):
         if self.keyvald.has_key(event.keyval):
@@ -224,8 +238,8 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
     def _renderer_init(self):
         """Override by GTK backends to select a different renderer
         Renderer should provide the methods:
-            _set_pixmap ()
-            _set_width_height ()
+            set_pixmap ()
+            set_width_height ()
         that are used by
             _render_figure()        
         """
@@ -257,9 +271,9 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             if DEBUG: print 'FigureCanvasGTK.%s new pixmap' % fn_name()
             self._pixmap = gtk.gdk.Pixmap (self.window, self._pixmap_width,
                                            self._pixmap_height)
-            self._renderer._set_pixmap (self._pixmap)
+            self._renderer.set_pixmap (self._pixmap)
 
-        self._renderer._set_width_height (width, height)
+        self._renderer.set_width_height (width, height)
         self.figure.draw (self._renderer)
 
 
@@ -273,14 +287,14 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
             return False
 
         if self._draw_pixmap:
-            width, height = self.allocation.width, self.allocation.height
-            self._render_figure(width, height)
+            x, y, w, h = self.allocation
+            self._render_figure(w, h)
             self.window.set_back_pixmap (self._pixmap, False)
             self.window.clear()  # draw pixmap as the gdk.Window's bg
             self._draw_pixmap = False
         else: # workaround pygtk 2.6 problem - bg not being redrawn
-            self.window.clear_area (event.area.x, event.area.y,
-                                    event.area.width, event.area.height)
+            x, y, w, h = event.area
+            self.window.clear_area (x, y, w, h)
             
         return False # allow signal to propagate further
 
@@ -311,8 +325,7 @@ class FigureCanvasGTK(gtk.DrawingArea, FigureCanvasBase):
 
         ext = ext.lower()
         if ext in ('jpg', 'png'):          # native printing
-            width, height = self.figure.get_width_height()
-            width, height = int(width), int(height)
+            width, height = self.get_width_height()
             self._render_figure(width, height)
 
             # jpg colors don't match the display very well, png colors match

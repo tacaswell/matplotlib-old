@@ -80,7 +80,7 @@ def _process_plot_format(fmt):
     linestyle = 'None'
     marker = 'None'
     color = rcParams['lines.color']
-
+    
     # handle the multi char special cases and strip them from the
     # string
     if fmt.find('--')>=0:
@@ -353,8 +353,7 @@ class Axes(Artist):
         # a mapping from artists to 1 -- would use a set but we are
         # python2.2 compliant
         self.animated = {}  
-        self._lastRenderer = None
-
+        self._cachedRenderer = None
         self.set_navigate(True)
         if len(kwargs): setp(self, **kwargs)
         
@@ -713,6 +712,7 @@ class Axes(Artist):
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
         self.dataLim.update(xys, not self.has_data())
+        
 
     def update_datalim_numerix(self, x, y):
         'Update the data lim bbox with seq of xy tups'
@@ -749,7 +749,11 @@ class Axes(Artist):
         return [ self.transData.inverse_xy_tup(xy) for xy in xys]
 
     def add_patch(self, p):
-        'Add a line to the list of plot lines'
+        """
+        Add a patch to the list of Axes patches; the clipbox will be
+        set to the Axes clipping box.  If the transform is not set, it
+        wil be set to self.transData.
+        """
         self._set_artist_props(p)
         p.set_clip_box(self.bbox)
         xys = self._get_verts_in_data_coords(
@@ -778,9 +782,9 @@ class Axes(Artist):
             self.set_ylim(self.dataLim.intervaly().get_bounds())
             return
 
+
         locator = self.xaxis.get_major_locator()
         self.set_xlim(locator.autoscale())
-
         locator = self.yaxis.get_major_locator()
         self.set_ylim(locator.autoscale())
 
@@ -1324,7 +1328,28 @@ class Axes(Artist):
 
         return pxy, freqs
 
-    def draw(self, renderer):
+    def draw_artist(self, a):
+        """
+        This method can only be used after an initial draw which
+        caches the renderer.  It is used to efficiently update Axes
+        data (axis ticks, labels, etc are not updated)        
+        """
+        assert self._cachedRenderer is not None
+        a.draw(self._cachedRenderer)
+
+    def redraw_in_frame(self):
+        """
+        This method can only be used after an initial draw which
+        caches the renderer.  It is used to efficiently update Axes
+        data (axis ticks, labels, etc are not updated)        
+        """
+        assert self._cachedRenderer is not None
+        self.draw(self._cachedRenderer, inframe=True)
+
+    def get_renderer_cache(self):
+        return self._cachedRenderer
+    
+    def draw(self, renderer, inframe=False):
         "Draw everything (plot lines, axes, labels)"
         if not self.get_visible(): return
         renderer.open_group('axes')
@@ -1357,7 +1382,7 @@ class Axes(Artist):
             oy = self.figure.bbox.height()-(b+h)
             renderer.draw_image(ox, oy, im, origin, self.bbox)
 
-        if self.axison:
+        if self.axison and not inframe:
             self.xaxis.draw(renderer)
             self.yaxis.draw(renderer)
 
@@ -1395,11 +1420,10 @@ class Axes(Artist):
         self.transAxes.thaw()  # release the lazy objects
         renderer.close_group('axes')
 
-        if len(self.animated):
-            self._lastRenderer = renderer
-            renderer.cache()
+        self._cachedRenderer = renderer
 
-    def draw_animate(self):
+    def __draw_animate(self):
+        # ignore for now; broken
         if self._lastRenderer is None:
             raise RuntimeError('You must first call ax.draw()')
         dsu = [(a.zorder, a) for a in self.animated.keys()]
@@ -1443,7 +1467,19 @@ class Axes(Artist):
             barsabove, if True, will plot the errorbars above the plot symbols
             - default is below
 
-            kwargs are passed on to the plot command for the markers
+            kwargs are passed on to the plot command for the markers.
+              So you can add additional key=value pairs to control the
+              errorbar markers.  For example, this code makes big red
+              squares with thick green edges
+
+              >>> x,y,yerr = rand(3,10)
+              >>> errorbar(x, y, yerr, marker='s',
+                           mfc='red', mec='green', ms=20, mew=4)
+
+             mfc, mec, ms and mew are aliases for the longer property
+             names, markerfacecolor, markeredgecolor, markersize and
+             markeredgewith.  
+
 
         Return value is a length 2 tuple.  The first element is a list of
         y symbol lines.  The second element is a list of error bar lines.
@@ -2550,8 +2586,8 @@ class Axes(Artist):
 
         span  = self.dataLim.intervalx().span()
 
-        if span==0: span = SEC_PER_HOUR
-
+        if span==0: span = 1/24.
+        
         minutes = span*24*60
         hours  = span*24
         days   = span
@@ -2570,17 +2606,18 @@ class Axes(Artist):
             locator = WeekdayLocator(tz=tz)
             fmt = '%a, %b %d'
         elif days>numticks:
-            locator = DayLocator(interval=math.ceil(days/numticks), tz=tz)
+            locator = DayLocator(interval=int(math.ceil(days/numticks)), tz=tz)
             fmt = '%b %d'
         elif hours>numticks:
-            locator = HourLocator(interval=math.ceil(hours/numticks), tz=tz)
+            locator = HourLocator(interval=int(math.ceil(hours/numticks)), tz=tz)
             fmt = '%H:%M\n%b %d'
         elif minutes>numticks:
-            locator = MinuteLocator(interval=math.ceil(minutes/numticks), tz=tz)
+            locator = MinuteLocator(interval=int(math.ceil(minutes/numticks)), tz=tz)
             fmt = '%H:%M:%S'
         else:
             locator = MinuteLocator(tz=tz)
             fmt = '%H:%M:%S'
+
 
         formatter = DateFormatter(fmt, tz=tz)
         self.xaxis.set_major_locator(locator)
@@ -2713,9 +2750,9 @@ class Axes(Artist):
                     faceted=True,
                     **kwargs):
         """
-        SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
-                vmin=None, vmax=None, alpha=1.0)
-
+    SCATTER(x, y, s=20, c='b', marker='o', cmap=None, norm=None,
+            vmin=None, vmax=None, alpha=1.0, linewidths=None,
+            faceted=True, **kwargs)        
         Supported function signatures:
 
             SCATTER(x, y) - make a scatter plot of x vs y

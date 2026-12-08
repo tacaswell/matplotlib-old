@@ -82,7 +82,7 @@ data.extend(glob.glob('images/*.xpm'))
 data.extend(glob.glob('images/*.svg'))
 data.extend(glob.glob('images/*.png'))
 data.extend(glob.glob('images/*.ppm'))
-data.append('.matplotlibrc')
+data.append('matplotlibrc')
 
 data_files=[('share/matplotlib', data),]
 

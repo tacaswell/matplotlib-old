@@ -18,18 +18,21 @@ from matplotlib.figure import Figure
 from matplotlib.font_manager import fontManager
 from matplotlib.mathtext import math_parse_s_ft2font
 
-pygtk_version_required = (1,99,16)
+pygtk_version_required = (2,0,0)
 try:
     import pygtk
     if not matplotlib.FROZEN:
         pygtk.require('2.0')
 except:
     print >> sys.stderr, sys.exc_info()[1]
-    raise SystemExit('PyGTK version %d.%d.%d or greater is required to run the GTK Matplotlib backends'
+    raise SystemExit('PyGTK version %d.%d.%d or greater is required to run '
+                     'the GTK Matplotlib backends'
                      % pygtk_version_required)
 
-import gtk, pango
-from gtk import gdk
+import gobject
+import gtk; gdk = gtk.gdk
+import pango
+
 if gtk.pygtk_version < pygtk_version_required:
     raise SystemExit ("PyGTK %d.%d.%d is installed\n"
                       "PyGTK %d.%d.%d or later is required"
@@ -40,9 +43,9 @@ del pygtk_version_required
 # do after gtk else get "pygtk.require() must be called before importing gtk"
 # errors
 if numerix.which[0] == "numarray":
-    from matplotlib._na_backend_gdk import pixbuf_get_pixels_array
+    from matplotlib.backends._na_backend_gdk import pixbuf_get_pixels_array
 else:
-    from matplotlib._nc_backend_gdk import pixbuf_get_pixels_array
+    from matplotlib.backends._nc_backend_gdk import pixbuf_get_pixels_array
 
 
 DEBUG = False
@@ -86,10 +89,10 @@ class RendererGDK(RendererBase):
         self.dpi   = dpi
         self._cmap = gtkDA.get_colormap()
         
-    def _set_pixmap (self, gdkDrawable):
-        self.gdkDrawable = gdkDrawable
+    def set_pixmap (self, pixmap):
+        self.gdkDrawable = pixmap
 
-    def _set_width_height (self, width, height):
+    def set_width_height (self, width, height):
         """w,h is the figure w,h not the pixmap w,h
         """
         self.width, self.height = width, height
@@ -149,7 +152,7 @@ class RendererGDK(RendererBase):
                                    int(x2), self.height-int(y2))
 
 
-    def draw_lines(self, gc, x, y):
+    def draw_lines(self, gc, x, y, transform=None):
         x = x.astype(nx.Int16)
         y = self.height - y.astype(nx.Int16)  
         self.gdkDrawable.draw_lines(gc.gdkGC, zip(x,y))
@@ -499,9 +502,9 @@ class FigureCanvasGDK(FigureCanvasBase):
             self._pixmap = gtk.gdk.Pixmap (None, self._pixmap_width,
                                            self._pixmap_height, depth=24)
             # gtk backend must use self.window
-            self._renderer._set_pixmap (self._pixmap)
+            self._renderer.set_pixmap (self._pixmap)
 
-        self._renderer._set_width_height (width, height)
+        self._renderer.set_width_height (width, height)
         self.figure.draw (self._renderer)
 
 
@@ -519,8 +522,7 @@ class FigureCanvasGDK(FigureCanvasBase):
 
         ext = ext.lower()
         if ext in ('jpg', 'png'):          # native printing
-            width, height = self.figure.get_width_height()
-            width, height = int(width), int(height)
+            width, height = self.get_width_height()
             self._render_figure(width, height)
 
             # jpg colors don't match the display very well, png colors match

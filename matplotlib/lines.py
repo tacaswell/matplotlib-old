@@ -8,26 +8,27 @@ from __future__ import division
 
 import sys
 
-from Numeric import Float, alltrue, arange, array, logical_and,\
+from numerix import Float, alltrue, arange, array, logical_and,\
      nonzero, searchsorted, take, asarray, ones
 
 from artist import Artist
 from cbook import True, False
 from colors import colorConverter
 from transforms import Bound2D, Transform
+from matplotlib import rcParams
 
-lineStyles = {'-':1, '--':1, '-.':1, ':':1}
+lineStyles  = {'-':1, '--':1, '-.':1, ':':1}
 lineMarkers =    {'.':1, ',':1, 'o':1, '^':1,
                   'v':1, '<':1, '>':1, 's':1, '+':1, 'x':1}
 
 class Line2D(Artist):
 
     def __init__(self, dpi, bbox, xdata, ydata,
-                 linewidth=0.5, linestyle='-',
-                 color='b', 
-                 marker=None, markersize=6,
+                 linewidth=0.5, linestyle=rcParams['lines.linestyle'],
+                 color=rcParams['lines.color'], 
+                 marker=None, markersize=rcParams['lines.markersize'],
                  markeredgecolor=None, markerfacecolor=None,
-                 antialiased=True,
+                 antialiased=rcParams['lines.antialiased'],
                  transx=Transform(),
                  transy=Transform(),
                  ):
@@ -55,6 +56,8 @@ class Line2D(Artist):
         self._color = color
         self._antialiased = antialiased
         self._markersize = markersize
+        self._label = ''
+        
         if markeredgecolor is None: markeredgecolor=color
         
         self._markerfacecolor = markerfacecolor
@@ -93,7 +96,7 @@ class Line2D(Artist):
         self.set_marker(marker)
         self._lineFunc = self._lineStyles.get(linestyle, self._draw_nothing)
         self._markerFunc = self._markers.get(marker, self._draw_nothing)
-        self._useDataClipping = True
+        self._useDataClipping = rcParams['lines.data_clipping']
         
     def get_window_extent(self):
         x, y = self._get_numeric_clipped_data_in_range()
@@ -130,6 +133,10 @@ class Line2D(Artist):
     def set_data_clipping(self, b):
         'b is a boolean that sets whether data clipping is on'
         self._useDataClipping = b
+
+    def set_label(self, s):
+        'Set the line label to s for auto legend'
+        self._label = s
         
     def set_vertical_offset(self, voff, transOffset=None):
         self.verticalOffset = voff
@@ -186,6 +193,7 @@ class Line2D(Artist):
     def get_antialiased(self): return self._antialiased
     def get_color(self): return self._color
     def get_linestyle(self): return self._linestyle
+    def get_label(self): return self._label
     def get_linewidth(self): return self._linewidth
     def get_marker(self): return self._marker
     def get_markeredgecolor(self): return self._markeredgecolor
@@ -209,7 +217,8 @@ class Line2D(Artist):
                 # since the alternative approach requires 3 O(len(x) ) ops
                 indMin, indMax = searchsorted(
                     self._x, array([self._xmin, self._xmax]))
-
+                indMin = max(0, indMin-1)
+                indMax = min(indMax+1, len(self._x))
                 skip = 0
                 if self._lod:
                     # if level of detail is on, decimate the data
@@ -276,6 +285,7 @@ class Line2D(Artist):
         self.set_data(x, self._y)
 
     def set_ydata(self, y):
+
         self.set_data(self._x, y)
         
     def set_xclip(self, xmin, xmax):
@@ -290,23 +300,28 @@ class Line2D(Artist):
         pass
     
     def _draw_solid(self, renderer, gc, xt, yt):
+        if len(xt)<2: return
         gc.set_linestyle('solid')
         gc.set_capstyle('projecting')   
+        #print gc._rgb, type(gc._rgb), len(gc._rgb)
         renderer.draw_lines(gc, xt,yt)
 
     def _draw_dashed(self, renderer, gc, xt, yt):
+        if len(xt)<2: return
         gc.set_linestyle('dashed')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
         renderer.draw_lines(gc, xt, yt)
 
     def _draw_dash_dot(self, renderer, gc, xt, yt):
+        if len(xt)<2: return
         gc.set_linestyle('dashdot')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
         renderer.draw_lines(gc, xt, yt)
 
     def _draw_dotted(self, renderer, gc, xt, yt):
+        if len(xt)<2: return
         gc.set_linestyle('dotted')
         gc.set_capstyle('butt')   
         gc.set_joinstyle('miter') 
@@ -324,7 +339,7 @@ class Line2D(Artist):
     def _draw_circle(self, renderer, gc, xt, yt):
         w = h = renderer.points_to_pixels(self._markersize)
 
-
+        
         rgbFace = self._get_rgb_face()
         for (x,y) in zip(xt, yt):
             renderer.draw_arc(gc, rgbFace,

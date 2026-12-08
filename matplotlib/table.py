@@ -21,7 +21,7 @@ License   : matplotlib license
 """
 from __future__ import division
 import sys
-from Numeric import ones, Float, add, asarray
+from numerix import ones, Float, add, asarray
 
 from artist import Artist
 from patches import Rectangle

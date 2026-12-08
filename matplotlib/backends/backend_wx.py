@@ -20,6 +20,18 @@ from __future__ import division
 # CVS log information
 #
 # $Log: backend_wx.py,v $
+# Revision 1.46  2004/03/03 19:27:43  jdh2358
+# fixed gtk vert text bug
+#
+# Revision 1.45  2004/02/27 21:46:32  jdh2358
+# close to porting mathtext to gtk
+#
+# Revision 1.44  2004/02/27 14:47:48  jdh2358
+# added matplotlibrc and tk win32 compile fixes
+#
+# Revision 1.43  2004/02/23 16:20:56  jdh2358
+# resynced cvs to freetype2
+#
 # Revision 1.40  2004/02/16 18:05:01  jdh2358
 # fexed wx to work on windows and linux
 #
@@ -194,7 +206,7 @@ Examples which work on this release:
  (3) - Clipping seems to be broken.
 """
 
-cvs_id = '$Id: backend_wx.py,v 1.40 2004/02/16 18:05:01 jdh2358 Exp $'
+cvs_id = '$Id: backend_wx.py,v 1.46 2004/03/03 19:27:43 jdh2358 Exp $'
 
 import sys, os, os.path, math, StringIO
 
@@ -255,7 +267,7 @@ from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from matplotlib.text import _process_text_args, Text
 from matplotlib.transforms import Transform, Bound1D, Bound2D
-from matplotlib import get_data_path
+from matplotlib import rcParams
 
 
 # the true dots per inch on the screen; should be display dependent
@@ -550,11 +562,11 @@ class RendererWx(RendererBase):
 
         # Font colour is determined by the active wxPen
         # TODO: It may be wise to cache font information
-        scale = int(math.ceil(t.dpi.get() / PIXELS_PER_INCH))
+        size = self.points_to_pixels(t.get_fontsize())
         DEBUG_MSG('get_wx_font(): font:%s size:%d text:%s' %
-                  (t.get_fontname(), t.get_fontsize()*scale, t.get_text()),
+                  (t.get_fontname(), size, t.get_text()),
                   1, self) 
-        font = wxFont(t.get_fontsize() * scale,             # Size
+        font = wxFont(size,             # Size
                       wxFontname,                           # 'Generic' name
                       self.fontangles[t.get_fontangle()],   # Angle
                       self.fontweights[t.get_fontweight()], # Weight
@@ -622,6 +634,7 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
             GraphicsContextWx._lastWxDC.SelectObject(wxNullBitmap)
         #print >>sys.stderr, "SelectObject(%s)" % str(bitmap)
         self.SelectObject(bitmap)
+        self.bitmap = bitmap
         self.SetPen(wxPen('BLACK', 1, wxSOLID))
         self._style = wxSOLID
         self.renderer = renderer    
@@ -631,17 +644,18 @@ class GraphicsContextWx(GraphicsContextBase, wxMemoryDC):
         """
         Select the current bitmap into this wxDC instance
         """
-        pass
-        #self.SelectObject(self.bitmap)
-        #self.IsSelected = True
+
+        if sys.platform=='win32':
+            self.SelectObject(self.bitmap)
+            self.IsSelected = True
 
     def unselect(self):
         """
         Select a Null bitmasp into this wxDC instance
         """
-        pass
-        #self.SelectObject(wxNullBitmap)
-        #self.IsSelected = False
+        if sys.platform=='win32':
+            self.SelectObject(wxNullBitmap)
+            self.IsSelected = False
 
     def set_clip_rectangle(self, rect):
         """
@@ -1188,7 +1202,7 @@ def _load_bitmap(filename):
     Returns a wxBitmap object
     """
 
-    basedir = get_data_path()
+    basedir = rcParams['datapath']
 
     bmpFilename = os.path.normpath(os.path.join(basedir, filename))
     if not os.path.exists(bmpFilename):

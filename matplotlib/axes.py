@@ -2,8 +2,7 @@ from __future__ import division, generators
 
 import math, sys
 
-import MLab
-from Numeric import absolute, arange, array, asarray, ones, transpose, \
+from numerix import MLab, absolute, arange, array, asarray, ones, transpose, \
      log10, Float
 
 import mlab
@@ -14,7 +13,8 @@ from colors import ColormapJet
 from legend import Legend
 from lines import Line2D, lineStyles, lineMarkers
 from mlab import meshgrid
-from patches import Rectangle, Circle
+from matplotlib import rcParams
+from patches import Rectangle, Circle, bbox_artist
 from table import Table
 from text import Text, _process_text_args
 from transforms import Bound2D, Transform
@@ -49,7 +49,7 @@ def _process_plot_format(fmt):
     
     linestyle = None
     marker = None
-    color = 'b'
+    color = rcParams['lines.color']
 
     # handle the multi char special cases and strip them from the
     # string
@@ -78,7 +78,7 @@ def _process_plot_format(fmt):
             err = 'Unrecognized character %c in format string' % c
             raise ValueError, err
     if linestyle is None and marker is None:
-        linestyle = '-'
+        linestyle = rcParams['lines.linestyle']
     return linestyle, marker, color
 
 class _process_plot_var_args:    
@@ -95,7 +95,17 @@ class _process_plot_var_args:
     an arbitrary number of x,y,fmt are allowed
     """
 
-    colors = ('b','g','r','c','m','y','k')
+    colors = ['b','g','r','c','m','y','k']
+
+    # if the default line color is a color format string, move it up
+    # in the que
+    try: ind = colors.index(rcParams['lines.color'])
+    except ValueError:
+        firstColor = rcParams['lines.color']
+    else:
+        colors[0], colors[ind] = colors[ind], colors[0]
+        firstColor = colors[0]
+
     Ncolors = len(colors)
     def __init__(self, dpi, bbox, transx, transy):
         self.dpi = dpi
@@ -104,29 +114,43 @@ class _process_plot_var_args:
         self.transy = transy
         self.count = 0
         
-    def __call__(self, *args):
-        ret =  self._grab_next_args(*args)
+    def __call__(self, *args, **kwargs):
+        ret =  self._grab_next_args(*args, **kwargs)
         return ret
 
-    def _plot_1_arg(self, y):
+    def set_lineprops(self, line, **kwargs):
+        for key, val in kwargs.items():
+            funcName = "set_%s"%key
+            func = getattr(line,funcName)
+            func(val)
+        
+    def _plot_1_arg(self, y, **kwargs):
+        if self.count==0:
+            color = self.firstColor
+        else:
+            color = self.count % self.Ncolors
+            
         ret =  Line2D(self.dpi, self.bbox, arange(len(y)), y,
-                      color = self.colors[self.count % self.Ncolors],
+                      color = color,
                       transx = self.transx,
                       transy = self.transy,	
                       )
+        self.set_lineprops(ret, **kwargs)
         self.count += 1
         return ret
 
-    def _plot_2_args(self, tup2):
+    def _plot_2_args(self, tup2, **kwargs):
         if is_string_like(tup2[1]):
             y, fmt = tup2
             linestyle, marker, color = _process_plot_format(fmt)
-            return Line2D(self.dpi, self.bbox,
+            ret =  Line2D(self.dpi, self.bbox,
                           xdata=arange(len(y)), ydata=y,
                           color=color, linestyle=linestyle, marker=marker,
                           transx = self.transx,
                           transy = self.transy,	
                           )
+            self.set_lineprops(ret, **kwargs)
+            return ret
         else:
             x,y = tup2
             #print self.count, self.Ncolors, self.count % self.Ncolors
@@ -135,42 +159,45 @@ class _process_plot_var_args:
                           transx = self.transx,
                           transy = self.transy,	
                           )
+            self.set_lineprops(ret, **kwargs)
             self.count += 1
             return ret
 
 
-    def _plot_3_args(self, tup3):
+    def _plot_3_args(self, tup3, **kwargs):
         x, y, fmt = tup3
         linestyle, marker, color = _process_plot_format(fmt)
-        return Line2D(self.dpi, self.bbox,
+        ret = Line2D(self.dpi, self.bbox,
                       x, y, color=color, linestyle=linestyle, marker=marker,
                       transx = self.transx,
                       transy = self.transy,	
                       )
+        self.set_lineprops(ret, **kwargs)
+        return ret
 
-    def _grab_next_args(self, args):
+    def _grab_next_args(self, *args, **kwargs):
         remaining = args
         while 1:
             if len(remaining)==0: return
             if len(remaining)==1:
-                yield self._plot_1_arg(remaining[0])
+                yield self._plot_1_arg(remaining[0], **kwargs)
                 remaining = []
                 continue
             if len(remaining)==2:
-                yield self._plot_2_args(remaining)
+                yield self._plot_2_args(remaining, **kwargs)
                 remaining = []
                 continue
             if len(remaining)==3:
                 if not is_string_like(remaining[2]):
                     raise ValueError, 'third arg must be a format string'
-                yield self._plot_3_args(remaining)
+                yield self._plot_3_args(remaining, **kwargs)
                 remaining=[]
                 continue
             if is_string_like(remaining[2]):
-                yield self._plot_3_args(remaining[:3])
+                yield self._plot_3_args(remaining[:3], **kwargs)
                 remaining=remaining[3:]
             else:
-                yield self._plot_2_args(remaining[:2])
+                yield self._plot_2_args(remaining[:2], **kwargs)
                 remaining=remaining[2:]
             #yield self._plot_2_args(remaining[:2])
             #remaining=args[2:]
@@ -190,11 +217,9 @@ class Axes(Artist):
 
     axisbg is the color of the axis background
 
-
-
     """
 
-    def __init__(self, fig, position, axisbg = 'w'):
+    def __init__(self, fig, position, axisbg = rcParams['axes.facecolor']):
         bbox = Bound2D(0,0,1,1) # resize will update
         Artist.__init__(self, fig.dpi, bbox) 
 
@@ -243,10 +268,12 @@ class Axes(Artist):
         self._axesPatch = Rectangle(
             self.dpi, self.bbox,
             xy=(0,0), width=1, height=1,
-            facecolor=self._axisbg, edgecolor='k',
+            facecolor=self._axisbg,
+            edgecolor=rcParams['axes.edgecolor'],
             transx = self.xaxis.transAxis,
             transy = self.yaxis.transAxis,            
             )
+        self._axesPatch.set_linewidth(rcParams['axes.linewidth'])
         self._axesPatch.set_clip_on(False)
         self.axison = True
 
@@ -469,7 +496,7 @@ class Axes(Artist):
             t.draw(renderer)
 
         self._title.draw(renderer)
-
+        if 0: bbox_artist(self._title, renderer)
         # optional artists
         if self._legend is not None:
             self._legend.draw(renderer)
@@ -488,6 +515,9 @@ class Axes(Artist):
             an N-element list or tuple - symmetric errorbars +/- value
             a rank-1, Nx2 Numpy array  - asymmetric errorbars -column1/+column2
 
+        Alternatively, x, y, xerr, and yerr can all be scalars, which
+        plots a single error bar at x, y.
+        
         fmt is the plot format symbol for y.  if fmt is None, just
         plot the errorbars with no line symbols.  This can be useful
         for creating a bar plot with errorbars
@@ -497,15 +527,27 @@ class Axes(Artist):
 
         capsize is the size of the error bar caps in points
         """
-        x = asarray(x)
-        y = asarray(y)
+
+        # make sure all the args are iterable arrays
+        if not iterable(x): x = asarray([x])
+        else: x = asarray(x)
+
+        if not iterable(y): y = asarray([y])
+        else: y = asarray(y)
+
+        if xerr is not None:
+            if not iterable(xerr): xerr = asarray([xerr])
+            else: xerr = asarray(xerr)
+
+        if yerr is not None:
+            if not iterable(yerr): yerr = asarray([yerr])
+            else: yerr = asarray(yerr)
+
 
         if fmt is not None: l0 = self.plot(x,y,fmt)
         else: l0 = None
         l = []
 
-        if xerr is not None: xerr = asarray(xerr)
-        if yerr is not None: yerr = asarray(yerr)
 
         
         def get_ybar_cap(x, y):
@@ -595,10 +637,14 @@ class Axes(Artist):
             artists.append(self._legend)
         return artists
     
+    def get_frame(self):
+        "Return the axes Rectangle frame"
+        return self._axesPatch
 
     def get_legend(self):
         'Return the Legend instance, or None if no legend is defined'
         return self._legend
+
 
     def get_lines(self):
         return self._lines
@@ -731,6 +777,14 @@ class Axes(Artist):
         USAGE: 
 
           Make a legend with existing lines
+
+          >>> legend()
+
+          legend by itself will try and build a legend using the label
+          property of the lines.  You can set the label of a line by
+          doing plot(x, y, label='my data') or
+          line.set_label('my data')
+          
           legend( LABELS )
           >>> legend( ('label1', 'label2', 'label3') ) 
 
@@ -765,7 +819,10 @@ class Axes(Artist):
         """
 
         loc = 1
-        if len(args)==1:
+        if len(args)==0:
+            labels = [line.get_label() for line in self._lines]
+            lines = self._lines
+        elif len(args)==1:
             # LABELS
             labels = args[0]
             lines = [line for line, label in zip(self._lines, labels)]
@@ -909,7 +966,7 @@ class Axes(Artist):
         return patches
 
 
-    def plot(self, *args):
+    def plot(self, *args, **kwargs):
         """
         Emulate matlab's plot command.  *args is a variable length
         argument, allowing for multiple x,y pairs with an optional
@@ -928,7 +985,7 @@ class Axes(Artist):
         """
 
         lines = []
-        for line in self._get_lines(args):
+        for line in self._get_lines(*args, **kwargs):
             self.add_line(line)
             lines.append(line)
         self.xaxis.autoscale_view()
@@ -1077,7 +1134,7 @@ class Axes(Artist):
 
         """
         override = {
-            'fontsize' : 12,
+            'fontsize' : rcParams['axes.titlesize'],
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left'
             }
@@ -1316,7 +1373,7 @@ class Axes(Artist):
 
         """
         override = {
-            'fontsize' : 10,
+            'fontsize' : rcParams['text.fontsize'],
             'verticalalignment' : 'bottom',
             'horizontalalignment' : 'left',
             'transx' : self.xaxis.transData,

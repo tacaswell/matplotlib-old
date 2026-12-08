@@ -5,15 +5,13 @@ graphics contexts must implement to serve as a matplotlib backend
 
 from __future__ import division
 import sys
-from Numeric import array
-
+from numerix import array
 
 from axes import Axes, Subplot
 from patches import Rectangle
 from cbook import is_string_like, enumerate, True, False
 from transforms import Bound2D
 from colors import colorConverter
-
 
 
 class RendererBase:
@@ -116,7 +114,7 @@ class GraphicsContextBase:
         self._dashes = None, None
         self._cliprect = None
         self._linestyle = 'solid'
-        self._antialiased = True
+        self._antialiased = 1  # use 0,1 not True, False for extension code
         self._alpha = 1.0
     
     def get_antialiased(self):
@@ -175,8 +173,11 @@ class GraphicsContextBase:
     def set_antialiased(self, b):
         """
         True if object should be drawn with antialiased rendering
-        """            
-        self._antialiased = b
+        """
+
+        # use 0, 1 to make life easier on extension code trying to read the gc
+        if b: self._antialiased = 1
+        else: self._antialiased = 0
 
     def set_clip_rectangle(self, rectangle):
         """

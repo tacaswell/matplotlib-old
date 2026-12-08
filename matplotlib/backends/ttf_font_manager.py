@@ -10,11 +10,12 @@ import os, sys
 
 from ttfquery import ttffiles, describe
 from ttfquery._scriptregistry import registry, registryFile
-from matplotlib import get_data_path
+from matplotlib import rcParams
+
+
 class FontManager:
 
-    paths = [get_data_path()]
-
+    paths = [rcParams['datapath']]
     
     if os.environ.has_key('TTFPATH'):
         ttfpath = os.environ['TTFPATH']
@@ -84,7 +85,7 @@ class FontManager:
             sys.exit()
         else:
             print >>sys.stderr, 'Could not find %s; falling back on Vera' % fontname
-            return os.path.join(get_data_path(),  'Vera.ttf')
+            return os.path.join(rcParams['datapath'],  'Vera.ttf')
     
 
 class FontManagerFixed(FontManager):

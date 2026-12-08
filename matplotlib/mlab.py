@@ -53,13 +53,10 @@ Credits:
 """
 
 from __future__ import division
-import MLab
 import sys
-from MLab import *
-from Numeric import *
-from LinearAlgebra import inverse, eigenvectors
-from FFT import fft
-from Matrix import Matrix
+import numerix
+from numerix import *
+
 from cbook import iterable, True, False
 
 
@@ -708,7 +705,6 @@ Thomas Wendler,   thomasw at elo dot utfsm dot cl
 Look at: http://pdilib.sf.net for new releases.
 """
 
-import Numeric, LinearAlgebra, MLab
 _eps_approx = 1e-13
 
 def fix(x):
@@ -720,9 +716,9 @@ def fix(x):
     For negative numbers is equivalent to ceil and for positive to floor.
     """
     
-    dim = Numeric.shape(x)
+    dim = numerix.shape(x)
     if MLab.rank(x)==2:
-        y = Numeric.reshape(x,(1,dim[0]*dim[1]))[0]
+        y = numerix.reshape(x,(1,dim[0]*dim[1]))[0]
         y = y.tolist()
     elif MLab.rank(x)==1:
         y = x
@@ -730,11 +726,11 @@ def fix(x):
         y = [x]
     for i in range(len(y)):
 	if y[i]>0:
-		y[i] = Numeric.floor(y[i])
+		y[i] = numerix.floor(y[i])
 	else:
-		y[i] = Numeric.ceil(y[i])
+		y[i] = numerix.ceil(y[i])
     if MLab.rank(x)==2:
-        x = Numeric.reshape(y,dim)
+        x = numerix.reshape(y,dim)
     elif MLab.rank(x)==0:
         x = y[0]
     return x
@@ -748,8 +744,8 @@ def rem(x,y):
     "The input x and y must be real arrays of the same size, or real scalars."
     """
     
-    x,y = Numeric.asarray(x),Numeric.asarray(y)
-    if Numeric.shape(x) == Numeric.shape(y) or Numeric.shape(y) == ():
+    x,y = numerix.asarray(x),numerix.asarray(y)
+    if numerix.shape(x) == numerix.shape(y) or numerix.shape(y) == ():
         try:
             return x - y * fix(x/y)
         except OverflowError:
@@ -779,27 +775,27 @@ def norm(x,y=2):
           NORM(V,-inf) = min(abs(V)).
     """
 
-    x = Numeric.asarray(x)
+    x = numerix.asarray(x)
     if MLab.rank(x)==2:
         if y==2:
             return MLab.max(MLab.svd(x)[1])
         elif y==1:
-            return MLab.max(MLab.sum(Numeric.absolute((x))))
+            return MLab.max(MLab.sum(numerix.absolute((x))))
         elif y=='inf':
-            return MLab.max(MLab.sum(Numeric.absolute((MLab.transpose(x)))))
+            return MLab.max(MLab.sum(numerix.absolute((MLab.transpose(x)))))
         elif y=='fro':
-            return MLab.sqrt(MLab.sum(MLab.diag(Numeric.matrixmultiply(MLab.transpose(x),x))))
+            return MLab.sqrt(MLab.sum(MLab.diag(numerix.matrixmultiply(MLab.transpose(x),x))))
         else:
             print >>sys.stderr, 'Second argument not permitted for matrices'
             return None
         
     else:
         if y == 'inf':
-            return MLab.max(Numeric.absolute(x))
+            return MLab.max(numerix.absolute(x))
         elif y == '-inf':
-            return MLab.min(Numeric.absolute(x))
+            return MLab.min(numerix.absolute(x))
         else:
-            return Numeric.power(MLab.sum(Numeric.power(Numeric.absolute(x),y)),1/float(y))
+            return numerix.power(MLab.sum(numerix.power(numerix.absolute(x),y)),1/float(y))
 
 
 def orth(A):
@@ -813,10 +809,10 @@ def orth(A):
         rank of A.
     """
 
-    A     = Numeric.array(A)
+    A     = numerix.array(A)
     U,S,V = MLab.svd(A)
 
-    m,n = Numeric.shape(A)
+    m,n = numerix.shape(A)
     if m > 1:
         s = S
     elif m == 1:
@@ -826,7 +822,7 @@ def orth(A):
 
     tol = MLab.max((m,n)) * MLab.max(s) * _eps_approx
     r = MLab.sum(s > tol)
-    Q = Numeric.take(U,range(r),1)
+    Q = numerix.take(U,range(r),1)
 
     return Q
 
@@ -840,11 +836,11 @@ def rank(x):
         This function is!
         """
         
-	x      = Numeric.asarray(x)
+	x      = numerix.asarray(x)
 	u,s,v  = MLab.svd(x)
-	# maxabs = MLab.max(Numeric.absolute(s)) is also possible.
+	# maxabs = MLab.max(numerix.absolute(s)) is also possible.
 	maxabs = norm(x)	
-	maxdim = MLab.max(Numeric.shape(x))
+	maxdim = MLab.max(numerix.shape(x))
 	tol    = maxabs*maxdim*_eps_approx
 	r      = s>tol
 	return MLab.sum(r)
@@ -864,12 +860,12 @@ def mfuncC(f, x):
 	This function is needed by sqrtm and allows further functions.
 	"""
 	
-	x      = Numeric.array(x) 
+	x      = numerix.array(x) 
 	(v, u) = MLab.eig(x)
 	uT     = MLab.transpose(u)
 	V      = MLab.diag(f(v+0j))
-	y      = Numeric.matrixmultiply(
-           uT, Numeric.matrixmultiply(
+	y      = numerix.matrixmultiply(
+           uT, numerix.matrixmultiply(
            V, LinearAlgebra.inverse(uT)))
 	return approx_real(y)
 
@@ -880,7 +876,7 @@ def approx_real(x):
 	This function is needed by sqrtm and allows further functions.
 	"""
 
-	if MLab.max(MLab.max(Numeric.absolute(x.imag))) <= MLab.max(MLab.max(Numeric.absolute(x.real))) * _eps_approx:
+	if MLab.max(MLab.max(numerix.absolute(x.imag))) <= MLab.max(MLab.max(numerix.absolute(x.real))) * _eps_approx:
 		return x.real
 	else:
 		return x

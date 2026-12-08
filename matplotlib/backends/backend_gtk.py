@@ -16,7 +16,8 @@ from gtk import gdk
 import pango
 
 import matplotlib
-from Numeric import Int16, asarray
+from matplotlib.numerix import Int16, asarray, fromstring, UInt8, zeros, \
+     where, transpose, nonzero, indices
 
 from matplotlib.cbook import is_string_like,  enumerate, True, False
 from matplotlib.transforms import Bound2D
@@ -26,6 +27,17 @@ from matplotlib.backend_bases import \
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.figure import Figure
 
+# make if 0 to disable mathtext
+if 1:
+    try:
+        from matplotlib.mathtext import math_parse_s
+    except ImportError:
+        print >>sys.stderr, 'Could not import mathtext (build with ft2font)'
+        useMathText = False
+    else:
+        useMathText = True
+else:
+    useMathText = False
 
 # the true dots per inch on the screen; should be display dependent
 # see http://groups.google.com/groups?q=screen+dpi+x11&hl=en&lr=&ie=UTF-8&oe=UTF-8&safe=off&selm=7077.26e81ad5%40swift.cs.tcd.ie&rnum=5 for some info about screen dpi
@@ -104,18 +116,24 @@ class RendererGTK(RendererBase):
         if props is None:
             props = t.get_prop_tup()
         tup = self.offsetd.get(props)
-        if tup is not None: return tup
-        layout = self.get_pango_layout(t)
+        #if tup is not None: return tup
 
-        inkRect, logicalRect = layout.get_pixel_extents()
-        rect = inkRect
-        l, b, w, h = rect
+        if useMathText and t.is_math_text():
+            bbox, fonts = math_parse_s(
+                t.get_text(), self.dpi.get(), t.get_fontsize())
+            l, b, w, h = bbox
+        else:
+            layout = self.get_pango_layout(t)
+            inkRect, logicalRect = layout.get_pixel_extents()
+            rect = inkRect
+            l, b, w, h = rect
 
 
 
         rotation = t.get_rotation()
         halign = t.get_horizontalalignment()
         valign = t.get_verticalalignment()
+
         
         if rotation=='vertical':
             w, h = h, w
@@ -136,7 +154,10 @@ class RendererGTK(RendererBase):
             elif valign=='top': offsety = 0
             else: offsety = h
 
-        tup = offsetx-l, offsety+b
+        if useMathText and t.is_math_text():
+            tup = offsetx, offsety
+        else:
+            tup = offsetx-l, offsety+b
         self.offsetd[props] = tup
         return tup
 
@@ -195,7 +216,7 @@ class RendererGTK(RendererBase):
             self.gdkDrawable.draw_polygon(gc.gdkGC, True, points)
             gc.gdkGC.foreground = edgecolor
 
-        self.gdkDrawable.draw_polygon(gc.gdkGC, True, points)
+        self.gdkDrawable.draw_polygon(gc.gdkGC, False, points)
 
 
     def draw_rectangle(self, gc, rgbFace, x, y, width, height):
@@ -282,8 +303,108 @@ class RendererGTK(RendererBase):
         return True
 
 
+    def draw_mathtext(self, gc, x, y, t):
+
+        props = t.get_prop_tup()
+                
+        bbox, fonts = math_parse_s(
+            t.get_text(), self.dpi.get(), t.get_fontsize())
+        left, bottom, width, height = bbox
+        
+        rgb = gc.get_rgb()
+        rgba = (rgb[0], rgb[1], rgb[2], t.get_alpha())        
+
+
+        """
+        # a rotation
+        ox, oy = self.compute_text_offsets(t, props)
+        imw, imh, s = fonts[0].image_as_str()
+        Xs = zeros((imh, imw), typecode=UInt8)
+        for font in fonts:
+            imw, imh, s = font.image_as_str()
+            a = fromstring(s, UInt8)
+            a.shape = imh, imw
+            Xs = where(a>Xs, a, Xs)
+        #print imw, imh
+        #file('gtk.raw', 'w').write(Xs.tostring())
+
+        seqx = range(Xs.shape[0])
+        seqy = range(Xs.shape[1])
+        
+        for i in seqx:
+            for j in seqy:
+                if Xs[i,j]>0: self.gdkDrawable.draw_point(                    
+                    gc.gdkGC, int(x+ox+i), int(self.height-(y+oy+j)))
+
+        """
+        ox, oy = self.compute_text_offsets(t, props)
+        imw, imh, s = fonts[0].image_as_str()
+
+        Xs = zeros((imh, imw), typecode=UInt8)
+        for font in fonts:
+            imw, imh, s = font.image_as_str()
+            a = fromstring(s, UInt8)
+            a.shape = imh, imw
+            Xs = where(a>Xs, a, Xs)
+
+        xox = int(x+ox)
+        yoy = int(y+oy)
+
+
+
+        imw = min(imw, self.width-xox)
+        imh = min(imh, yoy)
+        #print imw, imh, xox, yoy, self.width, self.height
+        image = self.gdkDrawable.get_image(xox, self.height-yoy, imw, imh)
+        #return
+
+
+        tr = int(rgb[0]*255) # text red
+        tg = int(rgb[1]*255) # text green
+        tb = int(rgb[2]*255) # text blue
+
+        ind =  indices(Xs.shape)
+        numRows, numCols = Xs.shape
+        ind.shape = 2, numRows*numCols
+        Xs.shape = numRows*numCols,
+        visible = nonzero(Xs>0)
+        Xs.shape = numRows,numCols
+        for thisInd in visible:
+            j,i = ind[:,thisInd]
+            if i >= imw: continue
+            if j >= imh: continue
+            pixel = image.get_pixel(i, j)
+            br = (pixel >> 16)  & 0xff  # background red
+            bg = (pixel >> 8 ) & 0xff
+            bb = (pixel >> 0)  & 0xff
+            #print br, bg, bb, Xs[j,i]
+
+            alpha = int((255-Xs[j,i])*255)
+
+            nr = (((br - tr) * alpha) + (tr << 16)) >> 16
+            ng = (((bg - tg) * alpha) + (tg << 16)) >> 16
+            nb = (((bb - tb) * alpha) + (tb << 16)) >> 16
+            newpixel = (nr<<16) + (ng<<8) + (nb)
+            
+            image.put_pixel(i, j, newpixel)
+
+        self.gdkDrawable.draw_image(gc.gdkGC, image, 0, 0,
+                                    xox, self.height-yoy, imw, imh)
+
+        if 0:
+            self.gdkDrawable.draw_rectangle(
+                gc.gdkGC, 0, xox,
+                int(self.height-yoy), imw, imh)
+
+        
     def draw_text(self, gc, x, y, t):
+
+        
         if t.get_text()=='': return
+
+        if useMathText and t.is_math_text():
+            self.draw_mathtext(gc, x, y, t)
+            return
 
         layout = self.get_pango_layout(t)
 
@@ -337,11 +458,16 @@ class RendererGTK(RendererBase):
 
         if extent is not None: return extent
 
-        layout = self.get_pango_layout(t)
-        
-        inkRect, logicalRect = layout.get_pixel_extents()
-        rect = inkRect
-        l,b,w,h = rect
+        if useMathText and t.is_math_text():
+            bbox, fonts = math_parse_s(
+                t.get_text(), self.dpi.get(), t.get_fontsize())
+            l, b, w, h = bbox
+        else:
+            layout = self.get_pango_layout(t)
+            inkRect, logicalRect = layout.get_pixel_extents()
+            rect = inkRect
+            l,b,w,h = rect
+            
         x, y  = t.get_xy_display()
         ox, oy = self.compute_text_offsets(t, props)
         x = x+ox
@@ -856,7 +982,8 @@ class NavigationToolbar(gtk.Toolbar):
         
         """
         gtk.Toolbar.__init__(self)
-        
+
+
         self.canvas = canvas
         self.win = window
         
@@ -987,14 +1114,31 @@ class NavigationToolbar(gtk.Toolbar):
 
         self.append_space()
 
+        self.omenu = gtk.OptionMenu()
+        self.omenu.set_border_width(3)
+        self.insert_widget(
+            self.omenu,
+            'Select axes that controls affect',
+            'Private', 0)
+        
         self.update()
 
     def make_axis_menu(self):
 
+        menu = gtk.Menu()
+
+        label = "All"
+        self.itemAll = gtk.MenuItem(label)
+        menu.append(self.itemAll)
+
+        label = "Invert"
+        self.itemInvert = gtk.MenuItem(label)
+        menu.append(self.itemInvert)
+
         def toggled(item, label):
-            if item==itemAll:
+            if item==self.itemAll:
                 for item in items: item.set_active(1)
-            elif item==itemInvert:
+            elif item==self.itemInvert:
                 for item in items:
                     item.set_active(not item.get_active())
 
@@ -1004,19 +1148,11 @@ class NavigationToolbar(gtk.Toolbar):
 
                         
             
-        menu = gtk.Menu()
+        self.itemAll.connect("activate", toggled, label)
+        self.itemAll.show()
 
-        label = "All"
-        itemAll = gtk.MenuItem(label)
-        menu.append(itemAll)
-        itemAll.connect("activate", toggled, label)
-        itemAll.show()
-
-        label = "Invert"
-        itemInvert = gtk.MenuItem(label)
-        menu.append(itemInvert)
-        itemInvert.connect("activate", toggled, label)
-        itemInvert.show()
+        self.itemInvert.connect("activate", toggled, label)
+        self.itemInvert.show()
 
         items = []
         for i in range(len(self._axes)):
@@ -1029,6 +1165,7 @@ class NavigationToolbar(gtk.Toolbar):
             item.set_active(1)
             items.append(item)
 
+        self.omenuItems = items
         return menu
 
     def set_active(self, ind):
@@ -1118,19 +1255,9 @@ class NavigationToolbar(gtk.Toolbar):
     def update(self):
         self._axes = self.canvas.figure.axes
         self.set_active(range(len(self._axes)))
-        if len(self._axes)>1:
-
-            try: self.omenu
-            except AttributeError:
-                self.omenu = gtk.OptionMenu()
-                self.omenu.set_border_width(3)
-                self.omenu.show()
-                self.insert_widget(
-                    self.omenu,
-                    'Select axes that controls affect',
-                    'Private', 0)
-                
+        if len(self._axes)>1:                
             # set up the axis menu
+            self.omenu.show()
             menu = self.make_axis_menu()
             self.omenu.set_menu(menu)
         self.set_active(range(len(self._axes)))

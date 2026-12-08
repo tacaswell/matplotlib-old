@@ -5,7 +5,7 @@ from __future__ import division
 from artist import Artist
 from cbook import True, False, enumerate
 from transforms import Transform
-
+from matplotlib import rcParams
 
 def _process_text_args(override, fontdict=None, **kwargs):
     "Return an override dict.  See 'text' docstring for info"
@@ -34,11 +34,11 @@ class Text(Artist):
                  dpi,
                  bbox,
                  x=0, y=0, text='',
-                 color='k',
+                 color=rcParams['text.color'],
                  verticalalignment='bottom',
                  horizontalalignment='left',
-                 fontname='Times',
-                 fontsize=10,
+                 fontname=rcParams['text.fontname'],
+                 fontsize=rcParams['text.fontsize'],
                  fontweight='normal',
                  fontangle='normal',
                  rotation=None,
@@ -123,7 +123,9 @@ class Text(Artist):
         want to cache derived information about text (eg layouts) and
         need to know if the text has changed
         """
-        return (self._x, self._y, self._text, self._color,
+
+        x, y = self.get_xy_display()
+        return (x, y, self._text, self._color,
         self._verticalalignment, self._horizontalalignment,
         self._fontname, self._fontsize, self._fontweight,
         self._fontangle, self._rotation, self.dpi.get())
@@ -264,3 +266,6 @@ class Text(Artist):
             self.__dict__['_' + k] = v
 
 
+    def is_math_text(self):
+        return ( self._text.startswith('$') and
+                 self._text.endswith('$') )

@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 from backend_agg import FigureCanvasAgg
 from backend_gtk import gtk, FigureManagerGTK, FigureCanvasGTK,\
      show, draw_if_interactive,\
-     error_msg, NavigationToolbar, colorManager, PIXELS_PER_INCH
+     error_msg, NavigationToolbar, PIXELS_PER_INCH
 
 from _gtkagg import agg_to_gtk_drawable
 

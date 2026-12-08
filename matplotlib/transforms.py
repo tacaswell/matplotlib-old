@@ -127,7 +127,7 @@ The unittest code for the transforms module is unit/transforms_unit.py
 """
 from __future__ import division
 import sys
-from Numeric import array, asarray, log10, take, nonzero
+from numerix import array, asarray, log10, take, nonzero
 from cbook import iterable
 
 

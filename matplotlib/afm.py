@@ -89,6 +89,8 @@ def _parse_header(fh):
         'Ascender': _to_float,
         'Descender': _to_float,
         'StartCharMetrics': _to_int,
+        'Characters': _to_int,
+        'Capheight': _to_int,
         }
 
     d = {}
@@ -97,7 +99,14 @@ def _parse_header(fh):
         if not line: break
         line = line.rstrip()
         if line.startswith('Comment'): continue
-        key, val = line.split(' ', 1)
+        lst = line.split( ' ', 1 )
+        #print '%-s\t%-d line :: %-s' % ( fh.name, len(lst), line )
+        key = lst[0]
+        if len( lst ) == 2:
+           val = lst[1]
+        else:
+           val = ''
+        #key, val = line.split(' ', 1)
         try: d[key] = headerConverters[key](val)
         except ValueError:
             print 'died trying to convert', key, val

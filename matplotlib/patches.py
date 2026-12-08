@@ -1,6 +1,6 @@
 from __future__ import division
 
-from Numeric import array, arange, sin, cos, pi, Float
+from numerix import array, arange, sin, cos, pi, Float
 from artist import Artist
 from cbook import True, False, enumerate
 from colors import colorConverter
@@ -238,6 +238,96 @@ class RegularPolygon(Patch):
         ys  = self.transy.positions(self.ys)
         vertices = zip(xs, ys)
         renderer.draw_polygon(gc, rgbFace, points=vertices)
+
+
+
+class RegularPolygon(Patch):
+    """
+    A regular polygon patch.  xy is a length 2 tuple (the center)
+    numVertices is the number of vertices.  Radius is the distance
+    from the center to each of the vertices.  Orientation is in
+    radians and rotates the polygon.
+
+    Public attributes:
+    dpi     : a DPI instance
+    bbox    : a Bound2D instance in display coords
+    transx  : a Transform for the x data
+    transy  : a Transform for the y data
+    transw  : a Transform for the radius
+
+    """
+    def __init__(self, dpi, bbox, xy, numVertices, radius=5, orientation=0,
+                 edgecolor='k', facecolor='b',                
+                 fill=1,
+                 transx=Transform(),
+                 transy=Transform(),
+                 transr=Transform(), 
+                 ):
+
+        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
+                       transx, transy)
+
+        self.transr = transr
+        self.xy = xy
+        self.numVertices = numVertices
+        self.radius = radius
+        self.orientation = orientation
+        self._compute_vertices()
+
+    def _compute_vertices(self):
+
+        theta = 2*pi/self.numVertices*arange(self.numVertices) + \
+                self.orientation
+        r = self.transr(self.radius)
+        self.xs = self.xy[0] + r*cos(theta)
+        self.ys = self.xy[1] + r*sin(theta)
+
+    def _derived_draw(self, renderer, gc, rgbFace):
+
+        xs  = self.transx.positions(self.xs)
+        ys  = self.transy.positions(self.ys)
+        vertices = zip(xs, ys)
+        renderer.draw_polygon(gc, rgbFace, points=vertices)
+
+    def get_window_extent(self):
+        xs  = self.transx.positions(self.xs)
+        ys  = self.transy.positions(self.ys)
+        l = min(xs)
+        r = max(xy)
+        b = min(ys)
+        t = max(ys)
+        return Bound2D(l,b,r-l,t-b)
+
+class Polygon(Patch):
+    """
+    A general polygon patch.  xy is a sequence of x,y 2 tuples tuples
+
+    Public attributes:
+    dpi     : a DPI instance
+    bbox    : a Bound2D instance in display coords
+    transx  : a Transform for the x data
+    transy  : a Transform for the y data
+
+    """
+    def __init__(self, dpi, bbox, xy,
+                 edgecolor='k', facecolor='b',                
+                 fill=0,
+                 transx=Transform(),
+                 transy=Transform(),
+                 ):
+
+        Patch.__init__(self, dpi, bbox, edgecolor, facecolor, fill,
+                       transx, transy)
+
+        self.xy = xy
+
+    def _derived_draw(self, renderer, gc, rgbFace):
+        #print self.xy
+        x = self.transx.positions([tx for tx, ty in self.xy])
+        y = self.transy.positions([ty for tx, ty in self.xy])
+        #print len(x), len(y)
+        vertices = zip(x, y)
+        renderer.draw_polygon(gc, None, vertices)
 
 
 class Circle(Patch):

@@ -1,22 +1,10 @@
-// font and text handling was lifted almost verbatim from module
-// paint.  The paint license is in LICENSE_PAINT that accompanies the
-// matplotlib src distribution
-
 #include <cstring>
 #include <png.h>
-
+#include "ft2font.h"
 #include "_backend_agg.h"
 
+static PyObject *ErrorObject;
 
-static char agg_font__doc__[] =
-"Font(filename, size = 12, rotate = 0)\n"
-"\n"
-"Load the named font and return the font object";
-
-static PyObject *agg_font(PyObject *module, PyObject *args)
-{
-    return font_new(args);
-}
 
 // image renderers that also have to deal with points (72/inch) make
 // an assumption about how many pixels represent 1 inch.  GD and paint
@@ -59,8 +47,34 @@ double
 _points_to_pixels(RendererAggObject* renderer, double pt) {
   // convert a value in points to pixels depending on renderer dpi and
   // scrren pixels per inch
-  return pt*PIXELS_PER_INCH/72.0*renderer->dpi/72.0;
+  return (int)(pt*PIXELS_PER_INCH/72.0*renderer->dpi/72.0)+0.5;
 
+}
+
+
+int 
+_gc_antialiased(PyObject *gc) {
+
+
+  // return whether to use antialiased drawing on the object; default true
+
+
+  PyObject *antialiased;
+  int isaa;
+  int defaultVal=1;
+
+  //TODO: PyObject_GetAttrString returns ownership - do I need to manipulate the ref count here
+  antialiased = PyObject_GetAttrString( gc, "_antialiased");
+
+  if (antialiased==NULL) {
+    printf("Failed to find _antialiased attribute\n");
+    return defaultVal;  //defaultVal true
+  }
+
+  isaa = (int)PyInt_AsLong(antialiased);
+  
+  //printf("Returning antialiased=%d\n", isaa);
+  return isaa;
 }
 
 agg::gen_stroke::line_cap_e
@@ -162,8 +176,8 @@ _gc_get_color(PyObject *gc) {
   double r, g, b, *palpha;
 
   if (!PyArg_ParseTuple(rgb, "ddd", &r, &g, &b)) {
-    PyErr_SetString(PyExc_ValueError, 
-		    "GC _rgb must be a length 3 tuple");    
+    //PyErr_SetString(PyExc_ValueError, 
+    //		    "GC _rgb must be a length 3 tuple");    
     return NULL;
   }
 
@@ -175,7 +189,6 @@ _gc_get_color(PyObject *gc) {
     return NULL;
   }
     
-  //printf("setting alpha %1.2f\n", *alpha);
   agg::rgba* color = new agg::rgba(r, g, b, *palpha); 
   delete palpha;
   return color;
@@ -289,7 +302,6 @@ extern "C" static PyTypeObject RendererAgg_Type;
 static RendererAggObject *
 newRendererAggObject(PyObject *args)
 {
-  //printf("newRendererAggObject start\n");
   RendererAggObject *self;
   int width, height;
   double dpi;
@@ -308,13 +320,16 @@ newRendererAggObject(PyObject *args)
   
   self->rbuf = new agg::rendering_buffer;
   self->rbuf->attach(buffer, width, height, stride);
-  self->sline = new scanline;
- 
+  self->sline_p8 = new scanline_p8;
+  self->sline_bin = new scanline_bin;
+
+
   self->pixf = new pixfmt(*self->rbuf);
   self->rbase = new renderer_base(*self->pixf);
   self->rbase->clear(agg::rgba(1, 1, 1));
   
   self->ren = new renderer(*self->rbase);
+  self->ren_bin = new renderer_bin(*self->rbase);
   self->ras = new rasterizer(); 
   self->buffer = buffer; 
   self->dpi = dpi; 
@@ -347,7 +362,6 @@ RendererAgg_dealloc(RendererAggObject *self)
 
   delete self->ras;
   delete self->buffer;
-
 }
 
 
@@ -373,7 +387,7 @@ RendererAgg_draw_ellipse(RendererAggObject *renderer, PyObject* args) {
     }
     renderer->ren->color(*facecolor);
     renderer->ras->add_path(path);    
-    renderer->ras->render(*renderer->sline, *renderer->ren);  
+    renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
     delete facecolor;
   }
   
@@ -389,7 +403,7 @@ RendererAgg_draw_ellipse(RendererAggObject *renderer, PyObject* args) {
   renderer->ren->color(*edgecolor);
   //self->ras->gamma(agg::gamma_power(gamma));
   renderer->ras->add_path(stroke);
-  renderer->ras->render(*renderer->sline, *renderer->ren);  
+  renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
   delete edgecolor;
   Py_INCREF(Py_None);
   return Py_None;
@@ -413,7 +427,6 @@ RendererAgg_draw_polygon(RendererAggObject *renderer, PyObject* args) {
   if (plw==NULL) return NULL;
   double lw = _points_to_pixels(renderer, *plw);
   delete plw;
-  //printf("draw_rectangle inited\n");
   agg::path_storage path;
 
   PyObject *tup;      // the x,y tup
@@ -469,18 +482,18 @@ RendererAgg_draw_polygon(RendererAggObject *renderer, PyObject* args) {
     }
     renderer->ren->color(*facecolor);
     renderer->ras->add_path(path);    
-    renderer->ras->render(*renderer->sline, *renderer->ren);  
+    renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
     delete facecolor;
   }
   
   //now fill the edge
   agg::conv_stroke<agg::path_storage> stroke(path);
   stroke.width(lw);
-  //printf("setting edge wid %1.2f\n", lw);
+
   renderer->ren->color(*edgecolor);
   //self->ras->gamma(agg::gamma_power(gamma));
   renderer->ras->add_path(stroke);
-  renderer->ras->render(*renderer->sline, *renderer->ren);  
+  renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
   delete edgecolor;
   Py_INCREF(Py_None);
   return Py_None;
@@ -499,17 +512,15 @@ RendererAgg_draw_rectangle(RendererAggObject *renderer, PyObject* args) {
   if (plw==NULL) return NULL;
   double lw = _points_to_pixels(renderer, *plw);
   delete plw;
-  //printf("draw_rectangle inited\n");
+
   agg::path_storage path;
 
-  //printf("draw_rectangle path created: %f, %f, %f, %f\n", l, b, w, h);
   b = renderer->rbase->height() - (b+h);
   path.move_to(l, b+h);
   path.line_to(l+w, b+h);
   path.line_to(l+w, b);
   path.line_to(l, b);
   path.close_polygon();
-  //printf("draw_rectangle path built\n");
 
   agg::rgba* edgecolor = _gc_get_color(gcEdge);
   if (edgecolor==NULL) return NULL;
@@ -523,7 +534,7 @@ RendererAgg_draw_rectangle(RendererAggObject *renderer, PyObject* args) {
     }
     renderer->ren->color(*facecolor);
     renderer->ras->add_path(path);    
-    renderer->ras->render(*renderer->sline, *renderer->ren);  
+    renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
     delete facecolor;
   }
   
@@ -533,7 +544,7 @@ RendererAgg_draw_rectangle(RendererAggObject *renderer, PyObject* args) {
   renderer->ren->color(*edgecolor);
   //self->ras->gamma(agg::gamma_power(gamma));
   renderer->ras->add_path(stroke);
-  renderer->ras->render(*renderer->sline, *renderer->ren);  
+  renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
   delete edgecolor;
   Py_INCREF(Py_None);
   return Py_None;
@@ -546,8 +557,7 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
 
   PyObject *gc;
   PyObject *x, *y;
-
-
+  
   if (!PyArg_ParseTuple(args, "OOO", &gc, &x, &y))
     return NULL;
 
@@ -571,14 +581,16 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
   if (Nx!=Ny) {
     PyErr_SetString(PyExc_ValueError, 
 		    "x and y must be equal length sequences");
+    return NULL;
   }
 
   if (Nx<2) {
     PyErr_SetString(PyExc_ValueError, 
 		    "x and y must have length >= 2");
+    printf("%d, %d\n", Nx, Ny);
+    return NULL;
   }
 
-  //printf("RendererAgg_draw_lines looks ok\n");  
 
   agg::gen_stroke::line_cap_e cap = _gc_get_linecap(gc);
   agg::gen_stroke::line_join_e join = _gc_get_joinstyle(gc);
@@ -617,22 +629,20 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
 
   double thisX, thisY;	
   unsigned winHeight = renderer->rbase->height();
-  thisX = _seqitem_as_double(x, 0);
-  thisY = winHeight - _seqitem_as_double(y, 0);
+  thisX = (int)(_seqitem_as_double(x, 0))+0.5;
+  thisY = (int)(winHeight - _seqitem_as_double(y, 0))+0.5;
   path.move_to(thisX, thisY);
   for (int i=1; i<Nx; ++i) {
-    thisX = _seqitem_as_double(x, i);
-    thisY = winHeight - _seqitem_as_double(y, i);
+    thisX = (int)(_seqitem_as_double(x, i))+0.5;
+    thisY = (int)(winHeight - _seqitem_as_double(y, i)) + 0.5;
     path.line_to(thisX, thisY);
   }
 
-  renderer->ren->color(*color);
+
 
 
   if (! useDashes ) {
-    //printf("no dashes\n");
     agg::conv_stroke<agg::path_storage> stroke(path);
-    stroke.width(1.0);
     stroke.line_cap(cap);
     stroke.line_join(join);
     stroke.width(lw);
@@ -640,7 +650,6 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
   }
   else {
     // set the dashes //TODO: scale for DPI
-    //printf("dashes\n");
     int N(PySequence_Length(dashSeq));
     if (N==-1) {
       PyErr_SetString(PyExc_TypeError, 
@@ -665,22 +674,31 @@ RendererAgg_draw_lines(RendererAggObject *renderer, PyObject* args) {
       on = _points_to_pixels(renderer,  _seqitem_as_double(dashSeq, 2*i));
       off = _points_to_pixels(renderer, _seqitem_as_double(dashSeq, 2*i+1));
       dash.add_dash(on, off);
-      //printf("adding dashes %1.2f, %1.2f\n", on, off);
     }
-    stroke.width(1.0);
     stroke.line_cap(cap);
     stroke.line_join(join);
     stroke.width(lw);
     renderer->ras->add_path(stroke);
     Py_XDECREF(dashSeq);
   }
-    
 
+  
+  if ( _gc_antialiased(gc) ) {
+  //if ( 0 ) {
+    renderer->ren->color(*color);    
+    renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
+  }
+  else {
+    renderer->ren_bin->color(*color);    
+    renderer->ras->render(*renderer->sline_bin, *renderer->ren_bin);  
+  }
 
-
-  renderer->ras->render(*renderer->sline, *renderer->ren);  
+  
+  /*
+    renderer->ren->color(*color);    
+  renderer->ras->render(*renderer->sline_p8, *renderer->ren);  
+  */
   delete color;
-  //printf("RendererAgg_draw_lines done\n");  
 
   Py_INCREF(Py_None);
   return Py_None;
@@ -720,19 +738,56 @@ static PyObject *RendererAgg_rgba(PyObject *self, PyObject *args)
 }
 
 char RendererAgg_draw_text__doc__[] = 
-"draw_text(font, x, y, textcolor, text)\n"
+"draw_text(font, x, y, rgba)\n"
 "\n"
-"Render the text in the supplied font at the specified location";
+"Render the text in the supplied font at the specified location\n"
+"font is a FT2Font instance; you must set the size and text and draw the bitmap before passing to draw text.  rgba is a 0-1 normalizd rgba tuple";
 
 PyObject *
 RendererAgg_draw_text(RendererAggObject *renderer, PyObject* args) {
 
-  return font_draw_text(renderer, args);
+  FT2FontObject *font;
+  double r, g, b, a;
+  int x, y;
+  size_t iwidth, iheight;
+  if (!PyArg_ParseTuple(args, "Oii(dddd)", &font, 
+			&x, &y, &r, &g, &b, &a))
+    return NULL;
+
+  iwidth = renderer->rbase->width();
+  iheight = renderer->rbase->height();
+
+  //printf("%u %u %u %u %d %d\n", iwidth, iheight, font->image.width, font->image.height, x, y);
+  pixfmt::color_type p;
+  p.r = int(255*r); p.b = int(255*b); p.g = int(255*g); p.a = int(255*a);
+  
+  for (size_t i=0; i<font->image.width; ++i) {
+    for (size_t j=0; j<font->image.height; ++j) {
+      if (i+x>=iwidth)  continue;
+      if (j+y>=iheight) continue;
+     
+      renderer->pixf->blend_pixel(i+x, j+y, p, 
+				  font->image.buffer[i + j*font->image.width]);
+    }
+  }
+  /*  // display the chars to screen for debugging
+  printf("\n\n%s\n", font->text);
+  for ( size_t i = 0; i < font->image.height; i++ ) {
+    printf("%u   ", i);
+    for ( size_t j = 0; j < font->image.width; j++ ) {
+      printf("%3u ", font->image.buffer[j + i*font->image.width]);
+
+    }
+    printf("\n");
+  }
+  */
+  Py_INCREF(Py_None);
+  return Py_None;
+
 }
 
 static PyObject *
 RendererAgg_write_rgba(RendererAggObject *renderer, PyObject* args) {
-  //printf("save buffer called\n");
 
   PyObject *fnameo = NULL;
   char *fname = NULL;
@@ -743,11 +798,10 @@ RendererAgg_write_rgba(RendererAggObject *renderer, PyObject* args) {
   fname = PyString_AsString(fnameo);
 
   std::ofstream of2( fname, std::ios::binary|std::ios::out);
-  //printf("About to write %d bytes\n", renderer->NUMBYTES);
   for (size_t i=0; i<renderer->NUMBYTES; ++i) {
     of2.write((char*)&(renderer->buffer[i]), sizeof(char));
   }
-  //printf("save buffer wrote\n");
+
   Py_INCREF(Py_None);
   return Py_None;
 
@@ -944,7 +998,6 @@ static PyTypeObject RendererAgg_Type = {
 
 static PyMethodDef _backend_agg_methods[] = {
   { "RendererAgg",	_backend_agg_new_renderer,      METH_VARARGS},
-  { "Font",             (PyCFunction)agg_font,          METH_VARARGS, agg_font__doc__ },
   {NULL,		NULL}		/* sentinel */
 };
 
@@ -958,7 +1011,6 @@ DL_EXPORT(void)
   /* Initialize the type of the new type object here; doing it here
    * is required for portability to Windows without requiring C++. */
   RendererAgg_Type.ob_type = &PyType_Type;
-  Font_Type.ob_type = &PyType_Type;
   
   /* Create the module and add the functions */
   module = Py_InitModule("_backend_agg", _backend_agg_methods);

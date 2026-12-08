@@ -22,7 +22,7 @@ up the legend
 """
 from __future__ import division
 import sys
-from Numeric import ones, Float
+from numerix import ones, Float
 
 from artist import Artist
 from cbook import enumerate, True, False, is_string_like

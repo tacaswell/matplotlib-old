@@ -18,7 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.text import Text
 from matplotlib.transforms import Bound1D, Bound2D, Transform
-from matplotlib import get_data_path
+from matplotlib import rcParams
 
 defaultPaperSize = 8.5,11
 
@@ -359,7 +359,7 @@ class FontManager:
         #print keys
 
     def _get_afm_filenames(self):
-        paths = [get_data_path()]
+        paths = [rcParams['datapath']]
         if os.environ.has_key('AFMPATH'):
             afmpath = os.environ['AFMPATH']
             paths.extend(afmpath.split(os.pathsep))

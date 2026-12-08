@@ -114,10 +114,8 @@ the exception of those in mlab.py provided by matplotlib.
 
 # bring all the MLab and mlab symbols in so folks can import them from
 # matplotlib.matlab in one fell swoop
-from Numeric import *
-from MLab import *
+from numerix import *
 from mlab import *
-from FFT import fft
 
 import _matlab_helpers
 import mlab  #so I can override hist, psd, etc...
@@ -127,7 +125,7 @@ from backends import new_figure_manager, error_msg, \
      draw_if_interactive, show
 from cbook import flatten, is_string_like, exception_to_str
 from figure import Figure
-
+from matplotlib import rcParams
 def colors():
     """
     This is a do nothing function to provide you with help on how
@@ -478,14 +476,29 @@ def errorbar(x, y, yerr=None, xerr=None, fmt='b-', capsize=3):
         draw_if_interactive()
         return ret
 
-def figure(num=1, figsize=(8,6), dpi=72, facecolor=0.75, edgecolor='w'):
+def figure(num=1,
+           figsize   = rcParams['figure.figsize'],
+           dpi       = rcParams['figure.dpi'],
+           facecolor = rcParams['figure.facecolor'],
+           edgecolor = rcParams['figure.edgecolor'],
+           ):
     """
+    figure(num = 1figsize=(8, 6), dpi=80, facecolor='w', edgecolor='k')
+
+
     Create a new figure and return a handle to it
 
     If figure(num) already exists, make it active and return the
     handle to it.
 
       figure(1)
+
+    figsize - width in height x inches
+    dpi     - resolution
+    facecolor - the background color    
+    edgecolor - the border color
+
+    rcParams gives the default values from the .matplotlibrc file
 
     """
     if num==0:
@@ -547,7 +560,8 @@ def grid(b):
     Set the figure grid to be on or off (b is a boolean)
     """
     gca().grid(b)
-
+    draw_if_interactive()
+    
 def hist(x, bins=10, noplot=0, normed=0):
     """
     Compute the histogram of x.  bins is either an integer number of
@@ -746,9 +760,24 @@ def plot(*args, **kwargs):
       k  : black 
       w  : white
 
-   Line styles and colors are combined in a single format string
-   
+    Line styles and colors are combined in a single format string
 
+    The kwargs that are can be used to set line properties (any
+    property that has a set_* method).  You can use this to set a line
+    label (for auto legends), linewidth, anitialising, marker face
+    color, etc.  Here is an example:
+
+      plot([1,2,3], [1,2,3], 'go-', label='line 1', linewidth=2)
+      plot([1,2,3], [1,4,9], 'rs',  label='line 2')
+      axis([0, 4, 0, 10])
+      legend()
+
+    If you make multiple lines with one plot command, the kwargs apply
+    to all those lines, eg
+
+      plot(x1, y1, x2, y2, antialising=False)
+
+    Neither line will be antialiased.
     """
     
     try: lines =  gca().plot(*args, **kwargs)
@@ -818,6 +847,10 @@ def savefig(*args, **kwargs):
 
     orientation is either 'landscape' or 'portrait' - not supported on
     all backends; currently only on postscript output."""
+
+    for key in ('dpi', 'facecolor', 'edgecolor'):
+        if not kwargs.has_key(key):
+            kwargs[key] = rcParams['savefig.%s'%key]
 
     manager = get_current_fig_manager()
     manager.canvas.print_figure(*args, **kwargs)

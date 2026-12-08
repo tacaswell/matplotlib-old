@@ -16,9 +16,8 @@ from __future__ import division
 import sys
 import os
 import paint
-from Numeric import asarray
+from matplotlib.numerix import asarray
 
-from matplotlib import get_data_path
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.artist import DPI
 from matplotlib.backend_bases import RendererBase,\

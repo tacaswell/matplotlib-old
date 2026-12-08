@@ -1,7 +1,16 @@
 /* _backend_agg.h	-- 
  *
- * $Header: /cvsroot/matplotlib/matplotlib/src/_backend_agg.h,v 1.1 2004/02/12 18:30:52 jdh2358 Exp $
+ * $Header: /cvsroot/matplotlib/matplotlib/src/_backend_agg.h,v 1.4 2004/03/03 19:27:43 jdh2358 Exp $
  * $Log: _backend_agg.h,v $
+ * Revision 1.4  2004/03/03 19:27:43  jdh2358
+ * fixed gtk vert text bug
+ *
+ * Revision 1.3  2004/03/02 20:47:52  jdh2358
+ * update htdocs - lots of small fixes
+ *
+ * Revision 1.2  2004/02/23 16:20:57  jdh2358
+ * resynced cvs to freetype2
+ *
  * Revision 1.1  2004/02/12 18:30:52  jdh2358
  * finished agg backend
  *
@@ -13,7 +22,6 @@
 #include <fstream>
 #include <cmath>
 #include <cstdio>
-#include <freetype/freetype.h>
 
 #include "agg_arrowhead.h"
 #include "agg_conv_concat.h"
@@ -31,6 +39,7 @@
 #include "agg_pixfmt_rgba32.h"
 #include "agg_rasterizer_outline.h"
 #include "agg_rasterizer_scanline_aa.h"
+#include "agg_scanline_bin.h"
 #include "agg_renderer_outline_aa.h"
 #include "agg_renderer_raster_text.h"
 #include "agg_renderer_scanline.h"
@@ -62,11 +71,14 @@ typedef agg::pixel_formats_rgba32<agg::order_rgba32> pixfmt;
 //typedef agg::pixel_formats_rgb24<agg::order_bgr24> pixfmt;
 typedef agg::renderer_base<pixfmt> renderer_base;
 typedef agg::renderer_scanline_p_solid<renderer_base> renderer;
+typedef agg::renderer_scanline_bin_solid<renderer_base> renderer_bin;
 typedef agg::rasterizer_scanline_aa<> rasterizer;
-typedef agg::scanline_p8 scanline;
+typedef agg::scanline_p8 scanline_p8;
+typedef agg::scanline_bin scanline_bin;
 
 
-static PyObject *ErrorObject;
+
+
 
 /*----------------------------------
  *
@@ -81,44 +93,15 @@ typedef struct {
   pixfmt *pixf;
   renderer_base *rbase;
   renderer *ren;
+  renderer_bin *ren_bin;
   rasterizer *ras;
   agg::int8u *buffer;
-  scanline *sline;
+  scanline_p8 *sline_p8;
+  scanline_bin *sline_bin;
   size_t NUMBYTES;  //the number of bytes in buffer
   double dpi;
 } RendererAggObject;
 
-
-
-// raster and font obj shared between font and backend_agg
-typedef struct {
-    TT_Raster_Map bit;
-    TT_Raster_Map small_bit;	/* used when font-smoothing is enabled */
-    int width, height;
-    int x_shift, y_shift;
-} Raster;
-
-
-typedef struct {
-    PyObject_HEAD
-    TT_F26Dot6 point_size;
-    int hinted;
-    int dpi;
-    TT_F26Dot6 ascent, descent, line_gap;
-    TT_F26Dot6 offset_x, offset_y;
-    TT_Face face;
-    TT_Face_Properties properties;
-    TT_Instance instance;
-    TT_Glyph *glyphs;
-    double rotate;
-    int quadrant;
-    TT_Matrix matrix;
-} FontObj;
-
-extern "C" PyTypeObject Font_Type;
-
-PyObject *font_draw_text(RendererAggObject *renderer, PyObject *args);
-PyObject *font_new(PyObject *args);
 
 
 #endif

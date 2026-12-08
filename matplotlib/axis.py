@@ -3,7 +3,7 @@ Classes for the ticks and x and y axis
 """
 from __future__ import division
 import sys, math, re
-from Numeric import arange, array, asarray, ones, zeros, \
+from numerix import arange, array, asarray, ones, zeros, \
      nonzero, take, Float, log10
 
 
@@ -12,6 +12,7 @@ from artist import Artist
 from cbook import enumerate, True, False
 from lines import Line2D
 from mlab import linspace
+from matplotlib import rcParams
 from patches import bbox_artist
 from transforms import Bound1D, Bound2D, Transform, bound2d_all,\
      identity, logwarn, pow10, Centimeter, Dots, Inches, Millimeter,\
@@ -38,8 +39,9 @@ class Tick(Artist):
       
     """
     def __init__(self, axes, loc, label,
-                 size=4,  # points
-                 gridOn=False, tick1On=True, tick2On=True, labelOn=True):
+                 size=rcParams['tick.size'],  # points
+                 gridOn=rcParams['axes.grid'],
+                 tick1On=True, tick2On=True, labelOn=True):
         """
         bbox is the Bound2D bounding box in display coords of the Axes
         loc is the tick location in data coords
@@ -125,11 +127,7 @@ class XTick(Tick):
         self.tick1line.transx = trans
         self.tick2line.transx = trans
         self.gridline.transx = trans
-        self.label.transx = trans
-
-
-
-            
+        self.label.transx = trans            
     
     def _get_text(self, loc, label):
         'Get the default Text instance'
@@ -140,7 +138,8 @@ class XTick(Tick):
             bbox=self.bbox,
             x=loc,
             y=top,
-            fontsize=10,
+            fontsize=rcParams['tick.labelsize'],
+            color=rcParams['tick.color'],
             verticalalignment='top',
             horizontalalignment='center',
             transx = self.axes.xaxis.transData,
@@ -225,7 +224,8 @@ class YTick(Tick):
             bbox=self.bbox,
             x=right,
             y=loc,            
-            fontsize=10,
+            fontsize=rcParams['tick.labelsize'],
+            color=rcParams['tick.color'],
             verticalalignment='center',
             horizontalalignment='right',
             #transx - default transform is identity
@@ -352,13 +352,12 @@ class Axis(Artist):
             scale = 10**(-exponent)
             vmin = math.floor(scale*vmin)/scale
             vmax = math.ceil(scale*vmax)/scale
-
             self.viewlim.set_bounds(vmin, vmax)
         elif self._scale=='log':
             if vmin==vmax:
                 vmin = decade_down(vmin)
                 vmax = decade_up(vmax)
-                self.viewlim.set_bounds(vmin, vmax)
+            self.viewlim.set_bounds(vmin, vmax)
                 
 
     def build_artists(self):
@@ -623,7 +622,9 @@ class Axis(Artist):
     
     def pan(self, numsteps):
         'Pan numticks (can be positive or negative)'
-        step = numsteps*self.viewlim.interval()/self.get_numticks()
+        numticks = self.get_numticks()
+        if numticks==0: numticks = 5
+        step = numsteps*self.viewlim.interval()/numticks
         self.viewlim.shift(step)
         
     def set_child_attr(self, attr, val):
@@ -695,7 +696,8 @@ class XAxis(Axis):
             self.bbox, 
             x = 0.5,               # centered
             y = self.LABELPAD,     # rel coords under axis line
-            fontsize=12,
+            fontsize = rcParams['axes.labelsize'],
+            color    = rcParams['axes.labelcolor'],
             verticalalignment='top',
             horizontalalignment='center',
             transx = self.transAxis,
@@ -734,7 +736,8 @@ class YAxis(Axis):
             bbox = self.bbox, 
             x = self.LABELPAD,    # rel coords to the left of axis line
             y = 0.5,      # centered
-            fontsize=12,
+            fontsize = rcParams['axes.labelsize'],
+            color    = rcParams['axes.labelcolor'],
             verticalalignment='center',
             horizontalalignment='right',
             rotation='vertical', 

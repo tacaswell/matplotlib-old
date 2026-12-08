@@ -32,7 +32,6 @@ from matplotlib.colors import colorConverter
 from matplotlib.figure import Figure
 from matplotlib.transforms import Bound2D
 from ttf_font_manager import fontManager
-from matplotlib import get_data_path
 
 # support old font names
 if (os.environ.has_key('GDFONTPATH') and not

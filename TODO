@@ -174,9 +174,9 @@
 
 -- Fix GD color allocation bug
 
--- Write install instructions for Paint on win32 and linux
+-- DONE Write install instructions for Paint on win32 and linux
 
--- Write install instructions for gd on win32
+-- DONE Write install instructions for gd on win32
 
 -- Separate out the backend web pages and get developers to maintain
    them.
@@ -192,7 +192,7 @@
 
 -- DONE GTK facecolor reversed for line markers
 
--- figure clear
+-- DONE figure clear
 
 -- DONE 2004-02-12 (used filledEllipse) gd filling is not working like
    I think - see arctest
@@ -203,9 +203,9 @@
 
 -- DONE - website docs for agg - eg, backends.html#Agg
 
--- build win installer for paint, agg, gd, matplotlib-0.50
+-- DONE 2004-02-17 build win installer for agg matplotlib-0.50
 
--- incorporate John Gill's PS patch
+-- DONE 2004-02-16 incorporate John Gill's PS patch
 
 -- DONE 2004-02-13 agg bug; when repeated calls to savefig are made,
    the dpi setting in the second one is ignored.
@@ -220,4 +220,46 @@
 
 -- DONE update fonts page with TTFPATH and info on how to use win32 fonts.
 
--- make legend attributes accessible
+-- DONE 2004-02-17 make legend attributes accessible
+
+-- decreasing axes - James Boyle <boyle5@llnl.gov>
+
+
+-- check out Helge's contour
+
+-- DONE 2004-02-23 with points_to_pixels.  fonts too big on wx
+
+-- test agg/freetype2 with ms freetype fonts in path.  Be sure to
+   remove ~/.fonts.cache after changing yout ttfpath
+
+-- why doesn't dir reveal any attrs on my Glyph and FT2Font objs?
+
+-- get module docs for ft2font working right
+
+-- DONE kwargs in plot to set lineprops?
+
+-- DONE fix data clipping to per matthew' suggestion 
+
+-- DONE 2004-02-25 fix setup.py to build ft2
+
+-- TkAgg resize (test on win32)
+
+-- DONE TkAgg interactive on win32
+
+-- DONE test mathdemo on win32
+
+-- DONE 2004-03-01 - figure out what you want to do about mathtext on GTK for next relase
+
+-- DONE mathtext screenshot demo
+
+-- DONE integrate numerix chooser with matplotlib.__init__
+
+-- figure out how to make draw if interactive play nicely
+
+-- DONE - (Todd updated docs) - python2.2 no default tkinter
+
+-- check out wx
+
+-- DONE 2004-03-02 - fix ft2font clipping on agg
+
+-- DONE 2004-03-02 - why are aliased lines of varying widths on agg?

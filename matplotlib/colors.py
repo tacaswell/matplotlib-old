@@ -27,7 +27,7 @@ or you can pass an R,G,B tuple, where each of R,G,B are in the range
 [0,1].
 """
 from __future__ import division
-from Numeric import arange, Float
+from numerix import arange, Float
 from cbook import True, False, enumerate, is_string_like, iterable
 
 def hex2color(s):

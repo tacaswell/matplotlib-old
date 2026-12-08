@@ -1,11 +1,15 @@
 from artist import Artist, DPI
+from matplotlib import rcParams
 from patches import Rectangle
 from text import Text, _process_text_args
 
 from transforms import Bound1D, Bound2D, Transform
 
 class Figure(Artist):
-    def __init__(self, figsize, dpi, facecolor=0.75, edgecolor='w'):
+    def __init__(self, figsize, dpi,
+                 facecolor=rcParams['figure.facecolor'],
+                 edgecolor=rcParams['figure.edgecolor'],
+                 ):
         """
         paper size is a w,h tuple in inches
         DPI is dots per inch 

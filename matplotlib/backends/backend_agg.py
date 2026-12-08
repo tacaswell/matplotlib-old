@@ -12,13 +12,17 @@ Features that are implemented
  * alpha blending
  * DPI scaling properly - everything scales properly (dashes, linewidths, etc)
  * draw polygon 
- * freetype1
+ * freetype2 w/ ft2font
+ * using ttf_manager to get font
 
 TODO:
 
- * use ttf manager to get font - right now I just use Vera
- * freetype2
- 
+  * allow save to file handle
+
+  * allow load from png
+
+  * integrate screen dpi w/ ppi and text
+  
 INSTALLING 
 
   REQUIREMENTs
@@ -26,7 +30,7 @@ INSTALLING
     python2.2+
     Numeric 22+
     agg2 (see below)
-    freetype 1
+    freetype 2
     libpng
     libz
     
@@ -43,10 +47,6 @@ INSTALLING
 
   Installing backend_agg
 
-   Grab the latest CVS:
-
-     cvs -d:pserver:anonymous@cvs.sourceforge.net:/cvsroot/matplotlib login 
-     cvs -z3 -d:pserver:anonymous@cvs.sourceforge.net:/cvsroot/matplotlib co matplotlib
      
    Edit setup.py: change aggsrc to point to the agg2 src tree and
    replace if 0: with if 1: in the backend_agg section
@@ -67,39 +67,28 @@ INSTALLING
     import matplotlib
     matplotlib.use('Agg')
     
-TODO:
-
-  * implement ttf font manager
-
-  * allow save to file handle
-
-  * allow load from png
-
-
-Errors: running python2.2 on bace.bsd
-
-    from _backend_agg import RendererAgg as _RendererAgg, Font
-ImportError: /usr/lib/python2.2/site-packages/matplotlib/backends/_backend_agg.so: undefined symbol: __gxx_personality_v0
 
 """
 from __future__ import division
 
 import os, sys
-from Numeric import array, Float
+from matplotlib.numerix import array, Float
 
-from matplotlib import get_data_path
 from matplotlib._matlab_helpers import Gcf
 from matplotlib.backend_bases import RendererBase,\
      GraphicsContextBase, FigureManagerBase, FigureCanvasBase, error_msg
 
 
 from matplotlib.artist import DPI
-from matplotlib.cbook import enumerate, True, False
+from matplotlib.cbook import enumerate, True, False, is_string_like
 from matplotlib.figure import Figure
+from matplotlib.ft2font import FT2Font
+from matplotlib.mathtext import math_parse_s
 from matplotlib.transforms import Bound1D, Bound2D, Transform
+
 from ttf_font_manager import fontManager
 
-from _backend_agg import RendererAgg as _RendererAgg, Font
+from _backend_agg import RendererAgg as _RendererAgg
 
 
 PIXELS_PER_INCH = 96 # a constant used to scale point sizes with dpi
@@ -111,7 +100,10 @@ class RendererAgg(RendererBase):
     """
     fontd = {}
     offsetd = {}
+    mathfonts = {} # a dict from text props to a seq of math fonts
 
+
+    
     def __init__(self, width, height, dpi):
         #print 'init renderer'
         self.dpi = dpi
@@ -122,7 +114,8 @@ class RendererAgg(RendererBase):
         self.draw_polygon = self._renderer.draw_polygon
         self.draw_rectangle = self._renderer.draw_rectangle
         self.draw_lines = self._renderer.draw_lines
-        
+
+
     def draw_arc(self, gcEdge, rgbFace, x, y, width, height, angle1, angle2):
         """
         Draw an arc centered at x,y with width and height and angles
@@ -159,64 +152,85 @@ class RendererAgg(RendererBase):
             gcEdge, rgbFace, x, y, 0.5, 0.5)
         
 
-    def _get_text_props(self, t):
-        """
-        return the properties needed to uniquely characterize this text
-        """
-        fontsize = self.get_text_scale()*t.get_fontsize()
-        if t.get_rotation() == 'vertical':  rotation = 90
-        else:  rotation = 0
-        ttffile = fontManager.findfont(t)
-        return ttffile, fontsize, rotation
 
+
+    
+    def draw_mathtext(self, gc, x, y, t):
+        """
+        Draw the math text using matplotlib.mathtext
+        """
+
+        props = t.get_prop_tup()
+
+        bbox, fonts = math_parse_s(
+            t.get_text(), self.dpi.get(), t.get_fontsize())
+        left, bottom, width, height = bbox
+        
+        rgb = gc.get_rgb()
+        rgba = (rgb[0], rgb[1], rgb[2], t.get_alpha())        
+
+        ox, oy = self.compute_text_offsets(t, props)
+        for font in fonts:
+            self._renderer.draw_text( font, int(x+ox),
+                                      int(self.height-(y+oy+height)), rgba)
+
+
+
+        
     def draw_text(self, gc, x, y, t):
         """
         Render the text using the RendererPaint instance
         """
-        #print 'draw text'
-        props = self._get_text_props(t)
 
-        x, y = t.get_xy_display()
+        if t.is_math_text():
+            self.draw_mathtext(gc, x, y, t)
+            return
+        
+        props = t.get_prop_tup()
+
         ox, oy = self.compute_text_offsets(t, props)
         xox = int(x+ox)
         yoy = int(y+oy)
-        color = self.get_agg_color(gc.get_rgb())
+        rgb = gc.get_rgb()
+        rgba = [rgb[0], rgb[1], rgb[2], t.get_alpha()]
         font = self._get_agg_font(t, props)
-        textwidth, textheight = font.textsize(t.get_text())        
-        self._renderer.draw_text(
-            font, xox, self.height - (yoy+textheight), color, t.get_text())
+        width, height = font.get_width_height()
+        width /= 64.0  # convert from subpixels
+        height /= 64.0
 
+        self._renderer.draw_text(
+            font, int(xox), int(self.height - (yoy+height)), rgba)
+
+        
     def compute_text_offsets(self, t, props):
         """
         Return the (x,y) offsets to adjust for the alignment
         specifications
         """
+
         tup = self.offsetd.get(props)
-        #if tup is not None: return tup
+        if tup is not None: return tup
 
-        font = self._get_agg_font(t, props)
-        textwidth, textheight = font.textsize(t.get_text())
-
+        if t.is_math_text():
+            bbox, fonts = math_parse_s(
+                t.get_text(), self.dpi.get(), t.get_fontsize())
+            tmp, tmp, textwidth, textheight = bbox
+        else:
+            font = self._get_agg_font(t, props)
+            textwidth, textheight = font.get_width_height()
+            textwidth /= 64.0  # convert from subpixels
+            textheight /= 64.0
 
         halign = t.get_horizontalalignment()
         valign = t.get_verticalalignment()
         
-        if t.get_rotation() == 'vertical':
-            if halign=='center': offsetx = -textwidth/2
-            elif halign=='right': offsetx = -textwidth
-            else: offsetx = 0
+        if halign=='center': offsetx = -textwidth/2
+        elif halign=='right': offsetx = -textwidth
+        else: offsetx = 0
 
-            if valign=='center': offsety = -textheight/2
-            elif valign=='top': offsety = -textheight
-            else: offsety = 0
-        else:
-            if halign=='center': offsetx = -textwidth/2
-            elif halign=='right': offsetx = -textwidth
-            else: offsetx = 0
-
-            if valign=='center': offsety = -textheight/2
-            elif valign=='top': offsety = -textheight
-            else: offsety = 0
+        if valign=='center': offsety = -textheight/2
+        elif valign=='top': offsety = -textheight
+        else: offsety = 0
 
 
         tup = (offsetx, offsety)
@@ -228,9 +242,22 @@ class RendererAgg(RendererBase):
         Get the paint font for text instance t, cacheing for efficiency
         """
 
-        #font = self.fontd.get(props)
-        #if font is None:
-        font = Font(*props)
+        font = self.fontd.get(props)
+        if font is None:
+            ttffile = fontManager.findfont(t)
+            #print 'loading fonts with', ttffile
+            font = FT2Font(ttffile)
+            #dpi = self.dpi.get()*PIXELS_PER_INCH/72.0
+            #font.set_size(t.get_fontsize(), self.dpi.get())
+            #dpi = self.dpi.get()*PIXELS_PER_INCH/72.0
+            #size = self.get_text_scale()*t.get_fontsize()
+            size = t.get_fontsize()
+            font.set_size(size, self.dpi.get())
+            rotation = t.get_rotation()
+            angle = 0.0
+            if rotation=='vertical': angle = 90.0
+            font.set_text(t.get_text(), angle)
+            font.draw_glyphs_to_bitmap()
         self.fontd[props] = font
         return font
 
@@ -239,22 +266,26 @@ class RendererAgg(RendererBase):
         Return the ink extent of the text as Bound2D instance
         """
         #print 'get_text_extent'
-        props = self._get_text_props(t)
+        props = t.get_prop_tup()
         x, y = t.get_xy_display()
         ox, oy = self.compute_text_offsets(t, props)
         xox = int(x+ox)
         yoy = int(y+oy)
 
-        font = self._get_agg_font(t, props)
-        width, height = font.textsize(t.get_text())
+        if t.is_math_text():
+            bbox, fonts = math_parse_s(
+                t.get_text(), self.dpi.get(), t.get_fontsize())
+            left, bottom, width, height = bbox
+
+        else:
+            font = self._get_agg_font(t, props)
+            width, height = font.get_width_height()
+            width /= 64.0  # convert from subpixels
+            height /= 64.0
 
         return Bound2D(xox, yoy, width, height)
     
 
-    def get_agg_color(self, rgb):
-        """returns an agg color object based on the given rgb tuple"""
-        r,g,b = rgb
-        return self._renderer.rgb(int(r*255),int(g*255),int(b*255))
 
     def get_text_scale(self):
         """
@@ -325,6 +356,7 @@ class FigureCanvasAgg(FigureCanvasBase):
         # backend_agg may be used as a renderer for a GUI figure, and
         # restoring figure props will be important in that case.
         # TODO: move most of this functionality into backend_bases
+
         origDPI = self.figure.dpi.get()
         scale = dpi/origDPI
         xmin, xmax = self.figure.bbox.x.bounds()
@@ -356,6 +388,12 @@ class FigureCanvasAgg(FigureCanvasBase):
             self.renderer._renderer.write_rgba(filename)
         elif ext.find('png')>=0:
             self.renderer._renderer.write_png(filename)
+        elif ext.find('ps')>=0:
+            from backend_ps import FigureCanvasPS # lazy import
+            ps = self.switch_backends(FigureCanvasPS)
+            ps.figure.dpi.set(72)
+            for a in ps.figure.axes: a.resize()
+            ps.print_figure(filename, 72, facecolor, edgecolor)
         else:
             error_msg('Do not know know to handle extension *%s' % ext)
 

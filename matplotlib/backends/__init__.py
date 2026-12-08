@@ -25,6 +25,8 @@ elif backend=='GTKGD':
          error_msg, draw_if_interactive, show, new_figure_manager
 elif backend=='GTKAgg':
     from backend_gtkagg import error_msg, draw_if_interactive, show, new_figure_manager
+elif backend=='TkAgg':
+    from backend_tkagg import error_msg, draw_if_interactive, show, new_figure_manager
 elif backend=='PS':
     from backend_ps import new_figure_manager
 elif backend=='GD':

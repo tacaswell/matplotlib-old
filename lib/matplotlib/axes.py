@@ -1593,7 +1593,7 @@ Neither line will be antialiased.
         tz is the timezone - defaults to rc value
         """
 
-        if not _haveDates:
+        if not matplotlib._havedate:
             print 'plot_date: no dates support - dates require python2.3'
             sys.exit()
         

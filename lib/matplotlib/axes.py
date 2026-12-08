@@ -48,6 +48,34 @@ import matplotlib
 if matplotlib._havedate:
     from dates import date_ticker_factory
 
+def delete_masked_points(*args):
+    """
+    Find all masked points in a set of arguments, and return
+    the arguments with only the unmasked points remaining.
+
+    The overall mask is calculated from any masks that are present.
+    If a mask is found, any argument that does not have the same
+    dimensions is left unchanged; therefore the argument list may
+    include arguments that can take string or array values, for
+    example.
+
+    Array arguments must all have the same shape, and must
+    be one-dimensional.
+
+    Written as a helper for scatter, but may be more generally
+    useful.
+    """
+    masks = [ma.getmaskarray(x) for x in args if hasattr(x, 'mask')]
+    if len(masks) == 0:
+        return args
+    mask = reduce(ma.mask_or, masks)
+    margs = []
+    for x in args:
+        if shape(x) == shape(mask):
+            margs.append(ma.masked_array(x, mask=mask).compressed())
+        else:
+            margs.append(x)
+    return margs
 
 def _process_plot_format(fmt):
     """
@@ -287,9 +315,9 @@ class _process_plot_var_args:
             #yield self._plot_2_args(remaining[:2])
             #remaining=args[2:]
 
-BinOpType=type(zero())
+ValueType=type(zero())
 def makeValue(v):
-    if type(v) == BinOpType:
+    if type(v) == ValueType:
         return v
     else:
         return Value(v)
@@ -297,15 +325,8 @@ def makeValue(v):
 
 class Axes(Artist):
     """
-    Emulate matlab's (TM) axes command, creating axes with
-
-       Axes(position=[left, bottom, width, height])
-
-    where all the arguments are fractions in [0,1] which specify the
-    fraction of the total figure window.
-
-    axisbg is the color of the axis background
-
+    The Axes contains most of the figure elements: Axis, Tick, Line2D,
+    Text, Polygon etc, and sets the coordinate system
     """
 
     scaled = {IDENTITY : 'linear',
@@ -608,13 +629,18 @@ class Axes(Artist):
 
     def format_coord(self, x, y):
         'return a format string formatting the x, y coord'
-        
+
         xs = self.format_xdata(x)
         ys = self.format_ydata(y)
         return  'x=%s, y=%s'%(xs,ys)
 
     def has_data(self):
-        'return true if any artists have been added to axes'
+        '''Return true if any artists have been added to axes.
+
+        This should not be used to determine whether the dataLim
+        need to be updated, and may not actually be useful for
+        anything.
+        '''
         return (
             len(self.collections) +
             len(self.images) +
@@ -635,7 +661,7 @@ class Axes(Artist):
         self.xaxis.cla()
         self.yaxis.cla()
 
-
+        self.dataLim.ignore(1)
         if self._sharex is not None:
             self.xaxis.major = self._sharex.xaxis.major
             self.xaxis.minor = self._sharex.xaxis.minor
@@ -649,7 +675,7 @@ class Axes(Artist):
         self._gridOn = rcParams['axes.grid']
         self.lines = []
         self.patches = []
-        self.texts = []     # text in axis coords
+        self.texts = []     
         self.tables = []
         self.artists = []
         self.images = []
@@ -666,7 +692,7 @@ class Axes(Artist):
             horizontalalignment='center',
             )
         self.title.set_transform(self.transAxes)
-        self.title.set_clip_box(None)        
+        self.title.set_clip_box(None)
 
         self._set_artist_props(self.title)
 
@@ -685,11 +711,13 @@ class Axes(Artist):
         self.artists.append(a)
         self._set_artist_props(a)
 
-    def add_collection(self, collection):
+    def add_collection(self, collection, autolim=False):
         'add a Collection instance to Axes'
         self.collections.append(collection)
         self._set_artist_props(collection)
         collection.set_clip_box(self.bbox)
+        if autolim:
+            self.update_datalim(collection.get_verts(self.transData))
 
     def get_images(self):
         'return a list of Axes images contained by the Axes'
@@ -709,7 +737,7 @@ class Axes(Artist):
         # limits and set the bound to be the bounds of the xydata.
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
-        self.dataLim.update(xys, not self.has_data())
+        self.dataLim.update(xys, -1)
 
 
     def update_datalim_numerix(self, x, y):
@@ -719,7 +747,7 @@ class Axes(Artist):
         # Otherwise, it will compute the bounds of it's current data
         # and the data in xydata
         #print type(x), type(y)
-        self.dataLim.update_numerix(x, y, not self.has_data())
+        self.dataLim.update_numerix(x, y, -1)
 
     def add_line(self, l):
         'Add a line to the list of plot lines'
@@ -735,7 +763,6 @@ class Axes(Artist):
             ydata = array([y for x,y in xys])
 
         self.update_datalim_numerix( xdata, ydata )
-        #self.update_datalim(zip(xdata, ydata))
         label = l.get_label()
         if not label: l.set_label('line%d'%len(self.lines))
         self.lines.append(l)
@@ -1158,7 +1185,7 @@ class Axes(Artist):
         newlimits = min(positions)-0.5, max(positions)+0.5
         setlim(newlimits)
         setticks(positions)
-            
+
         # reset hold status
         self.hold(holdStatus)
 
@@ -1383,7 +1410,7 @@ class Axes(Artist):
         except ValueError:
             print >> sys.stderr, 'data freeze value error', self.get_position(), self.dataLim.get_bounds(), self.viewLim.get_bounds()
             raise
-        
+
         self.transAxes.freeze()  # eval the lazy objects
         if self.axison:
             if self._frameon: self.axesPatch.draw(renderer)
@@ -2317,12 +2344,12 @@ class Axes(Artist):
 
           PCOLORMESH(X, Y, C) - a pseudo color plot of C on the matrices X and Y
 
-          PCOLORMESH(C, **kwargs) - Use keywork args to control colormapping and
+          PCOLORMESH(C, **kwargs) - Use keyword args to control colormapping and
                                 scaling; see below
 
         X,Y and C may not be masked arrays, unlike with pcolor().
 
-        Optional keywork args are shown with their defaults below (you must
+        Optional keyword args are shown with their defaults below (you must
         use kwargs for these):
 
           * cmap = cm.jet : a cm Colormap instance from matplotlib.cm.
@@ -2389,24 +2416,26 @@ class Axes(Artist):
 
         Nx, Ny = X.shape
 
-        # convert to one dimensional arrays	
+        # convert to one dimensional arrays
         C = ravel(C[0:-1, 0:-1]) # data point in each cell is value at lower left corner
         X = ravel(X)
         Y = ravel(Y)
 
-	coords = zeros(((Nx * Ny), 2),"Float32")
-	coords[:, 0] = X;
-	coords[:, 1] = Y;
-	#print coords
-        
-	if shading == 'faceted':
+        coords = zeros(((Nx * Ny), 2),"Float32")
+        # Numeric and numpy refuse to cast the Float64 arrays
+        # to Float32 with simple assignment, so we do it explicitly.
+        coords[:, 0] = X.astype(Float32)
+        coords[:, 1] = Y.astype(Float32)
+        #print coords
+
+        if shading == 'faceted':
             edgecolors =  (0,0,0,1),
         else:
             edgecolors = 'None'
 
         collection = QuadMesh(Ny - 1, Nx - 1, coords)
         collection.set_alpha(alpha)
-	collection.set_array(C)
+        collection.set_array(C)
         if norm is not None: assert(isinstance(norm, normalize))
         if cmap is not None: assert(isinstance(cmap, Colormap))
         collection.set_cmap(cmap)
@@ -2425,7 +2454,7 @@ class Axes(Artist):
         corners = (minx, miny), (maxx, maxy)
         self.update_datalim( corners)
         self.autoscale_view()
-	collection.update_scalarmappable()
+        collection.update_scalarmappable()
 
         # add the collection last
         self.add_collection(collection)
@@ -2799,7 +2828,7 @@ class Axes(Artist):
             self.xaxis_date(tz)
         if ydate:
             self.yaxis_date(tz)
-            
+
         self.autoscale_view()
 
         return ret
@@ -2965,6 +2994,10 @@ class Axes(Artist):
 
         s is a size argument in points squared.
 
+        Any or all of x, y, s, and c may be masked arrays, in which
+        case all masks will be combined and only unmasked points
+        will be plotted.
+
         Other keyword args; the color mapping and normalization arguments will
         on be used if c is an array of floats
 
@@ -3015,6 +3048,7 @@ class Axes(Artist):
 
         numsides, rotation = syms[marker]
 
+        x, y, s, c = delete_masked_points(x, y, s, c)
 
         if not is_string_like(c) and iterable(c) and len(c)==len(x):
             colors = None
@@ -3194,7 +3228,7 @@ class Axes(Artist):
         """
         SET_TITLE(label, fontdict=None, **kwargs):
 
-        Set the title for the xaxis.  See the text docstring for information
+        Set the title for the axes.  See the text docstring for information
         of how override and the optional args work
 
         ACCEPTS: str
@@ -3708,7 +3742,7 @@ class Axes(Artist):
         t.update(kwargs)
         self.texts.append(t)
 
-        
+
         #if t.get_clip_on():  t.set_clip_box(self.bbox)
         if kwargs.has_key('clip_on'):  t.set_clip_box(self.bbox)
         return t
@@ -3771,7 +3805,7 @@ class Axes(Artist):
 
     def xaxis_date(self, tz=None):
         """Sets up x-axis ticks and labels that treat the x data as dates.
-        
+
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
 
@@ -3782,10 +3816,10 @@ class Axes(Artist):
 
     def yaxis_date(self, tz=None):
         """Sets up y-axis ticks and labels that treat the y data as dates.
-        
+
         tz is the time zone to use in labeling dates.  Defaults to rc value.
         """
-        
+
         span  = self.dataLim.intervaly().span()
         locator, formatter = date_ticker_factory(span, tz)
         self.yaxis.set_major_locator(locator)
@@ -4009,11 +4043,11 @@ class SubplotBase:
 
     def change_geometry(self, numrows, numcols, num):
         'change subplot geometry, eg from 1,1,1 to 2,2,3'
-        self._rows = rows
-        self._cols = cols
+        self._rows = numrows
+        self._cols = numcols
         self._num = num
         self.update_params()
-        
+
     def update_params(self):
         'update the subplot position from fig.subplotpars'
 

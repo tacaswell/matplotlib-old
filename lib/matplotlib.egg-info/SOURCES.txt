@@ -17,6 +17,7 @@ makeswig.py
 matplotlibrc
 matplotlibrc.template
 setup.py
+setupegg.py
 setupext.py
 CXX/Config.hxx
 CXX/Exception.hxx
@@ -280,6 +281,7 @@ examples/barchart_demo.py
 examples/barh_demo.py
 examples/boxplot_demo.py
 examples/break.py
+examples/collections.py
 examples/color_by_yvalue.py
 examples/color_demo.py
 examples/colours.py
@@ -396,6 +398,7 @@ examples/quadmesh_demo.py
 examples/quiver_demo.py
 examples/scatter_demo.py
 examples/scatter_demo2.py
+examples/scatter_masked.py
 examples/scatter_profile.py
 examples/set_and_get.py
 examples/shared_axis_demo.py

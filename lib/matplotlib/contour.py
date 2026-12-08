@@ -6,6 +6,8 @@ from __future__ import division
 from matplotlib import rcParams
 import numerix.ma as ma
 
+from ticker import MaxNLocator
+from transforms import Interval, Value
 from numerix import absolute, arange, array, asarray, ones, divide,\
      transpose, log, log10, Float, Float32, ravel, zeros, Int16,\
      Int32, Int, Float64, ceil, indices, shape, which, where, sqrt,\
@@ -398,6 +400,7 @@ class ContourSet(ScalarMappable, ContourLabeler):
         self.clip_ends = kwargs.get('clip_ends', True)
         self.antialiased = kwargs.get('antialiased', True)
         self.nchunk = kwargs.get('nchunk', 0)
+        self.locator = kwargs.get('locator', None)
 
         if self.origin is not None: assert(self.origin in
                                             ['lower', 'upper', 'image'])
@@ -493,11 +496,16 @@ class ContourSet(ScalarMappable, ContourLabeler):
         zmax = ma.maximum(z)
         zmin = ma.minimum(z)
         zmargin = (zmax - zmin) * 0.001 # so z < (zmax + zmargin)
+        zmax += zmargin
+        intv = Interval(Value(zmin), Value(zmax))
+        if self.locator is None:
+            self.locator = MaxNLocator(N+1)
+        self.locator.set_view_interval(intv)
+        self.locator.set_data_interval(intv)
+        lev = self.locator()
         if self.filled:
-            lev = linspace(zmin, zmax + zmargin, N+2)
-        else:
-            lev = linspace(zmin, zmax + zmargin, N+2)[1:-1]
-        return lev
+            return lev
+        return lev[1:-1]
 
     def _initialize_x_y(self, z):
         '''
@@ -509,14 +517,22 @@ class ContourSet(ScalarMappable, ContourLabeler):
         if origin is 'upper', x = j + 0.5, y = Nrows - i - 0.5
         If extent is not None, x and y will be scaled to match,
         as in imshow.
+        If origin is None and extent is not None, then extent
+        will give the minimum and maximum values of x and y.
         '''
         if len(shape(z)) != 2:
             raise TypeError("Input must be a 2D array.")
         else:
             Ny, Nx = shape(z)
-        if self.origin is None:
-            return meshgrid(arange(Nx), arange(Ny))
-
+        if self.origin is None:  # Not for image-matching.
+            if self.extent is None:
+                return meshgrid(arange(Nx), arange(Ny))
+            else:
+                x0,x1,y0,y1 = self.extent
+                x = linspace(x0, x1, Nx)
+                y = linspace(y0, y1, Ny)
+                return meshgrid(x, y)
+        # Match image behavior:
         if self.extent is None:
             x0,x1,y0,y1 = (0, Nx, 0, Ny)
         else:
@@ -702,7 +718,17 @@ class ContourSet(ScalarMappable, ContourLabeler):
               specifying X and Y.
 
             * extent = None: (x0,x1,y0,y1); also active only if X and Y
-              are not specified.
+              are not specified.  If origin is not None, then extent is
+              interpreted as in imshow: it gives the outer pixel boundaries.
+              In this case, the position of Z[0,0] is the center of the
+              pixel, not a corner.
+              If origin is None, then (x0,y0) is the position of Z[0,0],
+              and (x1,y1) is the position of Z[-1,-1].
+
+            * locator = None: an instance of a ticker.Locator subclass;
+              default is MaxNLocator.  It is used to determine the
+              contour levels if they are not given explicitly via the
+              V argument.
 
             contour only:
             * linewidths = None: or one of these:

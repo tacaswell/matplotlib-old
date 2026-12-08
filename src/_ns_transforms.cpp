@@ -334,7 +334,7 @@ Py::Object
 Bbox::ignore(const Py::Tuple &args) {
   _VERBOSE("Bbox::ignore");
   args.verify_length(1);
-  _ignore = Py::Int(args[1]);
+  _ignore = Py::Int(args[0]);
   return Py::Object();
 }
 
@@ -385,6 +385,33 @@ Bbox::overlapsy(const Py::Tuple &args) {
 }
 
 
+/*
+As for how the datalim handling works, the syntax is
+
+  self.dataLim.update(xys, ignore)
+
+Note this is different than the ax.update_datalim method, which calls
+it.  datalim is a bbox which has an ignore state variable (boolean).
+
+The ignore argument to update datalim can take on three values
+
+  0: do not ignore the current limits and update them with the xys
+  1: ignore the current datalim limits and override with xys
+ -1: use the datalim ignore state to determine the ignore settings
+
+This seems a bit complex but arose from experience.  Basically a lot
+of different objects want to add their data to the datalim.  In most
+use cases, you want the first object to add data to ignore the current
+limits (which are just default values) and subsequent objects to add
+to the datalim taking into account the previous limits.  The default
+behavior of datalim is to set ignore to 1, and after the first call
+with -1 set ignore to 0.  Thus everyone can call with -1 and have the
+desired default behavior .  I hope you are all confused now.
+
+One can manually set the ignore state var with
+
+  datalim.ignore(1)
+*/
 Py::Object
 Bbox::update(const Py::Tuple &args) {
   _VERBOSE("Bbox::update");
@@ -481,7 +508,12 @@ Bbox::update_numerix(const Py::Tuple &args) {
   double maxy = _ur->yval();
 
   double thisx, thisy;
+  //don't use current bounds on first update
   int ignore = Py::Int(args[2]);
+  if (ignore==-1) {
+    ignore = _ignore;
+    _ignore = 0; // don't ignore future updates
+  }
   if (ignore) {
     int xok=0;
     int yok=0;
@@ -505,7 +537,7 @@ Bbox::update_numerix(const Py::Tuple &args) {
 	  yok=1;
 	}
       }
-      
+
       if (xok && yok) break;
     }
   }
@@ -1240,7 +1272,7 @@ SeparableTransformation::operator()(const double& x, const double& y) {
 void
 SeparableTransformation::arrayOperator(const int length, const double x[], const double y[], double newx[], double newy[]) {
   _VERBOSE("SeparableTransformation::arrayOperator");
-  
+
   _funcx->arrayOperator(length, x, newx);
   _funcy->arrayOperator(length, y, newy);
 
@@ -1422,7 +1454,7 @@ NonseparableTransformation::operator()(const double& x, const double& y) {
 void
 NonseparableTransformation::arrayOperator(const int length, const double x[], const double y[], double newx[], double newy[]) {
   _VERBOSE("NonseparableTransformation::operator");
-  
+
   _funcxy->arrayOperator(length, x, y, newx, newy);
   if (_usingOffset) {
 	for(int i=0; i < length; i++)
